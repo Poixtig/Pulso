@@ -1,0 +1,60 @@
+name: Build Rilo TV (armeabi-v7a)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Release version name (e.g. 0.2.0)"
+        required: false
+        default: "0.2.0"
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+
+jobs:
+  build-tv-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Prepare CI signing keystore (optional secret)
+        if: ${{ secrets.RILO_KEYSTORE_BASE64 != '' }}
+        env:
+          RILO_KEYSTORE_BASE64: ${{ secrets.RILO_KEYSTORE_BASE64 }}
+        run: |
+          echo "$RILO_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/rilo-release.jks"
+          echo "RILO_KEYSTORE_PATH=$RUNNER_TEMP/rilo-release.jks" >> "$GITHUB_ENV"
+
+      - name: Assemble 32-bit armeabi-v7a Release APK
+        env:
+          RILO_KEYSTORE_PASSWORD: ${{ secrets.RILO_KEYSTORE_PASSWORD }}
+          RILO_KEY_ALIAS: ${{ secrets.RILO_KEY_ALIAS }}
+          RILO_KEY_PASSWORD: ${{ secrets.RILO_KEY_PASSWORD }}
+        run: |
+          VERSION="${{ github.event.inputs.version_name || '0.2.0' }}"
+          gradle :app:assembleRelease -PRILO_VERSION_NAME="$VERSION" --stacktrace
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="app/build/outputs/apk/release/Rilo-${VERSION}-tv-armeabi-v7a.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          echo "APK_OUT=$APK_OUT" >> "$GITHUB_ENV"
+          echo "=== Verifying native ABIs in APK ==="
+          unzip -l "$APK_OUT" | grep "lib/" || echo "Pure Java/Kotlin/Compose APK (no mismatched 64-bit .so)"
+
+      - name: Upload TV APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rilo-TV-armeabi-v7a-APK
+          path: ${{ env.APK_OUT }}
+          retention-days: 30
