@@ -1,0 +1,218 @@
+package com.poixtig.rilo.player
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
+import com.poixtig.rilo.data.api.DouyinEndpoints
+import com.poixtig.rilo.data.api.DouyinSessionManager
+import com.poixtig.rilo.data.api.ShortVideoItem
+import com.poixtig.rilo.data.prefs.RiloPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.ArrayList
+
+@OptIn(UnstableApi::class)
+object RiloCacheHolder {
+    @Volatile private var cache: SimpleCache? = null
+    fun get(context: Context, maxBytes: Long = 512L * 1024 * 1024): SimpleCache =
+        cache ?: synchronized(this) {
+            cache ?: SimpleCache(
+                File(context.applicationContext.cacheDir, "rilo_media_cache"),
+                LeastRecentlyUsedCacheEvictor(maxBytes),
+                StandaloneDatabaseProvider(context.applicationContext)
+            ).also { cache = it }
+        }
+    fun release() { synchronized(this) { runCatching { cache?.release() }; cache = null } }
+}
+
+@OptIn(UnstableApi::class)
+class MtkRenderersFactory(
+    context: Context,
+    private val workaroundEnabledProvider: () -> Boolean
+) : DefaultRenderersFactory(context) {
+    init {
+        setExtensionRendererMode(EXTENSION_RENDERER_MODE_OFF)
+        setEnableDecoderFallback(true)
+    }
+    override fun buildVideoRenderers(
+        context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean, eventHandler: Handler, eventListener: VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>
+    ) {
+        out.add(object : MediaCodecVideoRenderer(
+            context, MediaCodecAdapter.Factory.getDefault(context), mediaCodecSelector,
+            allowedVideoJoiningTimeMs, enableDecoderFallback, eventHandler, eventListener,
+            MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY
+        ) {
+            override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean {
+                if (workaroundEnabledProvider()) {
+                    val lower = name.lowercase()
+                    if (lower.contains("mtk") || lower.contains("omx.ms") || lower.contains("hevc")) return true
+                }
+                return super.codecNeedsSetOutputSurfaceWorkaround(name)
+            }
+        })
+    }
+}
+
+@OptIn(UnstableApi::class)
+class FeedPrebufferManager(
+    private val cacheDataSourceFactory: CacheDataSource.Factory,
+    private val scope: CoroutineScope
+) {
+    private var activeJob: Job? = null
+    private var activeWriter: CacheWriter? = null
+    private var lastUrl: String? = null
+    fun prebufferNext(videoUrl: String?) {
+        if (videoUrl.isNullOrBlank() || videoUrl == lastUrl) return
+        cancel(); lastUrl = videoUrl
+        activeJob = scope.launch(Dispatchers.IO) {
+            runCatching {
+                val ds = cacheDataSourceFactory.createDataSourceForDownloading()
+                val spec = DataSpec.Builder().setUri(Uri.parse(videoUrl)).setPosition(0L).setLength(2L * 1024 * 1024).build()
+                val w = CacheWriter(ds, spec, null, null)
+                activeWriter = w; w.cache()
+            }
+        }
+    }
+    fun cancel() { runCatching { activeWriter?.cancel() }; activeWriter = null; activeJob?.cancel(); activeJob = null }
+}
+
+data class PlayerUiState(
+    val isPlaying: Boolean = false, val isBuffering: Boolean = false, val firstFrameRendered: Boolean = false,
+    val positionMs: Long = 0L, val durationMs: Long = 0L, val videoWidth: Int = 1080, val videoHeight: Int = 1920,
+    val playbackSpeed: Float = 1.0f, val errorMessage: String? = null
+)
+
+@OptIn(UnstableApi::class)
+class SinglePlayerHost(
+    context: Context, httpClient: OkHttpClient,
+    private val preferences: RiloPreferences, private val scope: CoroutineScope
+) {
+    private val appContext = context.applicationContext
+    private val cache = RiloCacheHolder.get(appContext, preferences.settings.value.diskCacheMb.coerceIn(256, 1024).toLong() * 1024L * 1024L)
+    private val okHttpFactory = OkHttpDataSource.Factory(httpClient)
+        .setUserAgent(DouyinSessionManager.DESKTOP_USER_AGENT)
+        .setDefaultRequestProperties(mapOf("Referer" to DouyinEndpoints.baseOrigin()))
+    val cacheDataSourceFactory: CacheDataSource.Factory = CacheDataSource.Factory()
+        .setCache(cache).setUpstreamDataSourceFactory(okHttpFactory)
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    val prebufferManager = FeedPrebufferManager(cacheDataSourceFactory, scope)
+
+    private val loadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(4_000, 15_000, 1_000, 2_000)
+        .setTargetBufferBytes(24 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(true).build()
+    private val renderersFactory = MtkRenderersFactory(appContext) { preferences.settings.value.enableMtkSurfaceWorkaround }
+
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext, renderersFactory)
+        .setLoadControl(loadControl)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory))
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+            true
+        ).build()
+
+    private val _uiState = MutableStateFlow(PlayerUiState())
+    val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+    private var currentItem: ShortVideoItem? = null
+    private var backupUrlIndex = 0
+    private var onVideoEndedCb: (() -> Unit)? = null
+    private var onFirstFrameCb: ((ShortVideoItem) -> Unit)? = null
+    private var ticker: Job? = null
+
+    init {
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                _uiState.value = _uiState.value.copy(isBuffering = state == Player.STATE_BUFFERING, durationMs = exoPlayer.duration.coerceAtLeast(0L))
+                if (state == Player.STATE_ENDED) onVideoEndedCb?.invoke()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { _uiState.value = _uiState.value.copy(isPlaying = isPlaying) }
+            override fun onRenderedFirstFrame() {
+                _uiState.value = _uiState.value.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null)
+                currentItem?.let { onFirstFrameCb?.invoke(it) }
+            }
+            override fun onVideoSizeChanged(sz: VideoSize) {
+                if (sz.width > 0 && sz.height > 0) _uiState.value = _uiState.value.copy(videoWidth = sz.width, videoHeight = sz.height)
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                val item = currentItem
+                if (item != null && backupUrlIndex < item.backupUrls.size) {
+                    loadUrl(item.backupUrls[backupUrlIndex++])
+                } else {
+                    _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false,
+                        errorMessage = "视频播放失败（${error.errorCodeName}），按确认键重试或下键切下一条")
+                }
+            }
+        })
+        ticker = scope.launch(Dispatchers.Main) {
+            while (isActive) {
+                if (exoPlayer.isPlaying) {
+                    _uiState.value = _uiState.value.copy(positionMs = exoPlayer.currentPosition.coerceAtLeast(0L), durationMs = exoPlayer.duration.coerceAtLeast(0L))
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    fun setCallbacks(onVideoEnded: () -> Unit, onFirstFrame: (ShortVideoItem) -> Unit) {
+        onVideoEndedCb = onVideoEnded; onFirstFrameCb = onFirstFrame
+    }
+    fun playItem(item: ShortVideoItem) {
+        currentItem = item; backupUrlIndex = 0; prebufferManager.cancel()
+        val s = preferences.settings.value
+        exoPlayer.repeatMode = if (s.autoAdvanceNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+        exoPlayer.playbackParameters = PlaybackParameters(s.playbackSpeed)
+        _uiState.value = PlayerUiState(isBuffering = true, videoWidth = item.width, videoHeight = item.height, playbackSpeed = s.playbackSpeed)
+        loadUrl(item.videoUrl)
+    }
+    fun retryCurrent() { currentItem?.let { playItem(it) } }
+    private fun loadUrl(url: String) { exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(url))); exoPlayer.prepare(); exoPlayer.playWhenReady = true }
+    fun togglePlayPause(): Boolean {
+        if (_uiState.value.errorMessage != null) { retryCurrent(); return true }
+        val next = !exoPlayer.isPlaying; exoPlayer.playWhenReady = next; return next
+    }
+    fun seekBy(deltaMs: Long) {
+        val d = exoPlayer.duration.coerceAtLeast(0L); if (d <= 0L) return
+        val t = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, d)
+        exoPlayer.seekTo(t); _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
+    }
+    fun applySpeed(speed: Float) { exoPlayer.playbackParameters = PlaybackParameters(speed); _uiState.value = _uiState.value.copy(playbackSpeed = speed) }
+    fun applyAutoAdvance(auto: Boolean) { exoPlayer.repeatMode = if (auto) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
+    fun pauseForBackground() { prebufferManager.cancel(); exoPlayer.playWhenReady = false; exoPlayer.pause() }
+    fun release() { ticker?.cancel(); prebufferManager.cancel(); exoPlayer.release() }
+}

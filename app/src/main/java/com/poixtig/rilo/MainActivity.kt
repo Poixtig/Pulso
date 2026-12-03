@@ -1,0 +1,43 @@
+package com.poixtig.rilo
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import com.poixtig.rilo.brand.RiloSplashScreen
+import com.poixtig.rilo.data.pairing.LanCookieServer
+import com.poixtig.rilo.ui.feed.FeedPlayerScreen
+import com.poixtig.rilo.ui.feed.FeedViewModel
+import com.poixtig.rilo.ui.theme.RiloTheme
+
+class MainActivity : ComponentActivity() {
+    private var feedViewModel: FeedViewModel? = null
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        val app = application as RiloApp
+        lateinit var vm: FeedViewModel
+        val lanServer = LanCookieServer(app.preferences, app.sessionManager) { h -> vm.onCookiePushedFromLan(h) }
+        vm = FeedViewModel(app.dedupEngine, app.singlePlayerHost, app.preferences, lanServer, lifecycleScope) { finish() }
+        feedViewModel = vm
+        setContent {
+            RiloTheme {
+                var showSplash by remember { mutableStateOf(true) }
+                if (showSplash) RiloSplashScreen(onFinished = { showSplash = false })
+                else FeedPlayerScreen(viewModel = vm, playerHost = app.singlePlayerHost)
+            }
+        }
+    }
+    override fun onStop() { feedViewModel?.onStop(); super.onStop() }
+}
