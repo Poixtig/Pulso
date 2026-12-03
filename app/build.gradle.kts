@@ -9,7 +9,7 @@ val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "0.3.0"
 val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 3
 android {
     namespace = "com.poixtig.rilo"
-    compileSdk = 34
+    compileSdk = 35
     defaultConfig {
         applicationId = "com.poixtig.rilo"
         minSdk = 26
