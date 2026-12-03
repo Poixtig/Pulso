@@ -1,0 +1,373 @@
+package com.poixtig.rilo.data.api
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import com.poixtig.rilo.data.prefs.RiloPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+enum class FeedChannel(val label: String, val key: String) {
+    RECOMMEND("推荐", "recommend"), FEATURED("精选", "featured"), FOLLOW("关注", "follow")
+}
+
+enum class CookieHealth(val label: String) {
+    GUEST("访客态"), VALID("已登录"), EXPIRED("Cookie 已失效"), RISK_CONTROL("触发风控验证")
+}
+
+data class ShortVideoItem(
+    val awemeId: String, val desc: String, val authorName: String, val authorId: String,
+    val videoUrl: String, val backupUrls: List<String> = emptyList(), val coverUrl: String = "",
+    val durationMs: Long = 0L, val width: Int = 1080, val height: Int = 1920,
+    val codecLabel: String = "H.264", val resolutionLabel: String = "1080P",
+    val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L,
+    val isLiked: Boolean = false, val isCollected: Boolean = false
+)
+
+data class FeedFetchDiagnostic(
+    val channel: FeedChannel = FeedChannel.RECOMMEND, val refreshIndex: Int = 1,
+    val lastRawCount: Int = 0, val lastUniqueCount: Int = 0,
+    val lastDuplicateRatePercent: Int = 0, val backfillAttempts: Int = 0,
+    val cookieHealth: CookieHealth = CookieHealth.GUEST, val statusMessage: String = "就绪"
+)
+
+sealed class FeedApiError(message: String) : Exception(message) {
+    class RiskControl(message: String) : FeedApiError(message)
+    class CookieRequired(message: String) : FeedApiError(message)
+    class Network(message: String) : FeedApiError(message)
+}
+
+data class RawFeedPage(
+    val items: List<ShortVideoItem>, val nextCursor: Long? = null,
+    val hasMore: Boolean = true, val viaSigningBridge: Boolean = false
+)
+
+object DouyinEndpoints {
+    const val HOST = "www.douyin.com"
+    const val TTWID_HOST = "ttwid.bytedance.com"
+    fun baseOrigin(): String = HttpUrl.Builder().scheme("https").host(HOST).build().toString()
+    fun apiUrl(path: String): HttpUrl.Builder = HttpUrl.Builder().scheme("https").host(HOST).encodedPath(path)
+    fun ttwidRegisterUrl(): HttpUrl = HttpUrl.Builder().scheme("https").host(TTWID_HOST).encodedPath("/ttwid/union/register/").build()
+}
+
+class DouyinSessionManager(
+    private val preferences: RiloPreferences,
+    private val httpClient: OkHttpClient
+) {
+    private val random = SecureRandom()
+
+    fun generateMsToken(length: Int = 107): String = buildString(length) {
+        repeat(length) { append(TOKEN_ALPHABET[random.nextInt(TOKEN_ALPHABET.length)]) }
+    }
+
+    fun getOrCreateWebId(): String {
+        val existing = preferences.settings.value.webid
+        if (existing.length >= 18) return existing
+        val gen = buildString(19) { append('7'); repeat(18) { append(random.nextInt(10)) } }
+        preferences.update { it.copy(webid = gen) }
+        return gen
+    }
+
+    suspend fun ensureTtwid(): String = withContext(Dispatchers.IO) {
+        val cur = preferences.settings.value
+        val fromCk = extractCookie(cur.cookie, "ttwid")
+        if (!fromCk.isNullOrBlank()) {
+            if (fromCk != cur.ttwid) preferences.update { it.copy(ttwid = fromCk) }
+            return@withContext fromCk
+        }
+        if (cur.ttwid.isNotBlank()) return@withContext cur.ttwid
+        runCatching {
+            val body = """{"region":"cn","aid":6383,"needFid":false,"service":"www.ixigua.com","migrate_info":{"ticket":"","source":"node"},"cbUrlProtocol":"https","union":true}"""
+            val req = Request.Builder().url(DouyinEndpoints.ttwidRegisterUrl())
+                .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header("User-Agent", DESKTOP_USER_AGENT).build()
+            httpClient.newCall(req).execute().use { resp ->
+                for (h in resp.headers("Set-Cookie")) {
+                    val v = extractCookie(h, "ttwid")
+                    if (!v.isNullOrBlank()) {
+                        preferences.update { it.copy(ttwid = v) }
+                        return@withContext v
+                    }
+                }
+            }
+        }
+        ""
+    }
+
+    suspend fun buildEffectiveCookieHeader(): String {
+        val ttwid = ensureTtwid()
+        val raw = preferences.settings.value.cookie.trim()
+        return when {
+            raw.isBlank() && ttwid.isNotBlank() -> "ttwid=$ttwid"
+            raw.isNotBlank() && !raw.contains("ttwid=") && ttwid.isNotBlank() -> "$raw; ttwid=$ttwid"
+            else -> raw
+        }
+    }
+
+    suspend fun validateCookieHealth(): CookieHealth = withContext(Dispatchers.IO) {
+        val raw = preferences.settings.value.cookie.trim()
+        if (raw.isBlank()) return@withContext CookieHealth.GUEST
+        if (!raw.contains("sessionid=") && !raw.contains("sessionid_ss=") && !raw.contains("passport_csrf_token=")) {
+            return@withContext CookieHealth.EXPIRED
+        }
+        runCatching {
+            val url = DouyinEndpoints.apiUrl("/aweme/v1/web/im/user/info/")
+                .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383").build()
+            val req = Request.Builder().url(url).get()
+                .header("User-Agent", DESKTOP_USER_AGENT)
+                .header("Referer", DouyinEndpoints.baseOrigin())
+                .header("Cookie", buildEffectiveCookieHeader()).build()
+            httpClient.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                when {
+                    text.contains("verify_check", true) -> CookieHealth.RISK_CONTROL
+                    resp.isSuccessful && text.contains("\"status_code\":0") -> CookieHealth.VALID
+                    text.contains("\"status_code\":8") -> CookieHealth.EXPIRED
+                    else -> CookieHealth.VALID
+                }
+            }
+        }.getOrElse { CookieHealth.EXPIRED }
+    }
+
+    private fun extractCookie(header: String, key: String): String? =
+        header.split(";").map { it.trim() }.firstOrNull { it.startsWith("$key=") }?.substringAfter("$key=")?.trim()
+
+    companion object {
+        const val DESKTOP_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+        private const val TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+    }
+}
+
+class DouyinWebBridge(private val appContext: Context) {
+    private var webView: WebView? = null
+    private var readyDeferred = CompletableDeferred<Boolean>()
+    private val pending = ConcurrentHashMap<Int, CompletableDeferred<String>>()
+    private val seq = AtomicInteger(1)
+    @Volatile var isWarmedUp: Boolean = false
+        private set
+
+    @SuppressLint("SetJavaScriptEnabled")
+    suspend fun ensureWarmedUp(cookieHeader: String): Boolean = withContext(Dispatchers.Main) {
+        if (isWarmedUp && webView != null) { syncCookies(cookieHeader); return@withContext true }
+        if (webView == null) {
+            readyDeferred = CompletableDeferred()
+            syncCookies(cookieHeader)
+            val wv = WebView(appContext).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.databaseEnabled = true
+                settings.loadsImagesAutomatically = false
+                settings.blockNetworkImage = true
+                settings.cacheMode = WebSettings.LOAD_DEFAULT
+                settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
+                addJavascriptInterface(JsCallback(), "RiloBridge")
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?) = false
+                    override fun onPageFinished(v: WebView?, url: String?) {
+                        if (!readyDeferred.isCompleted && url?.contains(DouyinEndpoints.HOST) == true) {
+                            isWarmedUp = true; readyDeferred.complete(true)
+                        }
+                    }
+                }
+            }
+            webView = wv
+            wv.loadUrl(DouyinEndpoints.apiUrl("/").addQueryParameter("recommend", "1").build().toString())
+        }
+        withTimeoutOrNull(8_000L) { readyDeferred.await() } ?: false
+    }
+
+    fun syncCookies(cookieHeader: String) {
+        if (cookieHeader.isBlank()) return
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        val origin = DouyinEndpoints.baseOrigin()
+        cookieHeader.split(";").forEach { part ->
+            val t = part.trim()
+            if (t.contains("=")) cm.setCookie(origin, "$t; Domain=.douyin.com; Path=/")
+        }
+        cm.flush()
+    }
+
+    suspend fun signedFetch(relativeUrl: String, method: String, jsonBody: String?, cookieHeader: String): String? {
+        if (!ensureWarmedUp(cookieHeader)) return null
+        val id = seq.getAndIncrement()
+        val def = CompletableDeferred<String>()
+        pending[id] = def
+        val bodyArg = if (jsonBody != null) JSONObject.quote(jsonBody) else "null"
+        val js = "(function(){var o={method:${JSONObject.quote(method)},credentials:'include',headers:{'Accept':'application/json,text/plain,*/*'}};if($bodyArg!==null){o.headers['Content-Type']='application/json;charset=UTF-8';o.body=$bodyArg;}fetch(${JSONObject.quote(relativeUrl)},o).then(function(r){return r.text();}).then(function(t){window.RiloBridge.onResult($id,t||'');}).catch(function(){window.RiloBridge.onResult($id,'');});})();"
+        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+        return withTimeoutOrNull(10_000L) { def.await() }?.takeIf { it.isNotBlank() }
+    }
+
+    fun destroy() {
+        pending.values.forEach { it.cancel() }; pending.clear()
+        webView?.destroy(); webView = null; isWarmedUp = false
+    }
+
+    inner class JsCallback {
+        @JavascriptInterface
+        fun onResult(callId: Int, body: String) { pending.remove(callId)?.complete(body) }
+    }
+}
+
+class DouyinFeedApi(
+    private val httpClient: OkHttpClient,
+    private val sessionManager: DouyinSessionManager,
+    private val webBridge: DouyinWebBridge? = null
+) {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    suspend fun fetchFeedPage(
+        channel: FeedChannel, refreshIndex: Int, cursor: Long = 0L, count: Int = 12,
+        preferH264: Boolean = false, prefer1080pCap: Boolean = true
+    ): RawFeedPage = withContext(Dispatchers.IO) {
+        val cookieHeader = sessionManager.buildEffectiveCookieHeader()
+        val msToken = sessionManager.generateMsToken()
+        val webid = sessionManager.getOrCreateWebId()
+
+        val (urlObj, method, bodyJson) = when (channel) {
+            FeedChannel.RECOMMEND -> Triple(
+                DouyinEndpoints.apiUrl("/aweme/v1/web/tab/feed/")
+                    .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383")
+                    .addQueryParameter("channel", "channel_pc_web").addQueryParameter("live_insert_room", "0")
+                    .addQueryParameter("refresh_index", refreshIndex.toString())
+                    .addQueryParameter("video_type_select", "1").addQueryParameter("globalwid", webid)
+                    .addQueryParameter("pull_type", "2").addQueryParameter("count", count.toString())
+                    .addQueryParameter("pc_client_type", "1").addQueryParameter("version_code", "170400")
+                    .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
+                "GET", null
+            )
+            FeedChannel.FEATURED -> Triple(
+                DouyinEndpoints.apiUrl("/aweme/v2/web/module/feed/")
+                    .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383")
+                    .addQueryParameter("channel", "channel_pc_web").addQueryParameter("module_id", "3003101")
+                    .addQueryParameter("count", "20").addQueryParameter("refresh_index", refreshIndex.toString())
+                    .addQueryParameter("refer_type", "10").addQueryParameter("pc_client_type", "1")
+                    .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
+                "POST", "{}"
+            )
+            FeedChannel.FOLLOW -> {
+                if (!cookieHeader.contains("sessionid")) throw FeedApiError.CookieRequired("关注流需要有效登录态，请扫码推送 Cookie")
+                Triple(
+                    DouyinEndpoints.apiUrl("/aweme/v1/web/follow/feed/")
+                        .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383")
+                        .addQueryParameter("channel", "channel_pc_web").addQueryParameter("cursor", cursor.toString())
+                        .addQueryParameter("level", "1").addQueryParameter("count", "20")
+                        .addQueryParameter("pull_type", if (cursor == 0L) "0" else "2")
+                        .addQueryParameter("pc_client_type", "1").addQueryParameter("webid", webid)
+                        .addQueryParameter("msToken", msToken).build(),
+                    "GET", null
+                )
+            }
+        }
+
+        val rel = buildString {
+            append(urlObj.encodedPath)
+            urlObj.encodedQuery?.let { append('?').append(it) }
+        }
+        val bridgeBody = webBridge?.signedFetch(rel, method, bodyJson, cookieHeader)
+        val usedBridge = !bridgeBody.isNullOrBlank()
+        val bodyText = if (usedBridge) bridgeBody!! else {
+            val req = Request.Builder().url(urlObj)
+                .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                .header("Referer", DouyinEndpoints.baseOrigin())
+                .header("Accept", "application/json, text/plain, */*")
+                .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+                .apply {
+                    if (method == "POST") post((bodyJson ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    else get()
+                }.build()
+            try {
+                httpClient.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) throw FeedApiError.Network("接口响应异常 HTTP ${r.code}")
+                    r.body?.string().orEmpty()
+                }
+            } catch (e: FeedApiError) { throw e } catch (e: Exception) {
+                throw FeedApiError.Network("网络请求失败：${e.message ?: "请检查网络"}")
+            }
+        }
+
+        if (bodyText.isBlank()) throw FeedApiError.RiskControl("接口返回空体（可能触发风控或需扫码更新 Cookie）")
+        if (bodyText.contains("verify_check", true)) throw FeedApiError.RiskControl("触发抖音风控校验（verify_check），请在网页端完成滑块验证后刷新 Cookie")
+        val root = runCatching { json.parseToJsonElement(bodyText).jsonObject }.getOrElse { throw FeedApiError.Network("接口 JSON 解析失败") }
+        if ((root["status_code"]?.jsonPrimitive?.intOrNull ?: 0) == 8) throw FeedApiError.CookieRequired("登录态已过期，请扫码重新推送 Cookie")
+
+        val arr: JsonArray = when (channel) {
+            FeedChannel.FOLLOW -> root["data"]?.jsonArray ?: JsonArray(emptyList())
+            else -> root["aweme_list"]?.jsonArray ?: JsonArray(emptyList())
+        }
+        val items = arr.mapNotNull { elem ->
+            val o = elem.jsonObject
+            val aweme = if (channel == FeedChannel.FOLLOW && o.containsKey("aweme")) o["aweme"]?.jsonObject ?: o else o
+            parseAweme(aweme, preferH264, prefer1080pCap)
+        }
+        RawFeedPage(items, root["cursor"]?.jsonPrimitive?.longOrNull, (root["has_more"]?.jsonPrimitive?.intOrNull ?: 1) != 0, usedBridge)
+    }
+
+    private fun parseAweme(obj: JsonObject, preferH264: Boolean, prefer1080pCap: Boolean): ShortVideoItem? {
+        val id = obj["aweme_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+        val v = obj["video"]?.jsonObject ?: return null
+        val sel = selectStream(v, preferH264, prefer1080pCap) ?: return null
+        val a = obj["author"]?.jsonObject
+        val st = obj["statistics"]?.jsonObject
+        val cover = v["cover"]?.jsonObject?.get("url_list")?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+        return ShortVideoItem(
+            awemeId = id, desc = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            authorName = a?.get("nickname")?.jsonPrimitive?.contentOrNull ?: "抖音创作者",
+            authorId = a?.get("sec_uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            videoUrl = sel.urls.first(), backupUrls = sel.urls.drop(1), coverUrl = cover,
+            durationMs = v["duration"]?.jsonPrimitive?.longOrNull ?: 0L,
+            width = sel.w, height = sel.h, codecLabel = if (sel.hevc) "H.265" else "H.264",
+            resolutionLabel = when { minOf(sel.w, sel.h) >= 2160 -> "4K"; minOf(sel.w, sel.h) >= 1080 -> "1080P"; minOf(sel.w, sel.h) >= 720 -> "720P"; else -> "540P" },
+            likeCount = st?.get("digg_count")?.jsonPrimitive?.longOrNull ?: 0L,
+            commentCount = st?.get("comment_count")?.jsonPrimitive?.longOrNull ?: 0L,
+            collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L
+        )
+    }
+
+    private data class Cand(val urls: List<String>, val w: Int, val h: Int, val hevc: Boolean, val br: Long)
+    private fun selectStream(v: JsonObject, preferH264: Boolean, cap1080: Boolean): Cand? {
+        val list = mutableListOf<Cand>()
+        for (e in v["bit_rate"]?.jsonArray.orEmpty()) {
+            val bo = e.jsonObject
+            val pa = bo["play_addr"]?.jsonObject ?: continue
+            val urls = pa["url_list"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.startsWith("http") }.orEmpty()
+            if (urls.isEmpty()) continue
+            list.add(Cand(urls, pa["width"]?.jsonPrimitive?.intOrNull ?: 1080, pa["height"]?.jsonPrimitive?.intOrNull ?: 1920, (bo["is_h265"]?.jsonPrimitive?.intOrNull ?: 0) == 1, bo["bit_rate"]?.jsonPrimitive?.longOrNull ?: 0L))
+        }
+        if (list.isEmpty()) {
+            val pa = v["play_addr"]?.jsonObject ?: return null
+            val urls = pa["url_list"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.startsWith("http") }.orEmpty()
+            if (urls.isEmpty()) return null
+            return Cand(urls, pa["width"]?.jsonPrimitive?.intOrNull ?: 1080, pa["height"]?.jsonPrimitive?.intOrNull ?: 1920, false, 0L)
+        }
+        val p1 = if (cap1080) list.filter { minOf(it.w, it.h) <= 1080 }.ifEmpty { list } else list
+        val p2 = if (preferH264) p1.filter { !it.hevc }.ifEmpty { p1 } else p1
+        return p2.maxWithOrNull(compareBy<Cand> { minOf(it.w, it.h) }.thenBy { it.br })
+    }
+}
