@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Rilo" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/rilo_obsidian</item>
+        <item name="android:colorBackground">@color/rilo_obsidian</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+    <color name="rilo_obsidian">#0E1013</color>
+</resources>
