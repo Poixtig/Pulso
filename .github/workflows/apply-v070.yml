@@ -702,36 +702,22 @@ jobs:
           wr(ed_p, "\n".join(ed_lines) + "\n")
           print("OK: Created RiloExploreDrawer.kt")
 
-          # 7. Patch RiloPlayerLayer.kt
+          # 7. Patch RiloPlayerLayer.kt (keep N+1 prebuffer alive + 500ms playback buffer + guest ttwid header + firstFrame log)
           pl_p = "app/src/main/java/com/poixtig/rilo/player/RiloPlayerLayer.kt"
           pl = rd(pl_p)
-          old_mgr = "\n".join([
-              '    private var activeJob: Job? = null',
-              '    private var activeWriter: CacheWriter? = null',
-              '    private var lastUrl: String? = null',
-              '    fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }',
-              '    fun prebufferQueue(urls: List<String>) {',
-              '        val clean = urls.filter { it.isNotBlank() }.take(2)',
-              '        if (clean.isEmpty()) return',
-              '        val key = clean.joinToString("|")',
-              '        if (key == lastUrl && activeJob?.isActive == true) return',
-              '        cancel()',
-              '        lastUrl = key',
-              '        activeJob = scope.launch(Dispatchers.IO) {',
-              '            for (u in clean) {',
-              '                runCatching {',
-              '                    val ds = cacheDataSourceFactory.createDataSourceForDownloading()',
-              '                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setPosition(0L).setLength(2L * 1024 * 1024).build()',
-              '                    val w = CacheWriter(ds, spec, null, null)',
-              '                    activeWriter = w; w.cache()',
-              '                }',
-              '                activeWriter = null',
-              '            }',
-              '        }',
-              '    }',
-              '    fun cancel() { runCatching { activeWriter?.cancel() }; activeWriter = null; activeJob?.cancel(); activeJob = null }',
-          ])
-          new_mgr = "\n".join([
+          import re
+          m_cls = re.search(r"class\s+FeedPrebufferManager\b[^{]*\{", pl)
+          assert m_cls is not None, "class FeedPrebufferManager not found"
+          depth, pos = 1, m_cls.end()
+          while pos < len(pl) and depth > 0:
+              if pl[pos] == "{":
+                  depth += 1
+              elif pl[pos] == "}":
+                  depth -= 1
+              pos += 1
+          assert depth == 0, "Unbalanced braces in FeedPrebufferManager"
+          new_mgr_body = "\n".join([
+              '',
               '    private var activeJob: Job? = null',
               '    private var activeWriter: CacheWriter? = null',
               '    private var activeUrl: String? = null',
@@ -769,16 +755,30 @@ jobs:
               '        cancel()',
               '    }',
               '    fun cancel() { runCatching { activeWriter?.cancel() }; activeWriter = null; activeUrl = null; activeJob?.cancel(); activeJob = null }',
+              '',
           ])
-          assert old_mgr in pl, "FeedPrebufferManager block not found"
-          pl = pl.replace(old_mgr, new_mgr, 1)
+          pl = pl[:m_cls.end()] + new_mgr_body + pl[pos - 1:]
           pl = pl.replace(".setBufferDurationsMs(4_000, 15_000, 1_000, 2_000)", ".setBufferDurationsMs(4_000, 15_000, 500, 1_200)", 1)
-          pl = pl.replace("currentItem = item; backupUrlIndex = 0; prebufferManager.cancel()", "currentItem = item; backupUrlIndex = 0; playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(item.videoUrl)", 1)
-          pl = pl.replace("private var currentItem: ShortVideoItem? = null", "private var currentItem: ShortVideoItem? = null\n    private var playStartMs: Long = 0L", 1)
-          pl = pl.replace('override fun onRenderedFirstFrame() {\n                _uiState.value = _uiState.value.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null)',
-              'override fun onRenderedFirstFrame() {\n                val ms = if (playStartMs > 0L) System.currentTimeMillis() - playStartMs else -1L\n                com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}")\n                _uiState.value = _uiState.value.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null)', 1)
-          pl = pl.replace('    fun playItem(item: ShortVideoItem) {',
-              '    fun refreshGuestCookieHeader(ttwid: String) {\n        val props = if (ttwid.isNotBlank()) mapOf("Referer" to DouyinEndpoints.baseOrigin(), "Cookie" to "ttwid=$ttwid") else mapOf("Referer" to DouyinEndpoints.baseOrigin())\n        okHttpFactory.setDefaultRequestProperties(props)\n    }\n    fun playItem(item: ShortVideoItem) {', 1)
+          pl = re.sub(
+              r"(fun\s+playItem\s*\(\s*item\s*:\s*ShortVideoItem\s*\)\s*\{[\s\S]*?)prebufferManager\.cancel\(\)",
+              r"\1playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(item.videoUrl)",
+              pl,
+              count=1,
+          )
+          if "private var playStartMs" not in pl:
+              pl = pl.replace("private var currentItem: ShortVideoItem? = null", "private var currentItem: ShortVideoItem? = null\n    private var playStartMs: Long = 0L", 1)
+          pl = re.sub(
+              r"(override\s+fun\s+onRenderedFirstFrame\s*\(\)\s*\{)",
+              r'\1\n                val ms = if (playStartMs > 0L) System.currentTimeMillis() - playStartMs else -1L\n                com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}")',
+              pl,
+              count=1,
+          )
+          if "fun refreshGuestCookieHeader" not in pl:
+              pl = pl.replace(
+                  '    fun playItem(item: ShortVideoItem) {',
+                  '    fun refreshGuestCookieHeader(ttwid: String) {\n        val props = if (ttwid.isNotBlank()) mapOf("Referer" to DouyinEndpoints.baseOrigin(), "Cookie" to "ttwid=$ttwid") else mapOf("Referer" to DouyinEndpoints.baseOrigin())\n        okHttpFactory.setDefaultRequestProperties(props)\n    }\n    fun playItem(item: ShortVideoItem) {',
+                  1,
+              )
           wr(pl_p, pl)
           print("OK: RiloPlayerLayer.kt")
 
