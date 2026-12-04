@@ -1,0 +1,863 @@
+name: Apply Rilo v0.5.0 (Stage A: 3-Tier UI, Vector Icons, Migrations & README)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/apply-v050.yml"
+permissions:
+  contents: write
+  actions: write
+jobs:
+  apply_v050:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply v0.5.0 3-tier UI, vector icons, DB migration hardening, bugfixes & README
+        run: |
+          mkdir -p app/src/main/java/com/poixtig/rilo/ui/icons docs/screenshots
+
+          # 1. Unified rounded vector icon library (zero Emoji, zero extra icon font bloat)
+          cat <<'EOF' > app/src/main/java/com/poixtig/rilo/ui/icons/RiloIcons.kt
+          package com.poixtig.rilo.ui.icons
+
+          import androidx.compose.animation.core.LinearEasing
+          import androidx.compose.animation.core.animateFloat
+          import androidx.compose.animation.core.infiniteRepeatable
+          import androidx.compose.animation.core.rememberInfiniteTransition
+          import androidx.compose.animation.core.tween
+          import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.geometry.CornerRadius
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.geometry.Size
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.Path
+          import androidx.compose.ui.graphics.StrokeCap
+          import androidx.compose.ui.graphics.StrokeJoin
+          import androidx.compose.ui.graphics.drawscope.Fill
+          import androidx.compose.ui.graphics.drawscope.Stroke
+          import androidx.compose.ui.unit.Dp
+          import androidx.compose.ui.unit.dp
+
+          /**
+           * Unified rounded geometric vector icons for Rilo TV (Material Symbols Rounded aesthetic).
+           * Completely eliminates inconsistent system Emoji across playback HUD, drawers, and dialogs.
+           */
+          @Composable
+          fun PlayVectorIcon(color: Color, size: Dp = 28.dp, modifier: Modifier = Modifier) {
+              Canvas(modifier.size(size)) {
+                  val w = this.size.width; val h = this.size.height
+                  // Optical right offset (+4%) so triangle feels mathematically centered inside a circle
+                  val path = Path().apply {
+                      moveTo(w * 0.30f, h * 0.20f)
+                      lineTo(w * 0.80f, h * 0.50f)
+                      lineTo(w * 0.30f, h * 0.80f)
+                      close()
+                  }
+                  drawPath(path, color = color, style = Stroke(width = w * 0.10f, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                  drawPath(path, color = color, style = Fill)
+              }
+          }
+
+          @Composable
+          fun PauseVectorIcon(color: Color, size: Dp = 28.dp, modifier: Modifier = Modifier) {
+              Canvas(modifier.size(size)) {
+                  val w = this.size.width; val h = this.size.height
+                  val barW = w * 0.20f; val barH = h * 0.58f
+                  val top = (h - barH) / 2f
+                  val r = CornerRadius(barW * 0.45f, barW * 0.45f)
+                  drawRoundRect(color, Offset(w * 0.24f, top), Size(barW, barH), r)
+                  drawRoundRect(color, Offset(w * 0.56f, top), Size(barW, barH), r)
+              }
+          }
+
+          @Composable
+          fun PlayerBufferingSpinner(color: Color, size: Dp = 30.dp, modifier: Modifier = Modifier) {
+              val transition = rememberInfiniteTransition(label = "player_buffering")
+              val angle by transition.animateFloat(
+                  initialValue = 0f,
+                  targetValue = 360f,
+                  animationSpec = infiniteRepeatable(animation = tween(900, easing = LinearEasing)),
+                  label = "spinner_angle"
+              )
+              Canvas(modifier.size(size)) {
+                  val strokeW = this.size.width * 0.085f
+                  val st = Stroke(width = strokeW, cap = StrokeCap.Round)
+                  drawCircle(color.copy(alpha = 0.16f), style = st)
+                  drawArc(
+                      color = color,
+                      startAngle = angle,
+                      sweepAngle = 225f,
+                      useCenter = false,
+                      style = st
+                  )
+              }
+          }
+
+          @Composable
+          fun SeekDirectionVectorIcon(forward: Boolean, color: Color, size: Dp = 18.dp, modifier: Modifier = Modifier) {
+              Canvas(modifier.size(size)) {
+                  val w = this.size.width; val h = this.size.height
+                  val st = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                  val p = Path().apply {
+                      if (forward) {
+                          moveTo(w * 0.18f, h * 0.26f); lineTo(w * 0.44f, h * 0.50f); lineTo(w * 0.18f, h * 0.74f)
+                          moveTo(w * 0.54f, h * 0.26f); lineTo(w * 0.80f, h * 0.50f); lineTo(w * 0.54f, h * 0.74f)
+                      } else {
+                          moveTo(w * 0.46f, h * 0.26f); lineTo(w * 0.20f, h * 0.50f); lineTo(w * 0.46f, h * 0.74f)
+                          moveTo(w * 0.82f, h * 0.26f); lineTo(w * 0.56f, h * 0.50f); lineTo(w * 0.82f, h * 0.74f)
+                      }
+                  }
+                  drawPath(p, color = color, style = st)
+              }
+          }
+
+          @Composable
+          fun HeartVectorIcon(color: Color, filled: Boolean = false, size: Dp = 18.dp, modifier: Modifier = Modifier) {
+              Canvas(modifier.size(size)) {
+                  val w = this.size.width; val h = this.size.height
+                  val path = Path().apply {
+                      moveTo(w * 0.50f, h * 0.84f)
+                      cubicTo(w * 0.14f, h * 0.58f, w * 0.10f, h * 0.28f, w * 0.31f, h * 0.19f)
+                      cubicTo(w * 0.41f, h * 0.15f, w * 0.48f, h * 0.22f, w * 0.50f, h * 0.29f)
+                      cubicTo(w * 0.52f, h * 0.22f, w * 0.59f, h * 0.15f, w * 0.69f, h * 0.19f)
+                      cubicTo(w * 0.90f, h * 0.28f, w * 0.86f, h * 0.58f, w * 0.50f, h * 0.84f)
+                      close()
+                  }
+                  if (filled) drawPath(path, color = color, style = Fill)
+                  else drawPath(path, color = color, style = Stroke(width = w * 0.095f, join = StrokeJoin.Round, cap = StrokeCap.Round))
+              }
+          }
+
+          @Composable
+          fun MenuVectorIcon(color: Color, size: Dp = 16.dp, modifier: Modifier = Modifier) {
+              Canvas(modifier.size(size)) {
+                  val w = this.size.width; val h = this.size.height
+                  val sw = h * 0.11f
+                  listOf(0.26f, 0.50f, 0.74f).forEach { y ->
+                      drawLine(color, Offset(w * 0.16f, h * y), Offset(w * 0.84f, h * y), sw, StrokeCap.Round)
+                  }
+              }
+          }
+
+          @Composable
+          fun ChevronRightVectorIcon(color: Color, size: Dp = 16.dp, modifier: Modifier = Modifier) {
+              Canvas(modifier.size(size)) {
+                  val w = this.size.width; val h = this.size.height
+                  val p = Path().apply {
+                      moveTo(w * 0.36f, h * 0.24f)
+                      lineTo(w * 0.64f, h * 0.50f)
+                      lineTo(w * 0.36f, h * 0.76f)
+                  }
+                  drawPath(p, color = color, style = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+              }
+          }
+
+          @Composable
+          fun CategoryVectorIcon(kind: String, color: Color, size: Dp = 18.dp, modifier: Modifier = Modifier) {
+              Canvas(modifier.size(size)) {
+                  val w = this.size.width; val h = this.size.height
+                  val st = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                  when (kind) {
+                      "account" -> {
+                          drawCircle(color, w * 0.18f, Offset(w * 0.50f, h * 0.33f), style = st)
+                          val arc = Path().apply {
+                              moveTo(w * 0.20f, h * 0.82f)
+                              cubicTo(w * 0.22f, h * 0.58f, w * 0.78f, h * 0.58f, w * 0.80f, h * 0.82f)
+                          }
+                          drawPath(arc, color, style = st)
+                      }
+                      "playback" -> {
+                          drawRoundRect(color, Offset(w * 0.14f, h * 0.22f), Size(w * 0.72f, h * 0.56f), CornerRadius(w * 0.14f, w * 0.14f), style = st)
+                          val tri = Path().apply {
+                              moveTo(w * 0.44f, h * 0.38f); lineTo(w * 0.62f, h * 0.50f); lineTo(w * 0.44f, h * 0.62f); close()
+                          }
+                          drawPath(tri, color, style = Fill)
+                      }
+                      "display" -> {
+                          drawRoundRect(color, Offset(w * 0.14f, h * 0.20f), Size(w * 0.72f, h * 0.48f), CornerRadius(w * 0.12f, w * 0.12f), style = st)
+                          drawLine(color, Offset(w * 0.36f, h * 0.82f), Offset(w * 0.64f, h * 0.82f), w * 0.095f, StrokeCap.Round)
+                      }
+                      "storage" -> {
+                          drawOval(color, Offset(w * 0.20f, h * 0.18f), Size(w * 0.60f, h * 0.22f), style = st)
+                          drawLine(color, Offset(w * 0.20f, h * 0.29f), Offset(w * 0.20f, h * 0.72f), w * 0.095f, StrokeCap.Round)
+                          drawLine(color, Offset(w * 0.80f, h * 0.29f), Offset(w * 0.80f, h * 0.72f), w * 0.095f, StrokeCap.Round)
+                          drawArc(color, 0f, 180f, false, Offset(w * 0.20f, h * 0.61f), Size(w * 0.60f, h * 0.22f), style = st)
+                      }
+                      else -> {
+                          drawCircle(color, w * 0.34f, center, style = st)
+                          drawLine(color, Offset(w * 0.50f, h * 0.46f), Offset(w * 0.50f, h * 0.68f), w * 0.10f, StrokeCap.Round)
+                          drawCircle(color, w * 0.055f, Offset(w * 0.50f, h * 0.33f))
+                      }
+                  }
+              }
+          }
+          EOF
+
+          # 2. Remove fallbackToDestructiveMigration() from RiloDb.kt and add explicit MIGRATION_1_2
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/data/db/RiloDb.kt"
+          s = open(p, encoding="utf-8").read()
+          if "import androidx.room.migration.Migration" not in s:
+              s = s.replace(
+                  "import androidx.room.RoomDatabase",
+                  "import androidx.room.RoomDatabase\nimport androidx.room.migration.Migration\nimport androidx.sqlite.db.SupportSQLiteDatabase"
+              )
+          old_builder = '.fallbackToDestructiveMigration().build()'
+          new_builder = '.addMigrations(MIGRATION_1_2).build()'
+          assert old_builder in s, "fallbackToDestructiveMigration not found"
+          s = s.replace(old_builder, new_builder, 1)
+          mig = """
+                  private val MIGRATION_1_2 = object : Migration(1, 2) {
+                      override fun migrate(db: SupportSQLiteDatabase) {
+                          db.execSQL("CREATE TABLE IF NOT EXISTS `cached_feed_queue` (`aweme_id` TEXT NOT NULL, `channel` TEXT NOT NULL, `cached_at` INTEGER NOT NULL, `desc` TEXT NOT NULL, `author_name` TEXT NOT NULL, `author_id` TEXT NOT NULL, `video_url` TEXT NOT NULL, `cover_url` TEXT NOT NULL, `duration_ms` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `codec_label` TEXT NOT NULL, `resolution_label` TEXT NOT NULL, `like_count` INTEGER NOT NULL, `collect_count` INTEGER NOT NULL, PRIMARY KEY(`aweme_id`))")
+                          db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_feed_queue_channel_cached_at` ON `cached_feed_queue` (`channel`, `cached_at`)")
+                      }
+                  }
+          """
+          s = s.replace("@Volatile private var instance: RiloDatabase? = null", "@Volatile private var instance: RiloDatabase? = null" + mig)
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 3. Fix v0.4.0 log bugs in DouyinApiLayer.kt: safe JsonObject casting (no JsonNull crash) + WebView bdms settle delay
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/data/api/DouyinApiLayer.kt"
+          s = open(p, encoding="utf-8").read()
+          # Safe JsonObject cast on aweme_list / follow data items
+          s = s.replace(
+              "val o = elem.jsonObject",
+              "val o = elem as? JsonObject ?: return@mapNotNull null"
+          )
+          s = s.replace(
+              'val aweme = if (channel == FeedChannel.FOLLOW && o.containsKey("aweme")) o["aweme"]?.jsonObject ?: o else o',
+              'val aweme = if (channel == FeedChannel.FOLLOW && o.containsKey("aweme")) (o["aweme"] as? JsonObject) ?: o else o'
+          )
+          s = s.replace('val v = obj["video"]?.jsonObject ?: return null', 'val v = obj["video"] as? JsonObject ?: return null')
+          s = s.replace('val a = obj["author"]?.jsonObject', 'val a = obj["author"] as? JsonObject')
+          s = s.replace('val st = obj["statistics"]?.jsonObject', 'val st = obj["statistics"] as? JsonObject')
+          s = s.replace('val bo = e.jsonObject', 'val bo = e as? JsonObject ?: continue')
+          s = s.replace('val pa = bo["play_addr"]?.jsonObject ?: continue', 'val pa = bo["play_addr"] as? JsonObject ?: continue')
+          s = s.replace('val pa = v["play_addr"]?.jsonObject ?: return null', 'val pa = v["play_addr"] as? JsonObject ?: return null')
+          # Give WebView bdms.js 1.2s settle after onPageFinished so follow/feed XHR gets signed
+          s = s.replace(
+              'if (!ensureWarmedUp(cookieHeader)) return null',
+              'if (!ensureWarmedUp(cookieHeader)) return null\n        kotlinx.coroutines.delay(1_200L)'
+          )
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 4. Rewrite RiloDrawerUi.kt into true 2-Tier / 3-Tier Obsidian Navigation (Left Categories + Right Subpage)
+          cat <<'EOF' > app/src/main/java/com/poixtig/rilo/ui/drawer/RiloDrawerUi.kt
+          package com.poixtig.rilo.ui.drawer
+
+          import android.view.KeyEvent
+          import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.border
+          import androidx.compose.foundation.focusable
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.Spacer
+          import androidx.compose.foundation.layout.fillMaxHeight
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.height
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.foundation.layout.width
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.LaunchedEffect
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.focus.FocusRequester
+          import androidx.compose.ui.focus.focusRequester
+          import androidx.compose.ui.focus.onFocusChanged
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.geometry.Size
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.graphicsLayer
+          import androidx.compose.ui.input.key.KeyEventType
+          import androidx.compose.ui.input.key.onPreviewKeyEvent
+          import androidx.compose.ui.input.key.type
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.Dp
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.tv.material3.ExperimentalTvMaterial3Api
+          import androidx.tv.material3.Text
+          import com.google.zxing.BarcodeFormat
+          import com.google.zxing.EncodeHintType
+          import com.google.zxing.qrcode.QRCodeWriter
+          import com.poixtig.rilo.BuildConfig
+          import com.poixtig.rilo.RiloApp
+          import com.poixtig.rilo.data.api.FeedChannel
+          import com.poixtig.rilo.data.api.FeedFetchDiagnostic
+          import com.poixtig.rilo.data.prefs.RiloSettings
+          import com.poixtig.rilo.ui.feed.FeedScreenState
+          import com.poixtig.rilo.ui.feed.FeedViewModel
+          import com.poixtig.rilo.ui.icons.CategoryVectorIcon
+          import com.poixtig.rilo.ui.icons.ChevronRightVectorIcon
+          import com.poixtig.rilo.ui.theme.RiloColors
+
+          enum class DrawerCategory(val id: String, val title: String) {
+              ACCOUNT("account", "账号与登录"),
+              PLAYBACK("playback", "播放与画质"),
+              DISPLAY("display", "界面与交互"),
+              STORAGE("storage", "缓存与去重"),
+              DIAGNOSTICS("diag", "诊断与关于")
+          }
+
+          @Composable
+          fun QrCodeCanvas(content: String, size: Dp = 104.dp, modifier: Modifier = Modifier) {
+              val matrix = remember(content) {
+                  runCatching { QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 1)) }.getOrNull()
+              }
+              Canvas(modifier.size(size).background(Color.White, RoundedCornerShape(8.dp)).padding(6.dp)) {
+                  val m = matrix ?: return@Canvas
+                  val cw = this.size.width / m.width; val ch = this.size.height / m.height
+                  for (y in 0 until m.height) for (x in 0 until m.width) {
+                      if (m.get(x, y)) drawRect(Color(0xFF0E1013), Offset(x * cw, y * ch), Size(cw + 0.5f, ch + 0.5f))
+                  }
+              }
+          }
+
+          /**
+           * Tier-2 Category Rail + Tier-3 Detail Subpage Overlay:
+           * - Left column (250dp): Channel selector + 5 clean categories (Tier 2).
+           * - Right column (410dp): Focused detail subpage (Tier 3).
+           * - D-Pad Right / OK enters Tier 3; D-Pad Left / Back returns cleanly to Tier 2, then Tier 1.
+           */
+          @OptIn(ExperimentalTvMaterial3Api::class)
+          @Composable
+          fun RiloSettingsDrawer(
+              viewModel: FeedViewModel, screenState: FeedScreenState,
+              settings: RiloSettings, diagnostic: FeedFetchDiagnostic, modifier: Modifier = Modifier
+          ) {
+              val context = LocalContext.current
+              var activeCategory by remember { mutableStateOf(DrawerCategory.ACCOUNT) }
+              var inSubpage by remember { mutableStateOf(false) }
+
+              val catFocusRequesters = remember { DrawerCategory.entries.associateWith { FocusRequester() } }
+              val subpageFirstFocus = remember { FocusRequester() }
+
+              LaunchedEffect(Unit) {
+                  catFocusRequesters[activeCategory]?.requestFocus()
+              }
+              LaunchedEffect(inSubpage, activeCategory) {
+                  if (inSubpage) {
+                      runCatching { subpageFirstFocus.requestFocus() }
+                  } else {
+                      runCatching { catFocusRequesters[activeCategory]?.requestFocus() }
+                  }
+              }
+
+              Box(
+                  modifier = modifier
+                      .fillMaxSize()
+                      .background(Color(0x9906080B))
+                      .onPreviewKeyEvent { ev ->
+                          if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                              if (inSubpage) {
+                                  inSubpage = false
+                                  true
+                              } else {
+                                  viewModel.closeDrawer()
+                                  true
+                              }
+                          } else false
+                      }
+              ) {
+                  Row(
+                      modifier = Modifier
+                          .align(Alignment.CenterEnd)
+                          .fillMaxHeight()
+                          .width(660.dp)
+                          .background(Color(0xF50E1013))
+                          .border(1.dp, RiloColors.BorderHairline)
+                  ) {
+                      // TIER 2: Category Navigation Rail
+                      Column(
+                          modifier = Modifier
+                              .width(250.dp)
+                              .fillMaxHeight()
+                              .background(Color(0xFF12151C))
+                              .padding(horizontal = 18.dp, vertical = 24.dp),
+                          verticalArrangement = Arrangement.spacedBy(8.dp)
+                      ) {
+                          Text("Rilo 菜单", color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                          Text(diagnostic.cookieHealth.label, color = RiloColors.TextSecondary, fontSize = 12.sp)
+                          Spacer(Modifier.height(6.dp))
+
+                          // Quick Channel Switcher Row
+                          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                              FeedChannel.entries.forEach { ch ->
+                                  ChannelPill(
+                                      label = ch.label,
+                                      selected = settings.activeChannel == ch,
+                                      modifier = Modifier.weight(1f),
+                                      onClick = { viewModel.switchChannel(ch) }
+                                  )
+                              }
+                          }
+                          DrawerRow("刷新推荐池", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
+
+                          Spacer(Modifier.height(8.dp))
+                          DrawerCategory.entries.forEach { cat ->
+                              val subtitle = when (cat) {
+                                  DrawerCategory.ACCOUNT -> if (settings.hasUserCookie) "已登录" else "访客态"
+                                  DrawerCategory.PLAYBACK -> "${settings.playbackSpeed}x · 预载${if (settings.preloadEnabled) settings.preloadCount else 0}"
+                                  DrawerCategory.DISPLAY -> if (settings.confirmOnExit) "退出确认" else "双击退出"
+                                  DrawerCategory.STORAGE -> "已看 ${screenState.watchedRecordCount} 条"
+                                  DrawerCategory.DIAGNOSTICS -> "v${BuildConfig.VERSION_NAME}"
+                              }
+                              CategoryNavItem(
+                                  category = cat,
+                                  subtitle = subtitle,
+                                  selected = activeCategory == cat,
+                                  modifier = Modifier
+                                      .focusRequester(catFocusRequesters[cat]!!)
+                                      .onFocusChanged { if (it.isFocused) { activeCategory = cat; inSubpage = false } }
+                                      .onPreviewKeyEvent { ev ->
+                                          if (ev.type == KeyEventType.KeyDown &&
+                                              (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                                                  ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                                                  ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                                          ) {
+                                              activeCategory = cat
+                                              inSubpage = true
+                                              true
+                                          } else false
+                                      }
+                              )
+                          }
+                      }
+
+                      // Vertical Hairline Divider
+                      Box(Modifier.width(1.dp).fillMaxHeight().background(RiloColors.BorderHairline))
+
+                      // TIER 3: Detail Subpage Panel
+                      Column(
+                          modifier = Modifier
+                              .weight(1f)
+                              .fillMaxHeight()
+                              .verticalScroll(rememberScrollState())
+                              .padding(horizontal = 24.dp, vertical = 24.dp)
+                              .onPreviewKeyEvent { ev ->
+                                  if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                                      inSubpage = false
+                                      true
+                                  } else false
+                              },
+                          verticalArrangement = Arrangement.spacedBy(10.dp)
+                      ) {
+                          Text(activeCategory.title, color = RiloColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                          Text("按左键或返回键回到左侧分类", color = RiloColors.TextMuted, fontSize = 11.sp)
+                          Spacer(Modifier.height(4.dp))
+
+                          when (activeCategory) {
+                              DrawerCategory.ACCOUNT -> {
+                                  DrawerRow(
+                                      title = "抖音 App 扫码登录",
+                                      value = if (settings.hasUserCookie) "重新扫码" else "推荐",
+                                      highlighted = !settings.hasUserCookie,
+                                      modifier = Modifier.focusRequester(subpageFirstFocus)
+                                  ) { viewModel.openQrLogin() }
+                                  DrawerRow("校验当前登录态", diagnostic.cookieHealth.label) { viewModel.validateCookieNow() }
+                                  DrawerRow("切换回访客态", if (settings.hasUserCookie) "清除 Cookie" else "当前") { viewModel.clearCookieToGuest() }
+                                  SubSectionTitle("备用：局域网扫码推送 Cookie")
+                                  Row(
+                                      Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                                          .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
+                                      verticalAlignment = Alignment.CenterVertically
+                                  ) {
+                                      val url = screenState.pairingUrl
+                                      if (url != null) {
+                                          QrCodeCanvas(url, 96.dp)
+                                          Spacer(Modifier.width(12.dp))
+                                          Column(Modifier.weight(1f)) {
+                                              Text("手机浏览器打开：", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                                              Spacer(Modifier.height(4.dp))
+                                              Text(url, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                          }
+                                      } else {
+                                          Text("未检测到有效局域网 IPv4", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                                      }
+                                  }
+                                  DrawerRow("从本地 cookie.txt 导入", "Download/rilo_cookie.txt") { viewModel.importCookieFromLocalFile(context) }
+                              }
+
+                              DrawerCategory.PLAYBACK -> {
+                                  DrawerRow("播放倍速", "${settings.playbackSpeed}x", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.cyclePlaybackSpeed() }
+                                  DrawerRow("播完自动连播", if (settings.autoAdvanceNext) "开启（切下一条）" else "单条循环") { viewModel.toggleAutoAdvance() }
+                                  DrawerRow("提前加载后续视频", if (settings.preloadEnabled) "开启" else "关闭") { viewModel.togglePreloadEnabled() }
+                                  if (settings.preloadEnabled) {
+                                      DrawerRow("预加载数量", "${settings.preloadCount} 条（磁盘缓存）") { viewModel.togglePreloadCount() }
+                                  }
+                                  SubSectionTitle("小米电视 MT9653 解码兼容")
+                                  DrawerRow("1080P 画质上限", if (settings.prefer1080pCap) "开启" else "关闭") { viewModel.togglePrefer1080pCap() }
+                                  DrawerRow("优先 H.264 编码", if (settings.preferH264) "开启" else "自动") { viewModel.togglePreferH264() }
+                                  DrawerRow("MTK Surface 绿带修复", if (settings.enableMtkSurfaceWorkaround) "开启" else "关闭") { viewModel.toggleMtkWorkaround() }
+                                  DrawerRow("渲染视图模式", if (settings.useTextureViewFallback) "TextureView" else "SurfaceView") { viewModel.toggleTextureViewFallback() }
+                              }
+
+                              DrawerCategory.DISPLAY -> {
+                                  DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleConfirmOnExit() }
+                                  DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
+                                  DrawerRow("极简无过渡动画", if (settings.minimalTransitions) "开启" else "关闭") { viewModel.toggleMinimalTransitions() }
+                              }
+
+                              DrawerCategory.STORAGE -> {
+                                  DrawerRow("本地去重保留周期", "${settings.dedupRetentionDays} 天", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleRetentionDays() }
+                                  DrawerRow("清空本地去重记录", "当前 ${screenState.watchedRecordCount} 条") { viewModel.clearDedupHistory() }
+                                  SubSectionTitle("最近一次拉流去重统计")
+                                  Text(
+                                      text = "${diagnostic.statusMessage}\n上次重复率：${diagnostic.lastDuplicateRatePercent}% · 磁盘缓存上限：${settings.diskCacheMb} MB",
+                                      color = RiloColors.TextSecondary, fontSize = 12.sp, lineHeight = 18.sp
+                                  )
+                              }
+
+                              DrawerCategory.DIAGNOSTICS -> {
+                                  DrawerRow("上报日志 / 扫码导出日志", if (screenState.showLogsQr) "已展开" else "点击获取", modifier = Modifier.focusRequester(subpageFirstFocus)) {
+                                      val app = context.applicationContext as RiloApp
+                                      viewModel.triggerLogUploadOrQr(context, app.httpClient)
+                                  }
+                                  if (screenState.showLogsQr) {
+                                      Row(
+                                          Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                                              .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
+                                          verticalAlignment = Alignment.CenterVertically
+                                      ) {
+                                          val lUrl = screenState.logsUrl
+                                          if (lUrl != null) {
+                                              QrCodeCanvas(lUrl, 96.dp)
+                                              Spacer(Modifier.width(12.dp))
+                                              Column(Modifier.weight(1f)) {
+                                                  Text("手机扫码获取运行与崩溃日志：", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                                                  Spacer(Modifier.height(4.dp))
+                                                  Text(lUrl, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                              }
+                                          } else {
+                                              Text("未检测到局域网 IPv4", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                                          }
+                                      }
+                                  }
+                                  SubSectionTitle("关于 Rilo")
+                                  Text(
+                                      text = "Rilo v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n包名：com.poixtig.rilo · 32 位 armeabi-v7a 专版\n固定签名支持后续版本直接覆盖升级并保留全部数据。",
+                                      color = RiloColors.TextMuted, fontSize = 12.sp, lineHeight = 18.sp
+                                  )
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+
+          @OptIn(ExperimentalTvMaterial3Api::class)
+          @Composable
+          private fun SubSectionTitle(text: String) {
+              Spacer(Modifier.height(6.dp))
+              Text(text, color = RiloColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          }
+
+          @OptIn(ExperimentalTvMaterial3Api::class)
+          @Composable
+          private fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+              var focused by remember { mutableStateOf(false) }
+              Box(
+                  modifier = modifier
+                      .background(if (focused) Color(0xFF282E3B) else if (selected) Color(0xFF1F2430) else RiloColors.SurfaceElevated, RoundedCornerShape(7.dp))
+                      .border(if (focused) 1.5.dp else 1.dp, if (focused) RiloColors.BorderFocused else if (selected) RiloColors.CinemaRed else RiloColors.BorderHairline, RoundedCornerShape(7.dp))
+                      .onFocusChanged { focused = it.isFocused }.focusable()
+                      .onPreviewKeyEvent { ev ->
+                          if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                              onClick(); true
+                          } else false
+                      }.padding(vertical = 8.dp),
+                  contentAlignment = Alignment.Center
+              ) { Text(label, color = RiloColors.TextPrimary, fontSize = 12.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal) }
+          }
+
+          @OptIn(ExperimentalTvMaterial3Api::class)
+          @Composable
+          private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected: Boolean, modifier: Modifier = Modifier) {
+              var focused by remember { mutableStateOf(false) }
+              Row(
+                  modifier = modifier.fillMaxWidth()
+                      .graphicsLayer(scaleX = if (focused) 1.02f else 1f, scaleY = if (focused) 1.02f else 1f)
+                      .background(if (focused) Color(0xFF222836) else if (selected) Color(0xFF1A1E28) else Color.Transparent, RoundedCornerShape(9.dp))
+                      .border(if (focused) 1.5.dp else if (selected) 1.dp else 0.dp, if (focused) RiloColors.BorderFocused else if (selected) Color(0x44FFFFFF) else Color.Transparent, RoundedCornerShape(9.dp))
+                      .onFocusChanged { focused = it.isFocused }.focusable()
+                      .padding(horizontal = 12.dp, vertical = 11.dp),
+                  verticalAlignment = Alignment.CenterVertically
+              ) {
+                  if (selected) {
+                      Box(Modifier.size(5.dp).background(RiloColors.CinemaRed, CircleShape))
+                      Spacer(Modifier.width(8.dp))
+                  }
+                  CategoryVectorIcon(category.id, if (focused || selected) RiloColors.TextPrimary else RiloColors.TextSecondary, 18.dp)
+                  Spacer(Modifier.width(10.dp))
+                  Column(Modifier.weight(1f)) {
+                      Text(category.title, color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal)
+                      Text(subtitle, color = RiloColors.TextMuted, fontSize = 11.sp)
+                  }
+                  ChevronRightVectorIcon(if (focused) RiloColors.TextPrimary else RiloColors.TextMuted, 14.dp)
+              }
+          }
+
+          @OptIn(ExperimentalTvMaterial3Api::class)
+          @Composable
+          private fun DrawerRow(title: String, value: String, highlighted: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+              var focused by remember { mutableStateOf(false) }
+              val scale = if (focused) 1.02f else 1.0f
+              val border = when { focused -> RiloColors.BorderFocused; highlighted -> RiloColors.CinemaRed; else -> RiloColors.BorderHairline }
+              Row(
+                  modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
+                      .background(if (focused) Color(0xFF222836) else RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                      .border(if (focused) 1.5.dp else 1.dp, border, RoundedCornerShape(8.dp))
+                      .onFocusChanged { focused = it.isFocused }.focusable()
+                      .onPreviewKeyEvent { ev ->
+                          if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                              onClick(); true
+                          } else false
+                      }.padding(horizontal = 14.dp, vertical = 11.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+              ) {
+                  Text(title, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal)
+                  if (value.isNotBlank()) Text(value, color = if (focused) RiloColors.TextPrimary else RiloColors.TextSecondary, fontSize = 12.sp)
+              }
+          }
+          EOF
+
+          # 5. Update RiloFeedUi.kt: replace Emoji Play/Pause & Heart with unified vector icons + split feed loading vs player buffering/seeking
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          s = open(p, encoding="utf-8").read()
+
+          # Add scaleIn/scaleOut imports + RiloIcons imports
+          s = s.replace(
+              "import androidx.compose.animation.fadeOut",
+              "import androidx.compose.animation.fadeOut\nimport androidx.compose.animation.scaleIn\nimport androidx.compose.animation.scaleOut\nimport com.poixtig.rilo.ui.icons.HeartVectorIcon\nimport com.poixtig.rilo.ui.icons.MenuVectorIcon\nimport com.poixtig.rilo.ui.icons.PauseVectorIcon\nimport com.poixtig.rilo.ui.icons.PlayVectorIcon\nimport com.poixtig.rilo.ui.icons.PlayerBufferingSpinner\nimport com.poixtig.rilo.ui.icons.SeekDirectionVectorIcon"
+          )
+
+          # Track seek direction in FeedScreenState
+          s = s.replace(
+              "val seekBarActive: Boolean = false,",
+              "val seekBarActive: Boolean = false,\n    val seekForward: Boolean = true,"
+          )
+          s = s.replace(
+              "_screenState.value = _screenState.value.copy(seekBarActive = true, hudVisible = true)",
+              "_screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = true)"
+          )
+
+          # Replace centerActionSymbol string with typed enum-like flag ("play" / "pause") and keep paused indicator softly visible!
+          s = s.replace(
+              'showSym(if (p) "▶" else "⏸")',
+              'if (p) showSym("play") else { symJob?.cancel(); _screenState.value = _screenState.value.copy(centerActionSymbol = null) }'
+          )
+
+          # Add toggleMinimalTransitions if missing
+          if "fun toggleMinimalTransitions()" not in s:
+              s = s.replace(
+                  "fun toggleConfirmOnExit()",
+                  "fun toggleMinimalTransitions() { preferences.update { it.copy(minimalTransitions = !it.minimalTransitions) } }\n    fun toggleConfirmOnExit()"
+              )
+
+          # Split shared RiloMiniLoader: keep RiloMiniLoader ONLY for isLoadingFeed; use sleek PlayerBufferingSpinner + SeekDirectionVectorIcon for player buffering/seeking
+          old_loader = "if (playerState.isBuffering || screenState.isLoadingFeed) {\n            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 42.dp) }\n        }"
+          assert old_loader in s, "shared loader block not found"
+          new_loader = """// 1) 视频流切换/拉取加载：原样保留 RiloMiniLoader
+        if (screenState.isLoadingFeed) {
+            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 42.dp) }
+        }
+        // 2) 播放器内部快进/缓冲加载：独立拆分，使用纤细环形缓冲 Spinner + 矢量 >>/<< 与时间预览
+        val showPlayerBuffering = !screenState.isLoadingFeed && playerState.isBuffering
+        AnimatedVisibility(
+            visible = showPlayerBuffering || screenState.seekBarActive,
+            enter = fadeIn() + scaleIn(initialScale = 0.90f),
+            exit = fadeOut() + scaleOut(targetScale = 0.94f),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            if (screenState.seekBarActive) {
+                Row(
+                    modifier = Modifier
+                        .background(Color(0xC20E1013), RoundedCornerShape(24.dp))
+                        .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (showPlayerBuffering) {
+                        PlayerBufferingSpinner(color = RiloColors.TextPrimary.copy(alpha = 0.92f), size = 18.dp)
+                    } else {
+                        SeekDirectionVectorIcon(forward = screenState.seekForward, color = RiloColors.TextPrimary.copy(alpha = 0.94f), size = 18.dp)
+                    }
+                    Text(
+                        text = "${formatMs(playerState.positionMs)} / ${formatMs(playerState.durationMs)}",
+                        color = RiloColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            } else if (showPlayerBuffering) {
+                Box(
+                    Modifier.size(64.dp)
+                        .background(Color(0xA60E1013), CircleShape)
+                        .border(1.dp, Color(0x28FFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PlayerBufferingSpinner(color = RiloColors.TextPrimary.copy(alpha = 0.90f), size = 30.dp)
+                }
+            }
+        }"""
+          s = s.replace(old_loader, new_loader, 1)
+
+          # Replace raw Emoji center Box with AnimatedVisibility + PlayVectorIcon / PauseVectorIcon
+          i_c1 = s.index("screenState.centerActionSymbol?.let")
+          i_c2 = s.index("AnimatedVisibility(visible = screenState.hudVisible")
+          new_center = """val showPausedBadge = !playerState.isPlaying && !playerState.isBuffering && !screenState.seekBarActive && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
+        val showPlayPulse = screenState.centerActionSymbol == "play"
+        AnimatedVisibility(
+            visible = showPausedBadge || showPlayPulse,
+            enter = fadeIn() + scaleIn(initialScale = 0.86f),
+            exit = fadeOut() + scaleOut(targetScale = 0.92f),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Box(
+                Modifier.size(68.dp)
+                    .background(Color(0xB80E1013), CircleShape)
+                    .border(1.dp, Color(0x2EFFFFFF), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (showPlayPulse) {
+                    PlayVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.94f), 28.dp)
+                } else {
+                    PauseVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.86f), 28.dp)
+                }
+            }
+        }
+
+        """
+          s = s[:i_c1] + new_center + s[i_c2:]
+
+          # Replace raw Unicode heart & menu text with clean vector icons
+          s = s.replace(
+              'ObsidianCapsule("♡ ${formatCount(v.likeCount)}")',
+              'Row(Modifier.background(RiloColors.SurfaceCapsule, RoundedCornerShape(6.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else RiloColors.TextPrimary, filled = v.isLiked, size = 14.dp); Spacer(Modifier.width(6.dp)); Text(formatCount(v.likeCount), color = RiloColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium) }'
+          )
+          s = s.replace(
+              'Text("菜单键 · 设置 / 扫码", color = RiloColors.TextMuted, fontSize = 12.sp)',
+              'Row(verticalAlignment = Alignment.CenterVertically) { MenuVectorIcon(RiloColors.TextMuted, 13.dp); Spacer(Modifier.width(5.dp)); Text("菜单 · 分类设置", color = RiloColors.TextMuted, fontSize = 12.sp) }'
+          )
+
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 6. Bump versionCode=6, versionName=0.5.0 in app/build.gradle.kts
+          sed -i 's/?: 5/?: 6/g' app/build.gradle.kts
+          sed -i 's/?: "0.4.0"/?: "0.5.0"/g' app/build.gradle.kts
+
+          # 7. Write comprehensive, 100% honest README.md aligned with v0.5.0
+          cat <<'EOF' > README.md
+          # Rilo
+
+          **Rilo**（`com.poixtig.rilo`）是一款面向 Android TV 10-foot 大屏与纯遥控器交互从零开发的轻量级抖音短视频客户端，专为 **小米电视 S Pro 65 Mini LED（MT9653 / 32 位 `armeabi-v7a` / 4GB RAM / Mali-G52）** 等大屏设备调优。
+
+          应用坚持极简暗黑影院（Obsidian）视觉体系：**零实时高斯模糊、全局单 Media3 播放器、纯矢量与 Canvas 动效、固定签名支持无损覆盖升级**。
+
+          ---
+
+          ## 当前进度与功能矩阵（Roadmap）
+
+          | 模块 | 功能项 | 当前状态 | 说明 |
+          | :--- | :--- | :---: | :--- |
+          | **核心播放** | 全屏沉浸刷流、全局单 Media3 `ExoPlayer`、硬解优先 | ✅ 已实现 | 严控单路硬解与内存占用，退回桌面立即停播 |
+          | **核心播放** | 磁盘预缓冲开关与数量设置（1~2 条）、`SimpleCache` 512MB | ✅ 已实现 | 仅后台预拉后续视频首段 2MB，不创建第二个播放器 |
+          | **核心播放** | MT9653 兼容（1080P 上限、H.264 优先、MTK Surface 修复、`TextureView` 兜底） | ✅ 已实现 | 规避联发科 Android 14 HEVC 绿带与黑屏问题 |
+          | **登录与配对** | 抖音 App 官方二维码扫码登录 | ✅ 已实现 | 官网登录页取码，扫码后自动提取并持久化 Cookie |
+          | **登录与配对** | 局域网网页推送 Cookie & 本地 `cookie.txt` 导入兜底 | ✅ 已实现 | 自动筛选私网 IPv4，规避电视输入法字数限制 |
+          | **防重复引擎** | 本地 Room 14/30 天去重池 + 低于 3 条自动补拉熔断 | ✅ 已实现 | 显式 `Migration` 升级，杜绝覆盖安装清空记录 |
+          | **防重复引擎** | 跨端已看历史同步与 `presented_ids` 排重增强 | 🚧 优化中 | 下一阶段降低与手机端已看热门内容的重叠度 |
+          | **UI 与交互** | 一/二/三级页面分层导航、纯矢量图标（零 Emoji）、防光污染加载动效 | ✅ 已实现 | 左侧二级分类 + 右侧三级子页，返回逐级回退不丢焦点 |
+          | **诊断与日志** | 运行日志环形缓冲 + 崩溃捕获 + GitHub Issue / 局域网 `/logs` 扫码导出 | ✅ 已实现 | 日志自动脱敏 Cookie 与 Token |
+          | **深度浏览** | 博主主页（资料、作品网格与博主连播） | 📋 计划中 | 阶段 B（`v0.6.0`）落地 |
+          | **深度浏览** | 合集识别、合集选集抽屉与合集内自动连播 | 📋 计划中 | 阶段 B（`v0.6.0`）落地 |
+          | **互动与弹幕** | 侧边抽屉评论区（一级评论与二级回复） | 📋 计划中 | 阶段 C（`v0.7.0`）落地 |
+          | **互动与弹幕** | 轻量 Compose `Canvas` 弹幕层（开关/区域/透明度） | 📋 计划中 | 阶段 C（`v0.7.0`）落地 |
+
+          ---
+
+          ## 遥控器按键操作指南
+
+          | 按键 | 一级页面（全屏播放） | 二级页面（分类导航） | 三级页面（详细配置） |
+          | :--- | :--- | :--- | :--- |
+          | **上 / 下键** | 切换上一条 / 下一条视频 | 切换设置分类 | 上下移动选项焦点 |
+          | **左 / 右键** | 呼出进度条并快退 / 快进（长按加速） | 右键进入右侧三级子页 | 左键返回左侧二级分类 |
+          | **确认键（OK）** | 暂停 / 播放（加载失败时重试） | 进入右侧三级子页或切换频道 | 触发开关 / 执行操作 |
+          | **菜单键（MENU）** | 打开 / 关闭二三级设置面板 | 关闭设置面板回到播放 | 关闭设置面板回到播放 |
+          | **返回键（BACK）** | 收起进度条；主界面双击或弹窗退出 | 关闭面板并归还焦点至播放页 | 退回左侧二级分类 |
+
+          ---
+
+          ## 界面预览
+
+          > 以下为截图占位目录，后续可直接将实拍图或录屏 GIF 放入 `docs/screenshots/` 即可自动展示：
+
+          | 全屏沉浸播放（一级页面） | 分类导航与子页（二/三级页面） | 抖音 App 扫码登录 |
+          | :---: | :---: | :---: |
+          | ![全屏播放](docs/screenshots/feed.png) | ![三级设置](docs/screenshots/menu-tier2.png) | ![扫码登录](docs/screenshots/qr-login.png) |
+
+          ---
+
+          ## 安装、登录与无损覆盖升级
+
+          1. **下载安装**：前往本仓库 **Releases** 页面下载最新 `Rilo-*-tv-armeabi-v7a.apk`（仅约 2.6 MB），使用 U 盘或 ADB 安装到电视：
+             ```bash
+             adb connect <电视局域网IP>:5555
+             adb install -r Rilo-0.5.0-tv-armeabi-v7a.apk
+             ```
+          2. **登录方式**：按遥控器 **菜单键 → 账号与登录 → 抖音 App 扫码登录**，用手机抖音扫一扫即可完成登录；亦可在同页面使用局域网网页推送 Cookie 或本地 `Download/rilo_cookie.txt` 兜底。
+          3. **覆盖升级与数据保留**：自 `v0.4.0` 起已固化统一签名证书 `app/rilo-signing.jks` 与包名 `com.poixtig.rilo`，并从 `v0.5.0` 起全面启用 Room 显式数据库迁移（`Migration`）。后续所有新版本均可直接覆盖安装，**登录 Cookie、个人播放配置与本地去重记录将完整保留**。
+
+          ---
+
+          ## 技术栈与本地构建
+
+          - **技术栈**：Kotlin 2.0 · Jetpack Compose for TV · Media3 ExoPlayer 1.5.1 · Room 2.6.1 · OkHttp 4.12 · Kotlinx Serialization · ZXing Core
+          - **构建环境**：JDK 17 · Gradle 8.11.1 · `compileSdk = 35` / `targetSdk = 34` / `minSdk = 26` · 仅构建 `armeabi-v7a`
+          - **本地编译**：
+            ```bash
+            gradle :app:assembleRelease
+            ```
+            产物输出于 `app/build/outputs/apk/release/app-release.apk`。
+
+          ## 免责声明
+
+          本项目仅作为 Android TV 大屏交互与媒体播放技术研究工具，不提供、不存储、不分发任何音视频内容；所有内容均来自用户自行访问的第三方公开接口，请遵守相关平台服务条款与法律法规。
+          EOF
+
+          git config user.name "Poixtig"
+          git config user.email "Poixtig@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "feat(v0.5.0): 3-tier TV navigation, unified vector icons, explicit Room migrations & README"
+          git push origin main
+
+      - name: Trigger Build Rilo TV (armeabi-v7a) v0.5.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run build-tv.yml -f version_name=0.5.0
