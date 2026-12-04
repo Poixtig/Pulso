@@ -129,19 +129,20 @@ fun RiloSettingsDrawer(
             Column(
                 modifier = Modifier.width(268.dp).fillMaxHeight()
                     .background(Color(0x66161B26), RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
-                    .padding(horizontal = 20.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Rilo 菜单", color = RiloColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(diagnostic.cookieHealth.label, color = RiloColors.TextSecondary, fontSize = 14.sp)
-                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Rilo 菜单", color = RiloColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(diagnostic.cookieHealth.label, color = RiloColors.TextSecondary, fontSize = 12.sp)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FeedChannel.entries.forEach { ch ->
                         ChannelPill(ch.label, settings.activeChannel == ch, Modifier.weight(1f)) { viewModel.switchChannel(ch) }
                     }
                 }
                 DrawerRow("刷新推荐池", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
-                Spacer(Modifier.height(4.dp))
                 DrawerCategory.entries.forEach { cat ->
                     val subtitle = when (cat) {
                         DrawerCategory.ACCOUNT -> if (settings.cachedNickname.isNotBlank()) "@${settings.cachedNickname}" else if (settings.hasUserCookie) "待校验" else "访客态"
@@ -289,7 +290,7 @@ private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected
             .background(if (focused) RiloColors.ItemFocusedWhite else if (selected) Color(0x28FFFFFF) else Color.Transparent, RoundedCornerShape(14.dp))
             .border(if (focused) 1.8.dp else if (selected) 1.dp else 0.dp, if (focused) Color.White else if (selected) Color(0x36FFFFFF) else Color.Transparent, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selected) { Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape)); Spacer(Modifier.width(8.dp)) }
@@ -319,7 +320,7 @@ private fun DrawerRow(title: String, value: String, highlighted: Boolean = false
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
-            }.padding(horizontal = 16.dp, vertical = 13.dp),
+            }.padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, color = fg, fontSize = 16.sp, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium)

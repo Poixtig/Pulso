@@ -152,8 +152,8 @@ fun RiloExploreDrawer(
                 }
             } else {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     itemsIndexed(items) { idx, item ->
                         var focused by remember { mutableStateOf(false) }
@@ -169,7 +169,7 @@ fun RiloExploreDrawer(
                         val metaColor = if (focused) Color(0xFF454C59) else RiloColors.TextSecondary
                         Column(
                             modifier = Modifier
-                                .width(172.dp).height(206.dp)
+                                .width(150.dp).height(200.dp)
                                 .graphicsLayer(scaleX = scale, scaleY = scale)
                                 .shadow(if (focused) 14.dp else 0.dp, RoundedCornerShape(16.dp))
                                 .background(cardBg, RoundedCornerShape(16.dp))
@@ -209,7 +209,7 @@ fun RiloExploreDrawer(
                                 label = "shelf_more_scale"
                             )
                             Box(
-                                modifier = Modifier.width(148.dp).height(206.dp)
+                                modifier = Modifier.width(138.dp).height(200.dp)
                                     .graphicsLayer(scaleX = mScale, scaleY = mScale)
                                     .background(if (moreFocused) RiloColors.CinemaRed else Color(0xFF1D222E), RoundedCornerShape(16.dp))
                                     .border(if (moreFocused) 2.dp else 1.dp, if (moreFocused) Color.White else Color(0x28FFFFFF), RoundedCornerShape(16.dp))

@@ -795,12 +795,18 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(176.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0E1013)))))
-                Row(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ObsidianCapsule(screenState.activeSubFeedTitle?.let { "$it · 返回键回推荐" } ?: settings.activeChannel.label, accentDot = true)
-                    if (diagnostic.cookieHealth != CookieHealth.VALID) ObsidianCapsule(diagnostic.cookieHealth.label)
-                    if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")
+                if (!isPausedQuickBar) {
+                    Row(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ObsidianCapsule(screenState.activeSubFeedTitle?.let { "$it · 返回键回推荐" } ?: settings.activeChannel.label, accentDot = true)
+                        if (diagnostic.cookieHealth != CookieHealth.VALID) ObsidianCapsule(diagnostic.cookieHealth.label)
+                        if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")
+                    }
                 }
                 Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 240.dp)) {
+                    if (isPausedQuickBar && screenState.activeSubFeedTitle != null) {
+                        ObsidianCapsule("${screenState.activeSubFeedTitle} · 返回键回推荐", accentDot = true)
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis); val pub = formatPublishTime(v.createTimeSec); if (pub.isNotBlank()) Text("· $pub", color = RiloColors.TextMuted, fontSize = 13.sp) }
                     if (v.desc.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(v.desc, color = RiloColors.TextSecondary, fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Spacer(Modifier.height(10.dp))
