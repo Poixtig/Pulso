@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @Composable
 fun RiloSplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
@@ -60,44 +61,29 @@ fun RiloSplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
         Canvas(Modifier.size(120.dp)) {
             val s = this.size.minDimension / 108f
             val a = fadeOut.value
-
             fullRibbon.reset()
             fullRibbon.moveTo(34f * s, 76f * s)
             fullRibbon.cubicTo(37f * s, 62f * s, 42f * s, 56f * s, 54f * s, 54f * s)
             fullRibbon.cubicTo(67f * s, 52f * s, 72f * s, 46f * s, 72f * s, 39f * s)
             fullRibbon.cubicTo(72f * s, 32f * s, 66f * s, 28f * s, 56f * s, 28f * s)
             fullRibbon.lineTo(38f * s, 28f * s)
-
             trimRibbon.reset()
             measure.setPath(fullRibbon, false)
             measure.getSegment(0f, measure.length * ribbonProgress.value.coerceIn(0f, 1f), trimRibbon, true)
-
             val stMain = Stroke(12f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
             val legEnd = Offset((53f + 15f * legProgress.value) * s, (55f + 21f * legProgress.value) * s)
-
-            // Coral-red offset shadow
             drawContext.canvas.save()
             drawContext.canvas.translate(2.8f * s, 2.2f * s)
             drawPath(trimRibbon, RiloColors.CinemaRed.copy(alpha = a), style = stMain)
-            if (legProgress.value > 0.01f) {
-                drawLine(RiloColors.CinemaRed.copy(alpha = a), Offset(53f * s, 55f * s), legEnd, strokeWidth = 11.5f * s, cap = StrokeCap.Round)
-            }
+            if (legProgress.value > 0.01f) drawLine(RiloColors.CinemaRed.copy(alpha = a), Offset(53f * s, 55f * s), legEnd, strokeWidth = 11.5f * s, cap = StrokeCap.Round)
             drawContext.canvas.restore()
-
-            // Pure white upward-sweeping film ribbon
             drawPath(trimRibbon, RiloColors.TextPrimary.copy(alpha = a), style = stMain)
-            if (legProgress.value > 0.01f) {
-                drawLine(RiloColors.TextPrimary.copy(alpha = a), Offset(53f * s, 55f * s), legEnd, strokeWidth = 11.5f * s, cap = StrokeCap.Round)
-            }
-
-            // Film-strip sprocket perforations
+            if (legProgress.value > 0.01f) drawLine(RiloColors.TextPrimary.copy(alpha = a), Offset(53f * s, 55f * s), legEnd, strokeWidth = 11.5f * s, cap = StrokeCap.Round)
             val sa = sprocketAlpha.value * a
             if (sa > 0.02f) {
                 val spColor = RiloColors.Obsidian.copy(alpha = sa)
                 val cr = CornerRadius(1.2f * s, 1.2f * s)
-                listOf(40.5f, 48.5f, 56.5f).forEach { x ->
-                    drawRoundRect(spColor, Offset(x * s, 26f * s), Size(5f * s, 4f * s), cr)
-                }
+                listOf(40.5f, 48.5f, 56.5f).forEach { x -> drawRoundRect(spColor, Offset(x * s, 26f * s), Size(5f * s, 4f * s), cr) }
                 drawRoundRect(spColor, Offset(34.5f * s, 67.5f * s), Size(4.2f * s, 4.2f * s), cr)
                 drawRoundRect(spColor, Offset(39.5f * s, 58.5f * s), Size(4.2f * s, 4.2f * s), cr)
             }
@@ -106,62 +92,67 @@ fun RiloSplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * Whisper-quiet Mini LED friendly hairline film-sprocket loader (zero light pollution).
- * Thin 1.6dp muted silver outline + 3 soft upward-gliding ticks + subtle red anchor dot.
+ * Scene A Loader ONLY: Vertical upward-scrolling film-strip capsule.
+ * Used strictly for switching videos / fetching next feed batch / pre-first-frame startup.
  */
 @Composable
-fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 32.dp) {
-    val transition = rememberInfiniteTransition(label = "rilo_film_loader")
+fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    val transition = rememberInfiniteTransition(label = "rilo_scene_a_vertical")
     val scrollPhase by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(780, easing = LinearEasing), RepeatMode.Restart),
-        label = "sprocket_scroll"
+        animationSpec = infiniteRepeatable(tween(720, easing = LinearEasing), RepeatMode.Restart),
+        label = "vertical_sprocket"
     )
-
     Canvas(modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stripW = w * 0.42f
-        val stripH = h * 0.76f
-        val left = (w - stripW) / 2f
-        val top = (h - stripH) / 2f
-        val strokeW = (w * 0.055f).coerceAtLeast(1.5f)
+        val w = this.size.width; val h = this.size.height
+        val stripW = w * 0.44f; val stripH = h * 0.78f
+        val left = (w - stripW) / 2f; val top = (h - stripH) / 2f
+        val strokeW = (w * 0.055f).coerceAtLeast(1.6f)
         val radius = CornerRadius(stripW * 0.30f, stripW * 0.30f)
-
-        // Subtle 1.6dp muted silver capsule outline (no bright white fill!)
-        drawRoundRect(
-            color = RiloColors.TextPrimary.copy(alpha = 0.42f),
-            topLeft = Offset(left, top),
-            size = Size(stripW, stripH),
-            cornerRadius = radius,
-            style = Stroke(width = strokeW)
-        )
-        // Subtle cinema-red vertical accent hairline on right edge
-        drawLine(
-            color = RiloColors.CinemaRed.copy(alpha = 0.72f),
-            start = Offset(left + stripW + strokeW * 1.4f, top + stripH * 0.28f),
-            end = Offset(left + stripW + strokeW * 1.4f, top + stripH * 0.72f),
-            strokeWidth = strokeW,
-            cap = StrokeCap.Round
-        )
-
-        // 3 soft muted ticks gliding smoothly upward inside the outline
-        clipRect(left = left + strokeW, top = top + stripH * 0.12f, right = left + stripW - strokeW, bottom = top + stripH * 0.88f) {
-            val pitch = stripH / 3f
-            val tickW = stripW * 0.44f
-            val tickH = strokeW * 1.15f
-            val tickLeft = left + (stripW - tickW) / 2f
-            val tickCr = CornerRadius(tickH / 2f, tickH / 2f)
+        drawRoundRect(RiloColors.TextPrimary.copy(alpha = 0.50f), Offset(left, top), Size(stripW, stripH), radius, style = Stroke(width = strokeW))
+        drawLine(RiloColors.CinemaRed.copy(alpha = 0.78f), Offset(left + stripW + strokeW * 1.4f, top + stripH * 0.26f), Offset(left + stripW + strokeW * 1.4f, top + stripH * 0.74f), strokeW, StrokeCap.Round)
+        clipRect(left + strokeW, top + stripH * 0.12f, left + stripW - strokeW, top + stripH * 0.88f) {
+            val pitch = stripH / 3f; val tickW = stripW * 0.46f; val tickH = strokeW * 1.2f
+            val tickLeft = left + (stripW - tickW) / 2f; val tickCr = CornerRadius(tickH / 2f, tickH / 2f)
             for (idx in 0..3) {
                 val y = top + (idx - scrollPhase) * pitch + pitch * 0.25f
                 val norm = ((y - top) / stripH).coerceIn(0f, 1f)
-                val fade = (1f - kotlin.math.abs(norm - 0.5f) * 2f).coerceIn(0.15f, 0.70f)
-                drawRoundRect(
-                    color = RiloColors.TextPrimary.copy(alpha = fade),
-                    topLeft = Offset(tickLeft, y),
-                    size = Size(tickW, tickH),
-                    cornerRadius = tickCr
-                )
+                val fade = (1f - abs(norm - 0.5f) * 2f).coerceIn(0.18f, 0.78f)
+                drawRoundRect(RiloColors.TextPrimary.copy(alpha = fade), Offset(tickLeft, y), Size(tickW, tickH), tickCr)
+            }
+        }
+    }
+}
+
+/**
+ * Scene B Loader ONLY: Horizontal film-timeline directional glide capsule.
+ * Sibling design to Scene A (same 1.6dp silver hairline + cinema-red accent, zero generic circles).
+ * Used strictly for mid-playback buffering, fast-forward/rewind, and dialog QR waiting.
+ */
+@Composable
+fun RiloTimelineLoader(forward: Boolean = true, modifier: Modifier = Modifier, width: Dp = 44.dp, height: Dp = 20.dp) {
+    val transition = rememberInfiniteTransition(label = "rilo_scene_b_horizontal")
+    val phase by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(720, easing = LinearEasing), RepeatMode.Restart),
+        label = "horizontal_sprocket"
+    )
+    Canvas(modifier.size(width = width, height = height)) {
+        val w = this.size.width; val h = this.size.height
+        val stripW = w * 0.86f; val stripH = h * 0.64f
+        val left = (w - stripW) / 2f; val top = (h - stripH) / 2f
+        val strokeW = (h * 0.085f).coerceAtLeast(1.6f)
+        val radius = CornerRadius(stripH * 0.34f, stripH * 0.34f)
+        drawRoundRect(RiloColors.TextPrimary.copy(alpha = 0.50f), Offset(left, top), Size(stripW, stripH), radius, style = Stroke(width = strokeW))
+        drawLine(RiloColors.CinemaRed.copy(alpha = 0.78f), Offset(left + stripW * 0.26f, top + stripH + strokeW * 1.4f), Offset(left + stripW * 0.74f, top + stripH + strokeW * 1.4f), strokeW, StrokeCap.Round)
+        clipRect(left + strokeW, top + strokeW, left + stripW - strokeW, top + stripH - strokeW) {
+            val pitch = stripW / 3f; val tickW = strokeW * 1.25f; val tickH = stripH * 0.44f
+            val tickTop = top + (stripH - tickH) / 2f; val tickCr = CornerRadius(tickW / 2f, tickW / 2f)
+            for (idx in -1..3) {
+                val x = if (forward) left + (idx + phase) * pitch else left + (idx - phase + 1f) * pitch
+                val norm = ((x - left) / stripW).coerceIn(0f, 1f)
+                val fade = (1f - abs(norm - 0.5f) * 2f).coerceIn(0.18f, 0.78f)
+                drawRoundRect(RiloColors.TextPrimary.copy(alpha = fade), Offset(x, tickTop), Size(tickW, tickH), tickCr)
             }
         }
     }

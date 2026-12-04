@@ -37,7 +37,14 @@ class ThreeLayerDedupEngine(
 
     suspend fun loadColdStartCache(channel: FeedChannel): List<ShortVideoItem> {
         if (channel == FeedChannel.FOLLOW) return emptyList()
-        val cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(12)
+        val curVer = com.poixtig.rilo.BuildConfig.VERSION_CODE
+        if (preferences.settings.value.lastVersionCode != curVer) {
+            cachedFeedDao.clearAll()
+            preferences.update { it.copy(lastVersionCode = curVer) }
+            RiloDiagnostics.log("Cache", "Version upgraded to code=$curVer, cleared stale CDN URL cache (kept watched_aweme & Cookie)")
+            return emptyList()
+        }
+        val cutoff = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(20)
         cachedFeedDao.deleteExpired(cutoff)
         val cached = cachedFeedDao.getFreshForChannel(channel.key, cutoff)
         if (cached.isEmpty()) return emptyList()
@@ -55,7 +62,8 @@ class ThreeLayerDedupEngine(
         return watchedDao.deleteExpired(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days.toLong()))
     }
 
-    suspend fun clearAllHistory(): Int {
+    suspend fun clearUnseenCache() { cachedFeedDao.clearAll() }
+              suspend fun clearAllHistory(): Int {
         sessionSeenIds.clear(); cachedFeedDao.clearAll(); return watchedDao.clearAll()
     }
 

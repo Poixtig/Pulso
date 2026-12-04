@@ -54,25 +54,6 @@ fun PauseVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifie
     }
 }
 
-/** Dedicated minimalist circular arc spinner ONLY for in-player buffering / seeking (never reused for feed switching). */
-@Composable
-fun PlayerBufferingSpinner(color: Color = Color(0xCCF5F7FA), size: Dp = 28.dp, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "player_buf_spinner")
-    val angle by transition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(780, easing = LinearEasing), RepeatMode.Restart),
-        label = "spinner_angle"
-    )
-    Canvas(modifier.size(size)) {
-        val sw = (this.size.minDimension * 0.085f).coerceAtLeast(2.2f)
-        val inset = sw
-        val arcSize = Size(this.size.width - inset * 2f, this.size.height - inset * 2f)
-        val tl = Offset(inset, inset)
-        drawArc(color.copy(alpha = 0.18f), 0f, 360f, false, tl, arcSize, style = Stroke(sw))
-        drawArc(color, angle, 98f, false, tl, arcSize, style = Stroke(sw, cap = StrokeCap.Round))
-    }
-}
-
 /** Clean double-chevron vector icon for fast-forward / rewind overlay pill. */
 @Composable
 fun SeekDirectionVectorIcon(forward: Boolean, color: Color = Color(0xF0F5F7FA), size: Dp = 18.dp, modifier: Modifier = Modifier) {

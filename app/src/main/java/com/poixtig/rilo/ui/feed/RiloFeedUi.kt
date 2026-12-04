@@ -52,6 +52,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.poixtig.rilo.brand.RiloMiniLoader
+import com.poixtig.rilo.brand.RiloTimelineLoader
 import com.poixtig.rilo.data.api.CookieHealth
 import com.poixtig.rilo.data.api.FeedApiError
 import com.poixtig.rilo.data.api.FeedChannel
@@ -72,7 +73,6 @@ import com.poixtig.rilo.ui.icons.PauseVectorIcon
 import com.poixtig.rilo.data.prefs.VideoCodecPref
 import com.poixtig.rilo.data.prefs.VideoQualityPref
 import com.poixtig.rilo.ui.icons.PlayVectorIcon
-import com.poixtig.rilo.ui.icons.PlayerBufferingSpinner
 import com.poixtig.rilo.ui.icons.SeekDirectionVectorIcon
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.CoroutineScope
@@ -134,11 +134,24 @@ class FeedViewModel(
     private var sleepJob: Job? = null
     private var lastBackMs = 0L
     private var pendingAdvanceAfterLoad = false
+    private var autoHealTriggered = false
 
     init {
         playerHost.setCallbacks(
             onVideoEnded = { if (preferences.settings.value.autoAdvanceNext) nextVideo() },
+            onHttpExpired = {
+                if (!autoHealTriggered) {
+                    autoHealTriggered = true
+                    showToast("视频链接已过期，正在自动刷新最新视频池...")
+                    scope.launch {
+                        dedupEngine.clearUnseenCache()
+                        dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel)
+                        loadMore(resetQueue = true)
+                    }
+                }
+            },
             onFirstFrame = { item ->
+                autoHealTriggered = false
                 scope.launch(Dispatchers.IO) { dedupEngine.markWatched(item.awemeId, preferences.settings.value.activeChannel) }
                 val st = preferences.settings.value
                 if (st.preloadEnabled) {
@@ -233,8 +246,10 @@ class FeedViewModel(
     }
 
     fun togglePlayPause() {
-        if (_screenState.value.feedError != null) {
-            loadMore(resetQueue = _screenState.value.items.isEmpty(), advanceOnReady = _screenState.value.items.isNotEmpty())
+        if (_screenState.value.feedError != null || playerHost.uiState.value.isHttpStatusError) {
+            scope.launch { dedupEngine.clearUnseenCache() }
+            dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel)
+            loadMore(resetQueue = true)
             return
         }
         val playing = playerHost.togglePlayPause()
@@ -307,7 +322,7 @@ class FeedViewModel(
 
     fun dismissExitDialog() { _screenState.value = _screenState.value.copy(showExitDialog = false) }
     fun confirmExit() { _screenState.value = _screenState.value.copy(showExitDialog = false); onRequestExitApp() }
-    fun switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
+    fun switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; playerHost.pauseForBackground(); _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, feedError = null); closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
     fun manualRefreshPool() { dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel); closeDrawer(); showToast("正在刷新推荐池..."); loadMore(resetQueue = true) }
     fun cyclePlaybackSpeed() {
         val list = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -408,18 +423,22 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        if (screenState.isLoadingFeed) {
-            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 34.dp) }
+        val isSceneASwitching = screenState.isLoadingFeed || (!playerState.firstFrameRendered && playerState.isBuffering)
+        val isSceneBPlayingBuffer = !isSceneASwitching && playerState.firstFrameRendered && playerState.isBuffering
+        if (isSceneASwitching) {
+            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 38.dp) }
         }
-        if (!screenState.isLoadingFeed && screenState.seekBarActive) {
-            Row(Modifier.align(Alignment.Center).background(Color(0xC20E1013), RoundedCornerShape(24.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (playerState.isBuffering) PlayerBufferingSpinner(size = 18.dp) else SeekDirectionVectorIcon(forward = screenState.seekForward, size = 18.dp)
-                Text("${formatMs(playerState.positionMs)} / ${formatMs(playerState.durationMs)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        if (!isSceneASwitching && screenState.seekBarActive) {
+            Row(Modifier.align(Alignment.Center).background(Color(0xB80E1013), RoundedCornerShape(22.dp)).border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (playerState.isBuffering) RiloTimelineLoader(forward = screenState.seekForward, width = 40.dp, height = 18.dp)
+                else SeekDirectionVectorIcon(forward = screenState.seekForward, size = 18.dp)
+                val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
+                Text("${formatMs(playerState.positionMs)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
-        if (!screenState.isLoadingFeed && !screenState.seekBarActive && playerState.isBuffering) {
-            Box(Modifier.align(Alignment.Center).size(56.dp).background(Color(0xA60E1013), CircleShape).border(1.dp, Color(0x26FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                PlayerBufferingSpinner(size = 26.dp)
+        if (isSceneBPlayingBuffer && !screenState.seekBarActive) {
+            Box(Modifier.align(Alignment.Center).background(Color(0xA60E1013), RoundedCornerShape(20.dp)).border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                RiloTimelineLoader(forward = true, width = 46.dp, height = 20.dp)
             }
         }
 
@@ -451,11 +470,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")
                 }
                 Column(Modifier.align(Alignment.BottomStart).padding(start = 36.dp, bottom = 32.dp, end = 220.dp)) {
-                    Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis); val pub = formatPublishTime(v.createTimeSec); if (pub.isNotBlank()) Text("· $pub", color = RiloColors.TextMuted, fontSize = 13.sp) }
                     if (v.desc.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(v.desc, color = RiloColors.TextSecondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val totalDur = if (playerState.durationMs > 0L) playerState.durationMs else v.durationMs; if (totalDur > 0L) ObsidianCapsule(formatMs(totalDur)); ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
+                        ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
                         if (settings.playbackSpeed != 1.0f) ObsidianCapsule("${settings.playbackSpeed}x")
                         ObsidianCapsule(if (settings.autoAdvanceNext) "自动连播" else "单条循环")
                     }
@@ -475,14 +494,15 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        val dur = playerState.durationMs.coerceAtLeast(1L)
+        val rawDur = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
+        val dur = rawDur.coerceAtLeast(1L)
         val frac = (playerState.positionMs.toFloat() / dur).coerceIn(0f, 1f)
-        if (screenState.seekBarActive || screenState.hudVisible) {
+        val showBottomProgress = screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer
+        if (showBottomProgress && cur != null) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 36.dp, vertical = 10.dp)) {
-                if (screenState.seekBarActive) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(formatMs(playerState.positionMs), color = RiloColors.TextPrimary, fontSize = 12.sp)
-                        Text(formatMs(playerState.durationMs), color = RiloColors.TextSecondary, fontSize = 12.sp)
+                if (rawDur > 0L) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.End) {
+                        Text("${formatMs(playerState.positionMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(if (screenState.seekBarActive) 4.dp else 2.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
@@ -555,3 +575,15 @@ private fun DialogBtn(label: String, danger: Boolean, modifier: Modifier, onClic
 
 private fun formatCount(n: Long) = if (n >= 10_000L) String.format("%.1fw", n / 10_000f) else n.toString()
 private fun formatMs(ms: Long): String { val s = (ms / 1000L).coerceAtLeast(0L); return String.format("%02d:%02d", s / 60, s % 60) }
+
+private fun formatPublishTime(epochSec: Long): String {
+    if (epochSec <= 0L) return ""
+    val diffSec = (System.currentTimeMillis() / 1000L) - epochSec
+    return when {
+        diffSec < 60L -> "刚刚"
+        diffSec < 3600L -> "${diffSec / 60L}分钟前"
+        diffSec < 86400L -> "${diffSec / 3600L}小时前"
+        diffSec < 86400L * 7L -> "${diffSec / 86400L}天前"
+        else -> java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(epochSec * 1000L))
+    }
+}

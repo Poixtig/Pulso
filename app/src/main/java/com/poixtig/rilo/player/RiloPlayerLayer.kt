@@ -121,7 +121,7 @@ class FeedPrebufferManager(
 data class PlayerUiState(
     val isPlaying: Boolean = false, val isBuffering: Boolean = false, val firstFrameRendered: Boolean = false,
     val positionMs: Long = 0L, val durationMs: Long = 0L, val videoWidth: Int = 1080, val videoHeight: Int = 1920,
-    val playbackSpeed: Float = 1.0f, val errorMessage: String? = null
+    val playbackSpeed: Float = 1.0f, val errorMessage: String? = null, val isHttpStatusError: Boolean = false
 )
 
 @OptIn(UnstableApi::class)
@@ -159,6 +159,7 @@ class SinglePlayerHost(
     private var backupUrlIndex = 0
     private var onVideoEndedCb: (() -> Unit)? = null
     private var onFirstFrameCb: ((ShortVideoItem) -> Unit)? = null
+              private var onHttpExpiredCb: (() -> Unit)? = null
     private var ticker: Job? = null
 
     init {
@@ -180,8 +181,11 @@ class SinglePlayerHost(
                 if (item != null && backupUrlIndex < item.backupUrls.size) {
                     loadUrl(item.backupUrls[backupUrlIndex++])
                 } else {
-                    _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false,
-                        errorMessage = "视频播放失败（${error.errorCodeName}），按确认键重试或下键切下一条")
+                    val isHttpExpired = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Error ${error.errorCodeName} httpExpired=$isHttpExpired")
+                _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false, isHttpStatusError = isHttpExpired,
+                    errorMessage = if (isHttpExpired) "视频链接已过期（${error.errorCodeName}），按确认键刷新内容池" else "视频播放失败（${error.errorCodeName}），按确认键重试或下键切下一条")
+                if (isHttpExpired) onHttpExpiredCb?.invoke()
                 }
             }
         })

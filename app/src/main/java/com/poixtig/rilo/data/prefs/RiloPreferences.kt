@@ -27,6 +27,7 @@ data class RiloSettings(
     val ttwid: String = "",
     val webid: String = "",
     val rollingRefreshSeed: Int = 1,
+    val lastVersionCode: Int = 0,
     val dedupRetentionDays: Int = 30,
     val autoAdvanceNext: Boolean = true,
     val playbackSpeed: Float = 1.0f,
@@ -62,6 +63,7 @@ class RiloPreferences(context: Context) {
             ttwid = prefs.getString("ttwid", "").orEmpty(),
             webid = prefs.getString("webid", "").orEmpty(),
             rollingRefreshSeed = prefs.getInt("refresh_seed", 1).coerceAtLeast(1),
+            lastVersionCode = prefs.getInt("last_version_code", 0),
             dedupRetentionDays = prefs.getInt("retention_days", 30),
             autoAdvanceNext = prefs.getBoolean("auto_advance", true),
             playbackSpeed = prefs.getFloat("speed", 1.0f),
@@ -85,7 +87,7 @@ class RiloPreferences(context: Context) {
         _settings.value = u
         prefs.edit()
             .putString("cookie", u.cookie).putString("ttwid", u.ttwid).putString("webid", u.webid)
-            .putInt("refresh_seed", u.rollingRefreshSeed).putInt("retention_days", u.dedupRetentionDays)
+            .putInt("refresh_seed", u.rollingRefreshSeed).putInt("last_version_code", u.lastVersionCode).putInt("retention_days", u.dedupRetentionDays)
             .putBoolean("auto_advance", u.autoAdvanceNext).putFloat("speed", u.playbackSpeed)
             .putString("quality_pref", u.qualityPref.key).putString("codec_pref", u.codecPref.key)
             .putBoolean("landscape_only", u.landscapeOnly)

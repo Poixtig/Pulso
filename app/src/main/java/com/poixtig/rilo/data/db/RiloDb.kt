@@ -41,13 +41,15 @@ data class CachedFeedEntity(
     @ColumnInfo(name = "codec_label") val codecLabel: String,
     @ColumnInfo(name = "resolution_label") val resolutionLabel: String,
     @ColumnInfo(name = "like_count") val likeCount: Long,
-    @ColumnInfo(name = "collect_count") val collectCount: Long
+    @ColumnInfo(name = "collect_count") val collectCount: Long,
+    @ColumnInfo(name = "create_time_sec") val createTimeSec: Long = 0L
 ) {
     fun toDomain(): ShortVideoItem = ShortVideoItem(
         awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId,
         videoUrl = videoUrl, coverUrl = coverUrl, durationMs = durationMs,
         width = width, height = height, codecLabel = codecLabel,
-        resolutionLabel = resolutionLabel, likeCount = likeCount, collectCount = collectCount
+        resolutionLabel = resolutionLabel, likeCount = likeCount, collectCount = collectCount,
+        createTimeSec = createTimeSec
     )
     companion object {
         fun fromDomain(item: ShortVideoItem, channel: String, nowMs: Long) = CachedFeedEntity(
@@ -56,7 +58,7 @@ data class CachedFeedEntity(
             coverUrl = item.coverUrl, durationMs = item.durationMs, width = item.width,
             height = item.height, codecLabel = item.codecLabel,
             resolutionLabel = item.resolutionLabel, likeCount = item.likeCount,
-            collectCount = item.collectCount
+            collectCount = item.collectCount, createTimeSec = item.createTimeSec
         )
     }
 }
@@ -89,12 +91,13 @@ interface CachedFeedDao {
     suspend fun clearAll(): Int
 }
 
-@Database(entities = [WatchedAwemeEntity::class, CachedFeedEntity::class], version = 2, exportSchema = false)
+@Database(entities = [WatchedAwemeEntity::class, CachedFeedEntity::class], version = 3, exportSchema = false)
 abstract class RiloDatabase : RoomDatabase() {
     abstract fun watchedAwemeDao(): WatchedAwemeDao
     abstract fun cachedFeedDao(): CachedFeedDao
     companion object {
         @Volatile private var instance: RiloDatabase? = null
+
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `cached_feed_queue` (`aweme_id` TEXT NOT NULL, `channel` TEXT NOT NULL, `cached_at` INTEGER NOT NULL, `desc` TEXT NOT NULL, `author_name` TEXT NOT NULL, `author_id` TEXT NOT NULL, `video_url` TEXT NOT NULL, `cover_url` TEXT NOT NULL, `duration_ms` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `codec_label` TEXT NOT NULL, `resolution_label` TEXT NOT NULL, `like_count` INTEGER NOT NULL, `collect_count` INTEGER NOT NULL, PRIMARY KEY(`aweme_id`))")
@@ -102,9 +105,16 @@ abstract class RiloDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `cached_feed_queue` ADD COLUMN `create_time_sec` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): RiloDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, RiloDatabase::class.java, "rilo_dedup.db")
-                .addMigrations(MIGRATION_1_2).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .build().also { instance = it }
         }
     }
 }

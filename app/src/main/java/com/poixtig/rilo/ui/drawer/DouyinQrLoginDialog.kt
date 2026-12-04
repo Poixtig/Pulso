@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
-import com.poixtig.rilo.brand.RiloMiniLoader
+import com.poixtig.rilo.brand.RiloTimelineLoader
 import com.poixtig.rilo.data.api.DouyinEndpoints
 import com.poixtig.rilo.data.api.DouyinSessionManager
 import com.poixtig.rilo.ui.theme.RiloColors
@@ -170,7 +170,7 @@ fun DouyinQrLoginDialog(
                 if (img != null) {
                     Image(bitmap = img, contentDescription = "抖音登录二维码", modifier = Modifier.fillMaxSize())
                 } else {
-                    RiloMiniLoader(size = 36.dp)
+                    RiloTimelineLoader(width = 48.dp, height = 22.dp)
                 }
             }
 

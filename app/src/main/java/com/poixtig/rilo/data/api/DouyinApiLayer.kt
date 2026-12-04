@@ -46,7 +46,8 @@ data class ShortVideoItem(
     val durationMs: Long = 0L, val width: Int = 1080, val height: Int = 1920,
     val codecLabel: String = "H.264", val resolutionLabel: String = "1080P",
     val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L,
-    val isLiked: Boolean = false, val isCollected: Boolean = false
+    val isLiked: Boolean = false, val isCollected: Boolean = false,
+    val createTimeSec: Long = 0L, val followStatus: Int = 0
 )
 
 data class FeedFetchDiagnostic(
@@ -376,9 +377,17 @@ class DouyinFeedApi(
             val aweme = if (channel == FeedChannel.FOLLOW && o.containsKey("aweme")) (o["aweme"] as? JsonObject) ?: o else o
             parseAweme(aweme, qualityPref, codecPref)
         }
+        val finalItems = if (channel == FeedChannel.FOLLOW) {
+            val onlyFollowed = items.filter { it.followStatus >= 1 }
+            com.poixtig.rilo.diag.RiloDiagnostics.log("Follow", "raw=${items.size} followed=${onlyFollowed.size} droppedStrangers=${items.size - onlyFollowed.size}")
+            if (items.isNotEmpty() && onlyFollowed.isEmpty()) {
+                throw FeedApiError.CookieRequired("关注接口仅返回推荐内容（未识别到有效登录态），请重新扫码登录")
+            }
+            onlyFollowed
+        } else items
         val nc = root["cursor"]?.jsonPrimitive?.longOrNull ?: root["min_time"]?.jsonPrimitive?.longOrNull ?: root["max_time"]?.jsonPrimitive?.longOrNull
         val hm = (root["has_more"]?.jsonPrimitive?.intOrNull ?: 1) != 0
-        RawFeedPage(items, nc, hm, usedBridge)
+        RawFeedPage(finalItems, nc, hm, usedBridge)
     }
 
     private fun parseAweme(
