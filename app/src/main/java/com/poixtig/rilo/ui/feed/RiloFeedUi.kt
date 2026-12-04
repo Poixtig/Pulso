@@ -147,6 +147,7 @@ class FeedViewModel(
     private var pendingAdvanceAfterLoad = false
     private var autoHealTriggered = false
     private var lastSeekKeyMs = 0L
+    private var seekEnteredBuffering = false
 
     init {
         playerHost.setCallbacks(
@@ -173,9 +174,9 @@ class FeedViewModel(
                 }
             }
         )
-        scope.launch { playerHost.uiState.collect { ps -> if (_screenState.value.seekBarActive && ps.isPlaying && !ps.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 350L) { _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false) } } }
+        scope.launch { playerHost.uiState.collect { ps -> if (_screenState.value.seekBarActive) { if (ps.isBuffering) { seekEnteredBuffering = true } else if (seekEnteredBuffering && ps.isPlaying && (System.currentTimeMillis() - lastSeekKeyMs) >= 350L) { seekEnteredBuffering = false; seekJob?.cancel(); seekJob = scope.launch { delay(300L); val c = playerHost.uiState.value; if (!c.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 350L) { _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false) } } } } else { seekEnteredBuffering = false } } }
         scope.launch { dedupEngine.observeWatchedCount().collect { c -> _screenState.value = _screenState.value.copy(watchedRecordCount = c) } }
-        scope.launch(Dispatchers.IO) { dedupEngine.purgeExpiredHistory(); dedupEngine.refreshCookieHealth() }
+        scope.launch(Dispatchers.IO) { delay(4_000L); dedupEngine.purgeExpiredHistory(); dedupEngine.refreshCookieHealth() }
         scope.launch {
             val ch = preferences.settings.value.activeChannel
             val cached = dedupEngine.loadColdStartCache(ch)
@@ -280,6 +281,7 @@ class FeedViewModel(
     fun seekStep(forward: Boolean, repeat: Int) {
         val step = when { repeat >= 8 -> 25_000L; repeat >= 3 -> 12_000L; else -> 5_000L }
         lastSeekKeyMs = System.currentTimeMillis()
+        seekEnteredBuffering = false
         playerHost.seekBy(if (forward) step else -step)
         hudJob?.cancel()
         _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = false)
@@ -287,7 +289,7 @@ class FeedViewModel(
         seekJob = scope.launch {
             delay(380L)
             val ps = playerHost.uiState.value
-            if (ps.isPlaying && !ps.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 350L) {
+            if (ps.isPlaying && !ps.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 800L) {
                 _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false)
             }
         }
@@ -524,7 +526,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        val isSceneASwitching = screenState.isLoadingFeed || (!playerState.firstFrameRendered && playerState.isBuffering)
+        val isBlockingFeedLoad = screenState.isLoadingFeed && (screenState.items.isEmpty() || !playerState.firstFrameRendered)
+        val isSceneASwitching = !(playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered) && (isBlockingFeedLoad || (!playerState.firstFrameRendered && playerState.isBuffering))
         val isSceneBPlayingBuffer = !isSceneASwitching && playerState.firstFrameRendered && playerState.isBuffering
         if (isSceneASwitching) {
             Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 38.dp) }

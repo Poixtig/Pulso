@@ -116,7 +116,7 @@ class DouyinSessionManager(
             val req = Request.Builder().url(DouyinEndpoints.ttwidRegisterUrl())
                 .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .header("User-Agent", DESKTOP_USER_AGENT).build()
-            httpClient.newCall(req).execute().use { resp ->
+            quickClient.newCall(req).execute().use { resp ->
                 for (h in resp.headers("Set-Cookie")) {
                     val v = extractCookie(h, "ttwid")
                     if (!v.isNullOrBlank()) {
@@ -186,9 +186,7 @@ class DouyinSessionManager(
         var lastReason = "未能从抖音获取账号资料"
         for (path in passportPaths) {
             var body = ""
-            if (webBridge != null) {
-                body = webBridge.signedFetch(path, "GET", null, effectiveCookie).orEmpty()
-            }
+            val quickClient = httpClient.newBuilder().connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS).readTimeout(6, java.util.concurrent.TimeUnit.SECONDS).callTimeout(7, java.util.concurrent.TimeUnit.SECONDS).build()
             if (body.isBlank()) {
                 runCatching {
                     val cleanPath = path.substringBefore("?")
@@ -209,6 +207,7 @@ class DouyinSessionManager(
                     }
                 }.onFailure { lastReason = "网络异常：${it.message}" }
             }
+            if (body.isBlank() && webBridge != null && path == passportPaths.first()) { body = kotlinx.coroutines.withTimeoutOrNull(6_000L) { webBridge.signedFetch(path, "GET", null, effectiveCookie) }.orEmpty() }
             if (body.isBlank()) continue
             if (body.contains("verify_check", true)) {
                 return@withContext AccountCheckResult(CookieHealth.RISK_CONTROL, cookieKeys = keys, detailMessage = "触发抖音人机验证（verify_check），请重新扫码登录")
@@ -429,7 +428,7 @@ class DouyinFeedApi(
             append(urlObj.encodedPath)
             urlObj.encodedQuery?.let { append('?').append(it) }
         }
-        val preferSignedBridge = webBridge != null && (channel == FeedChannel.FOLLOW || (channel == FeedChannel.RECOMMEND && hasLoginSession))
+        val preferSignedBridge = webBridge != null && channel == FeedChannel.FOLLOW
         if (preferSignedBridge) {
             val bridgeBody = webBridge!!.signedFetch(rel, method, bodyJson, cookieHeader)
             if (!bridgeBody.isNullOrBlank()) {

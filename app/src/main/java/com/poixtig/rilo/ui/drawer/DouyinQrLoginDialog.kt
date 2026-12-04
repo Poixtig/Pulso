@@ -53,6 +53,11 @@ import com.poixtig.rilo.data.api.DouyinEndpoints
 import com.poixtig.rilo.data.api.DouyinSessionManager
 import com.poixtig.rilo.diag.RiloDiagnostics
 import com.poixtig.rilo.ui.theme.RiloColors
+import android.webkit.WebResourceError
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -65,19 +70,33 @@ fun DouyinQrLoginDialog(
     var qrBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var hasFreshQr by remember { mutableStateOf(false) }
     var cookiesCleared by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf("正在清理旧登录态并获取全新二维码...") }
+    var loadFailed by remember { mutableStateOf(false) }
+    var retryTick by remember { mutableIntStateOf(0) }
+    var statusText by remember { mutableStateOf("步骤 1/3：正在清理旧登录态...") }
+    val retryFocus = remember { FocusRequester() }
+    var retryFocused by remember { mutableStateOf(false) }
+    var closeFocused by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val closeFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) { runCatching { closeFocus.requestFocus() } }
 
     // Poll ONLY after stale cookies are completely wiped; only accept sessionid AFTER a fresh QR was rendered!
-    LaunchedEffect(webViewRef, cookiesCleared) {
+    LaunchedEffect(loadFailed) { if (loadFailed) { delay(80); runCatching { retryFocus.requestFocus() } } }
+    LaunchedEffect(webViewRef, cookiesCleared, retryTick) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (!cookiesCleared) return@LaunchedEffect
         val origin = DouyinEndpoints.baseOrigin()
+        val startMs = System.currentTimeMillis()
         while (true) {
-            delay(1_200L)
+            delay(1_000L)
+            if (loadFailed) break
+            if (!hasFreshQr && System.currentTimeMillis() - startMs >= 12_000L) {
+                loadFailed = true
+                statusText = "获取二维码超时（12秒），请按「重试获取」"
+                RiloDiagnostics.log("QRLogin", "QR timeout 12s")
+                break
+            }
             if (hasFreshQr) {
                 val ck = CookieManager.getInstance().getCookie(origin).orEmpty()
                 if (ck.contains("sessionid=") || ck.contains("sessionid_ss=")) {
@@ -125,7 +144,7 @@ fun DouyinQrLoginDialog(
         AndroidView(
             factory = { ctx ->
                 val wv = WebView(ctx).apply {
-                    alpha = 0f
+                    isFocusableInTouchMode = false
                     isFocusable = false
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -134,6 +153,8 @@ fun DouyinQrLoginDialog(
                     settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?) = false
+                        override fun onPageFinished(v: WebView?, u: String?) { if (!hasFreshQr && !loadFailed) statusText = "步骤 3/3：登录页已就绪，正在提取二维码..." }
+                        override fun onReceivedError(v: WebView?, r: WebResourceRequest?, e: WebResourceError?) { if (r?.isForMainFrame == true && !hasFreshQr) { loadFailed = true; statusText = "登录页加载失败，请按「重试获取」" } }
                     }
                 }
                 webViewRef = wv
@@ -143,18 +164,20 @@ fun DouyinQrLoginDialog(
                 // CRITICAL: wipe ALL stale/expired cookies & storage BEFORE loading login_page!
                 WebStorage.getInstance().deleteAllData()
                 wv.clearCache(true)
-                cm.removeAllCookies {
-                    cm.flush()
-                    RiloDiagnostics.log("QRLogin", "Cleared all old WebView cookies before loading fresh login_page")
-                    cookiesCleared = true
-                    val loginUrl = DouyinEndpoints.apiUrl("/login_page")
-                        .addQueryParameter("service", DouyinEndpoints.baseOrigin())
-                        .build().toString()
-                    wv.post { wv.loadUrl(loginUrl) }
+                val fired = AtomicBoolean(false)
+                val goLoad = {
+                    if (fired.compareAndSet(false, true)) {
+                        cookiesCleared = true
+                        statusText = "步骤 2/3：正在加载抖音登录页..."
+                        val loginUrl = DouyinEndpoints.apiUrl("/login_page").addQueryParameter("service", DouyinEndpoints.baseOrigin()).build().toString()
+                        wv.post { wv.loadUrl(loginUrl) }
+                    }
                 }
+                runCatching { cm.removeAllCookies { runCatching { cm.flush() }; goLoad() } }.onFailure { goLoad() }
+                wv.postDelayed({ if (!fired.get()) { runCatching { cm.flush() }; goLoad() } }, 1_500L)
                 wv
             },
-            modifier = Modifier.size(1.dp)
+            modifier = Modifier.size(420.dp).alpha(0.01f)
         )
 
         Column(
@@ -183,6 +206,7 @@ fun DouyinQrLoginDialog(
 
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(modifier = Modifier.focusRequester(retryFocus).onFocusChanged { retryFocused = it.isFocused }.focusable().background(if (retryFocused) Color(0xFF2D3342) else Color(0xFF1C202B), RoundedCornerShape(8.dp)).border(1.5.dp, if (retryFocused) RiloColors.BorderFocused else Color(0x33FFFFFF), RoundedCornerShape(8.dp)).onPreviewKeyEvent { ev -> if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { loadFailed = false; hasFreshQr = false; qrBitmap = null; statusText = "步骤 2/3：正在重新加载登录页..."; retryTick++; val u = DouyinEndpoints.apiUrl("/login_page").addQueryParameter("service", DouyinEndpoints.baseOrigin()).build().toString(); webViewRef?.post { webViewRef?.loadUrl(u) }; true } else false }.padding(horizontal = 20.dp, vertical = 10.dp)) { Text("重试获取", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                 Box(
                     modifier = Modifier.focusRequester(closeFocus).focusable()
                         .background(Color(0xFF222733), RoundedCornerShape(8.dp))
