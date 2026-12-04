@@ -563,5 +563,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh workflow run build-tv.yml -f version_name=0.6.1:
-      - ".github/workflows/apply-v061.yml"
+          gh workflow run build-tv.yml -f version_name=0.6.1
+      
