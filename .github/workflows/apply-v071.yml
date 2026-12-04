@@ -495,22 +495,18 @@ jobs:
               1,
           )
 
-          old_err = "\n".join([
-              '            override fun onPlayerError(error: PlaybackException) {',
-              '                val item = currentItem',
-              '                if (item != null && backupUrlIndex < item.backupUrls.size) {',
-              '                    loadUrl(item.backupUrls[backupUrlIndex++])',
-              '                } else {',
-              '                    val isHttpExpired = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS',
-              '                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Error ${error.errorCodeName} httpExpired=$isHttpExpired")',
-              '                    _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false, isHttpStatusError = isHttpExpired,',
-              '                        errorMessage = if (isHttpExpired) "视频链接已过期 (${error.errorCodeName})，按确认键刷新内容池" else "视频播放失败 (${error.errorCodeName})，按确认键重试或下键切下一条")',
-              '                    if (isHttpExpired) onHttpExpiredCb?.invoke()',
-              '                }',
-              '            }',
-          ])
-          new_err = "\n".join([
-              '            override fun onPlayerError(error: PlaybackException) {',
+          m_err = re.search(r"override\s+fun\s+onPlayerError\s*\(\s*error\s*:\s*PlaybackException\s*\)\s*\{", pl)
+          assert m_err is not None, "onPlayerError method not found"
+          edepth, epos = 1, m_err.end()
+          while epos < len(pl) and edepth > 0:
+              if pl[epos] == "{":
+                  edepth += 1
+              elif pl[epos] == "}":
+                  edepth -= 1
+              epos += 1
+          assert edepth == 0, "Unbalanced braces in onPlayerError"
+          new_err_body = "\n".join([
+              '',
               '                val item = currentItem',
               '                val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED',
               '                if (item != null && isDecodeErr && !usedH264Fallback && item.h264FallbackUrl.isNotBlank() && item.h264FallbackUrl != lastLoadedUrl) {',
@@ -531,10 +527,9 @@ jobs:
               '                        errorMessage = if (isHttpExpired) "视频链接不可用 (HTTP $httpCode)，按确认键刷新内容池" else "视频播放失败 (${error.errorCodeName})，按确认键重试或下键切下一条")',
               '                    if (isHttpExpired) onHttpExpiredCb?.invoke()',
               '                }',
-              '            }',
+              '            ',
           ])
-          assert old_err in pl, "onPlayerError block not found"
-          pl = pl.replace(old_err, new_err, 1)
+          pl = pl[:m_err.end()] + new_err_body + pl[epos - 1:]
           wr(pl_p, pl)
           print("OK: Patched RiloPlayerLayer.kt")
 
