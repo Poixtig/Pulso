@@ -613,12 +613,3 @@ jobs:
         run: |
           gh workflow run "Build Rilo TV (armeabi-v7a)" --ref main -f release_tag="v0.7.1" -f version_name="0.7.1" -f version_code="14"
 
-jobs:
-  patch:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Apply v0.7.1 patches
-        shell: python3 {0}
-        run: |
