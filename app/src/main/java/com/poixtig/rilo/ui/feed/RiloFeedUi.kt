@@ -69,7 +69,11 @@ import com.poixtig.rilo.ui.drawer.RiloSettingsDrawer
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.icons.MenuVectorIcon
 import com.poixtig.rilo.ui.icons.PauseVectorIcon
+import com.poixtig.rilo.data.prefs.VideoCodecPref
+import com.poixtig.rilo.data.prefs.VideoQualityPref
 import com.poixtig.rilo.ui.icons.PlayVectorIcon
+import com.poixtig.rilo.ui.icons.PlayerBufferingSpinner
+import com.poixtig.rilo.ui.icons.SeekDirectionVectorIcon
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +98,7 @@ data class FeedScreenState(
     val feedError: String? = null,
     val hudVisible: Boolean = true,
     val seekBarActive: Boolean = false,
+    val seekForward: Boolean = true,
     val drawerOpen: Boolean = false,
     val showExitDialog: Boolean = false,
     val showQrLogin: Boolean = false,
@@ -245,7 +250,7 @@ class FeedViewModel(
     fun seekStep(forward: Boolean, repeat: Int) {
         val step = when { repeat >= 8 -> 25_000L; repeat >= 3 -> 12_000L; else -> 5_000L }
         playerHost.seekBy(if (forward) step else -step)
-        _screenState.value = _screenState.value.copy(seekBarActive = true, hudVisible = true)
+        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = true)
         seekJob?.cancel()
         seekJob = scope.launch {
             delay(3_000L)
@@ -313,8 +318,9 @@ class FeedViewModel(
     fun toggleAutoAdvance() { val n = !preferences.settings.value.autoAdvanceNext; preferences.update { it.copy(autoAdvanceNext = n) }; playerHost.applyAutoAdvance(n) }
     fun togglePreloadEnabled() { val n = !preferences.settings.value.preloadEnabled; preferences.update { it.copy(preloadEnabled = n) }; if (!n) playerHost.prebufferManager.cancel() }
     fun togglePreloadCount() { preferences.update { it.copy(preloadCount = if (it.preloadCount == 1) 2 else 1) } }
-    fun togglePrefer1080pCap() { preferences.update { it.copy(prefer1080pCap = !it.prefer1080pCap) } }
-    fun togglePreferH264() { preferences.update { it.copy(preferH264 = !it.preferH264) } }
+    fun cycleQualityPref() { val list = VideoQualityPref.entries; val cur = preferences.settings.value.qualityPref; val next = list[(list.indexOf(cur) + 1) % list.size]; preferences.update { it.copy(qualityPref = next) }; showToast("画质偏好：${next.label}") }
+    fun cycleCodecPref() { val list = VideoCodecPref.entries; val cur = preferences.settings.value.codecPref; val next = list[(list.indexOf(cur) + 1) % list.size]; preferences.update { it.copy(codecPref = next) }; showToast("视频编码：${next.label}") }
+    fun toggleLandscapeOnly() { val next = !preferences.settings.value.landscapeOnly; preferences.update { it.copy(landscapeOnly = next) }; showToast(if (next) "已开启「仅看横屏视频」，将在下一批生效" else "已关闭竖屏屏蔽") }
     fun toggleMtkWorkaround() { preferences.update { it.copy(enableMtkSurfaceWorkaround = !it.enableMtkSurfaceWorkaround) } }
     fun toggleTextureViewFallback() { preferences.update { it.copy(useTextureViewFallback = !it.useTextureViewFallback) } }
     fun toggleMinimalTransitions() { preferences.update { it.copy(minimalTransitions = !it.minimalTransitions) } }
@@ -402,8 +408,19 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        if (playerState.isBuffering || screenState.isLoadingFeed) {
+        if (screenState.isLoadingFeed) {
             Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 34.dp) }
+        }
+        if (!screenState.isLoadingFeed && screenState.seekBarActive) {
+            Row(Modifier.align(Alignment.Center).background(Color(0xC20E1013), RoundedCornerShape(24.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (playerState.isBuffering) PlayerBufferingSpinner(size = 18.dp) else SeekDirectionVectorIcon(forward = screenState.seekForward, size = 18.dp)
+                Text("${formatMs(playerState.positionMs)} / ${formatMs(playerState.durationMs)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        if (!screenState.isLoadingFeed && !screenState.seekBarActive && playerState.isBuffering) {
+            Box(Modifier.align(Alignment.Center).size(56.dp).background(Color(0xA60E1013), CircleShape).border(1.dp, Color(0x26FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                PlayerBufferingSpinner(size = 26.dp)
+            }
         }
 
         // Unified vector Play/Pause center indicator (zero Emoji)
@@ -416,11 +433,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             modifier = Modifier.align(Alignment.Center)
         ) {
             Box(
-                Modifier.size(68.dp).background(Color(0xB80E1013), CircleShape).border(1.dp, Color(0x2EFFFFFF), CircleShape),
+                Modifier.size(56.dp).background(Color(0xA60E1013), CircleShape).border(1.dp, Color(0x2EFFFFFF), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                if (showPlayPulse) PlayVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.94f), 28.dp)
-                else PauseVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.86f), 28.dp)
+                if (showPlayPulse) PlayVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.94f), 24.dp)
+                else PauseVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.88f), 24.dp)
             }
         }
 
@@ -438,7 +455,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     if (v.desc.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(v.desc, color = RiloColors.TextSecondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
+                        val totalDur = if (playerState.durationMs > 0L) playerState.durationMs else v.durationMs; if (totalDur > 0L) ObsidianCapsule(formatMs(totalDur)); ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
                         if (settings.playbackSpeed != 1.0f) ObsidianCapsule("${settings.playbackSpeed}x")
                         ObsidianCapsule(if (settings.autoAdvanceNext) "自动连播" else "单条循环")
                     }

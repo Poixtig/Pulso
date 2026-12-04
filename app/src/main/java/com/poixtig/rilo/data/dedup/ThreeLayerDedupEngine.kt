@@ -11,6 +11,8 @@ import com.poixtig.rilo.data.db.CachedFeedEntity
 import com.poixtig.rilo.data.db.WatchedAwemeDao
 import com.poixtig.rilo.data.db.WatchedAwemeEntity
 import com.poixtig.rilo.data.prefs.RiloPreferences
+import com.poixtig.rilo.diag.RiloDiagnostics
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +29,7 @@ class ThreeLayerDedupEngine(
     private val sessionSeenIds = LinkedHashSet<String>()
     private val refreshIndexByChannel = mutableMapOf<FeedChannel, Int>()
     private var followCursor: Long = 0L
+    private var followHasMore: Boolean = true
     private val _diagnostic = MutableStateFlow(FeedFetchDiagnostic())
     val diagnostic: StateFlow<FeedFetchDiagnostic> = _diagnostic.asStateFlow()
 
@@ -39,7 +42,11 @@ class ThreeLayerDedupEngine(
         val cached = cachedFeedDao.getFreshForChannel(channel.key, cutoff)
         if (cached.isEmpty()) return emptyList()
         val watched = watchedDao.findExistingIds(cached.map { it.awemeId }).toHashSet()
-        return cached.filter { it.awemeId !in watched }.map { it.toDomain() }
+        val landscapeOnly = preferences.settings.value.landscapeOnly
+        return cached
+            .filter { it.awemeId !in watched }
+            .map { it.toDomain() }
+            .filter { !landscapeOnly || it.width > it.height }
             .also { l -> l.forEach { sessionSeenIds.add(it.awemeId) } }
     }
 
@@ -56,7 +63,7 @@ class ThreeLayerDedupEngine(
         val nextSeed = (preferences.settings.value.rollingRefreshSeed + 1).coerceAtLeast(1)
         preferences.update { it.copy(rollingRefreshSeed = nextSeed) }
         refreshIndexByChannel[channel] = nextSeed
-        if (channel == FeedChannel.FOLLOW) followCursor = 0L
+        if (channel == FeedChannel.FOLLOW) { followCursor = 0L; followHasMore = true }
     }
 
     suspend fun markWatched(awemeId: String, channel: FeedChannel, playMs: Long = 0L) {
@@ -68,23 +75,45 @@ class ThreeLayerDedupEngine(
     suspend fun fetchNextUniqueBatch(channel: FeedChannel): List<ShortVideoItem> {
         val settings = preferences.settings.value
         val collected = mutableListOf<ShortVideoItem>()
-        var totalRaw = 0; var attempts = 0; var usedBridge = false
+        var totalRaw = 0
+        var landscapeSkipped = 0
+        var attempts = 0
+        var usedBridge = false
         var currentIndex = refreshIndexByChannel[channel] ?: settings.rollingRefreshSeed
-
+        val maxAttempts = if (settings.landscapeOnly) 4 else 3
+        val timeBudgetMs = if (settings.landscapeOnly) 18_000L else 14_000L
         val startMs = System.currentTimeMillis()
-                  while (collected.size < 3 && attempts < 3 && (System.currentTimeMillis() - startMs) < 12_000L) {
+
+        while (collected.size < 3 && attempts < maxAttempts && (System.currentTimeMillis() - startMs) < timeBudgetMs) {
+            if (attempts > 0) delay(450L)
             attempts++
-            val page = feedApi.fetchFeedPage(channel, currentIndex, followCursor, 12, settings.preferH264, settings.prefer1080pCap)
+            val page = feedApi.fetchFeedPage(
+                channel = channel,
+                refreshIndex = currentIndex,
+                cursor = followCursor,
+                count = 12,
+                qualityPref = settings.qualityPref,
+                codecPref = settings.codecPref
+            )
             usedBridge = usedBridge || page.viaSigningBridge
             currentIndex++; refreshIndexByChannel[channel] = currentIndex
             preferences.update { it.copy(rollingRefreshSeed = currentIndex) }
-            if (channel == FeedChannel.FOLLOW && page.nextCursor != null) followCursor = page.nextCursor
+            if (channel == FeedChannel.FOLLOW) {
+                if (page.nextCursor != null && page.nextCursor != 0L) followCursor = page.nextCursor
+                followHasMore = page.hasMore
+            }
             if (page.items.isEmpty()) break
             totalRaw += page.items.size
+
             val persistedSeen = watchedDao.findExistingIds(page.items.map { it.awemeId }).toHashSet()
             for (item in page.items) {
+                if (settings.landscapeOnly && item.width <= item.height) {
+                    landscapeSkipped++
+                    continue
+                }
                 if (item.awemeId !in persistedSeen && item.awemeId !in sessionSeenIds) {
-                    sessionSeenIds.add(item.awemeId); collected.add(item)
+                    sessionSeenIds.add(item.awemeId)
+                    collected.add(item)
                 }
             }
             if (channel == FeedChannel.FOLLOW && !page.hasMore) break
@@ -95,14 +124,26 @@ class ThreeLayerDedupEngine(
             cachedFeedDao.insertAll(collected.map { CachedFeedEntity.fromDomain(it, channel.key, now) })
         }
 
-        val dupRate = if (totalRaw > 0) (((totalRaw - collected.size).toFloat() / totalRaw) * 100f).toInt().coerceIn(0, 100) else 0
+        val dupRate = if (totalRaw > 0) (((totalRaw - collected.size - landscapeSkipped).coerceAtLeast(0).toFloat() / totalRaw) * 100f).toInt().coerceIn(0, 100) else 0
         val tag = if (usedBridge) "签名桥" else "直连"
-        val msg = if (collected.isEmpty() && totalRaw > 0) "[$tag] 连续 $attempts 次拉取均命中去重池，建议刷新推荐池或扫码更新 Cookie"
-            else "[$tag] 过滤重复 $dupRate%，交付 ${collected.size} 条未看视频"
-        _diagnostic.value = FeedFetchDiagnostic(channel, currentIndex, totalRaw, collected.size, dupRate, attempts,
-            if (settings.hasUserCookie) CookieHealth.VALID else CookieHealth.GUEST, msg)
-        com.poixtig.rilo.diag.RiloDiagnostics.log("Dedup", "ch=${channel.key} idx=$currentIndex raw=$totalRaw uniq=${collected.size} dup=$dupRate% tries=$attempts")
-                  return collected
+        val msg = when {
+            channel == FeedChannel.FOLLOW && collected.isEmpty() && !followHasMore ->
+                "关注的博主暂无更多新作品（按菜单键可切换推荐或刷新）"
+            settings.landscapeOnly && collected.isEmpty() && landscapeSkipped > 0 ->
+                "已屏蔽 $landscapeSkipped 条竖屏视频，当前批次未找到横屏内容；按确认键继续加载，或关闭「仅看横屏」"
+            collected.isEmpty() && totalRaw > 0 ->
+                "[$tag] 连续 $attempts 次拉取均命中去重池，按确认重试或刷新推荐池"
+            collected.isEmpty() ->
+                "[$tag] 暂未拉取到新视频（可能是签名桥超时或风控），按确认键重试"
+            else ->
+                "[$tag] 过滤重复 $dupRate%${if (landscapeSkipped > 0) " · 屏蔽竖屏 $landscapeSkipped 条" else ""}，交付 ${collected.size} 条"
+        }
+        _diagnostic.value = FeedFetchDiagnostic(
+            channel, currentIndex, totalRaw, collected.size, dupRate, attempts,
+            if (settings.hasUserCookie) CookieHealth.VALID else CookieHealth.GUEST, msg
+        )
+        RiloDiagnostics.log("Dedup", "ch=${channel.key} idx=$currentIndex raw=$totalRaw uniq=${collected.size} vSkip=$landscapeSkipped dup=$dupRate% tries=$attempts")
+        return collected
     }
 
     suspend fun refreshCookieHealth(): CookieHealth {

@@ -6,6 +6,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class VideoQualityPref(val key: String, val label: String) {
+    AUTO("auto", "自动（最高可用）"),
+    ORIGINAL_4K("4k", "原画质（支持 4K）"),
+    P1080("1080p", "1080P 高清"),
+    P720("720p", "720P 流畅");
+    companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: AUTO }
+}
+
+enum class VideoCodecPref(val key: String, val label: String) {
+    AUTO("auto", "自动（硬解优先）"),
+    H265("h265", "H.265 (HEVC)"),
+    H264("h264", "H.264 (AVC)"),
+    AV1("av1", "AV1");
+    companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: AUTO }
+}
+
 data class RiloSettings(
     val cookie: String = "",
     val ttwid: String = "",
@@ -14,8 +30,9 @@ data class RiloSettings(
     val dedupRetentionDays: Int = 30,
     val autoAdvanceNext: Boolean = true,
     val playbackSpeed: Float = 1.0f,
-    val preferH264: Boolean = false,
-    val prefer1080pCap: Boolean = true,
+    val qualityPref: VideoQualityPref = VideoQualityPref.AUTO,
+    val codecPref: VideoCodecPref = VideoCodecPref.AUTO,
+    val landscapeOnly: Boolean = false,
     val enableMtkSurfaceWorkaround: Boolean = true,
     val useTextureViewFallback: Boolean = false,
     val minimalTransitions: Boolean = false,
@@ -37,6 +54,9 @@ class RiloPreferences(context: Context) {
     private fun load(): RiloSettings {
         val key = prefs.getString("active_channel", FeedChannel.RECOMMEND.key)
         val ch = FeedChannel.entries.firstOrNull { it.key == key } ?: FeedChannel.RECOMMEND
+        // Backward-compatible default migration from legacy prefer_h264 flag
+        val legacyH264 = prefs.getBoolean("prefer_h264", false)
+        val codecKey = prefs.getString("codec_pref", if (legacyH264) VideoCodecPref.H264.key else VideoCodecPref.AUTO.key)
         return RiloSettings(
             cookie = prefs.getString("cookie", "").orEmpty(),
             ttwid = prefs.getString("ttwid", "").orEmpty(),
@@ -45,8 +65,9 @@ class RiloPreferences(context: Context) {
             dedupRetentionDays = prefs.getInt("retention_days", 30),
             autoAdvanceNext = prefs.getBoolean("auto_advance", true),
             playbackSpeed = prefs.getFloat("speed", 1.0f),
-            preferH264 = prefs.getBoolean("prefer_h264", false),
-            prefer1080pCap = prefs.getBoolean("prefer_1080p", true),
+            qualityPref = VideoQualityPref.fromKey(prefs.getString("quality_pref", VideoQualityPref.AUTO.key)),
+            codecPref = VideoCodecPref.fromKey(codecKey),
+            landscapeOnly = prefs.getBoolean("landscape_only", false),
             enableMtkSurfaceWorkaround = prefs.getBoolean("mtk_workaround", true),
             useTextureViewFallback = prefs.getBoolean("texture_view", false),
             minimalTransitions = prefs.getBoolean("minimal_transitions", false),
@@ -66,12 +87,14 @@ class RiloPreferences(context: Context) {
             .putString("cookie", u.cookie).putString("ttwid", u.ttwid).putString("webid", u.webid)
             .putInt("refresh_seed", u.rollingRefreshSeed).putInt("retention_days", u.dedupRetentionDays)
             .putBoolean("auto_advance", u.autoAdvanceNext).putFloat("speed", u.playbackSpeed)
-            .putBoolean("prefer_h264", u.preferH264).putBoolean("prefer_1080p", u.prefer1080pCap)
+            .putString("quality_pref", u.qualityPref.key).putString("codec_pref", u.codecPref.key)
+            .putBoolean("landscape_only", u.landscapeOnly)
             .putBoolean("mtk_workaround", u.enableMtkSurfaceWorkaround)
             .putBoolean("texture_view", u.useTextureViewFallback)
             .putBoolean("minimal_transitions", u.minimalTransitions)
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
-            .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled).putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
+            .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled)
+            .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
             .apply()
     }
 }

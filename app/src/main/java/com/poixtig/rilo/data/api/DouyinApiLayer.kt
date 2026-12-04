@@ -163,40 +163,57 @@ class DouyinSessionManager(
     }
 }
 
+object HardwareCodecProbe {
+    private val supportedMimes: Set<String> by lazy {
+        val set = mutableSetOf<String>()
+        runCatching {
+            val list = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+            for (info in list.codecInfos) {
+                if (info.isEncoder) continue
+                val isHw = if (android.os.Build.VERSION.SDK_INT >= 29) !info.isSoftwareOnly else !info.name.lowercase().startsWith("omx.google")
+                if (isHw) info.supportedTypes.forEach { set.add(it.lowercase()) }
+            }
+        }
+        set
+    }
+    fun supportsHevcHw(): Boolean = "video/hevc" in supportedMimes
+    fun supportsAv1Hw(): Boolean = "video/av01" in supportedMimes
+    fun supportsAvcHw(): Boolean = "video/avc" in supportedMimes || supportedMimes.isEmpty()
+}
+
 class DouyinWebBridge(private val appContext: Context) {
     private var webView: WebView? = null
     private var hostContainer: android.view.ViewGroup? = null
     private var readyDeferred = CompletableDeferred<Boolean>()
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<String>>()
     private val seq = AtomicInteger(1)
+    private var consecutiveTimeouts = 0
     @Volatile var isWarmedUp: Boolean = false
         private set
 
     fun attachHostContainer(container: android.view.ViewGroup) {
         hostContainer = container
         webView?.let { wv ->
-            if (wv.parent == null) {
-                container.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
-            }
+            if (wv.parent == null) container.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun ensureWarmedUp(cookieHeader: String): Boolean = withContext(Dispatchers.Main) {
+        if (consecutiveTimeouts >= 2) {
+            com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Rebuilding stalled WebView bridge after $consecutiveTimeouts timeouts")
+            destroyInternal()
+            consecutiveTimeouts = 0
+        }
         if (isWarmedUp && webView != null) { syncCookies(cookieHeader); return@withContext true }
         if (webView == null) {
             readyDeferred = CompletableDeferred()
             syncCookies(cookieHeader)
             com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Initializing mounted 1x1 WebView signing bridge")
             val wv = WebView(hostContainer?.context ?: appContext).apply {
-                alpha = 0f
-                isFocusable = false
-                isFocusableInTouchMode = false
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.databaseEnabled = true
-                settings.loadsImagesAutomatically = false
-                settings.blockNetworkImage = true
+                alpha = 0f; isFocusable = false; isFocusableInTouchMode = false
+                settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true
+                settings.loadsImagesAutomatically = false; settings.blockNetworkImage = true
                 settings.cacheMode = WebSettings.LOAD_DEFAULT
                 settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
                 addJavascriptInterface(JsCallback(), "RiloBridge")
@@ -215,8 +232,9 @@ class DouyinWebBridge(private val appContext: Context) {
             webView = wv
             wv.loadUrl(DouyinEndpoints.apiUrl("/").addQueryParameter("recommend", "1").build().toString())
         }
-        val ok = withTimeoutOrNull(7_000L) { readyDeferred.await() } ?: false
-        if (!ok) com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Warm-up timed out (7s), will fallback")
+        val ok = withTimeoutOrNull(12_000L) { readyDeferred.await() } ?: false
+        if (ok) kotlinx.coroutines.delay(650L)
+        else com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Warm-up timed out (12s)")
         ok
     }
 
@@ -232,26 +250,27 @@ class DouyinWebBridge(private val appContext: Context) {
         cm.flush()
     }
 
-    /** Uses XMLHttpRequest so Douyin's bdms.js / sdk-glue.js prototype hook auto-signs a_bogus. */
     suspend fun signedFetch(relativeUrl: String, method: String, jsonBody: String?, cookieHeader: String): String? {
-        if (!ensureWarmedUp(cookieHeader)) return null
-        kotlinx.coroutines.delay(1_200L)
+        if (!ensureWarmedUp(cookieHeader)) { consecutiveTimeouts++; return null }
         val id = seq.getAndIncrement()
         val def = CompletableDeferred<String>()
         pending[id] = def
         val bodyArg = if (jsonBody != null) JSONObject.quote(jsonBody) else "null"
-        val js = "(function(){try{var x=new XMLHttpRequest();x.open(${JSONObject.quote(method)},${JSONObject.quote(relativeUrl)},true);x.withCredentials=true;x.timeout=7000;x.setRequestHeader('Accept','application/json,text/plain,*/*');if($bodyArg!==null){x.setRequestHeader('Content-Type','application/json;charset=UTF-8');}x.onload=function(){window.RiloBridge.onResult($id,x.responseText||'');};x.onerror=function(){window.RiloBridge.onResult($id,'');};x.ontimeout=function(){window.RiloBridge.onResult($id,'');};x.send($bodyArg);}catch(e){window.RiloBridge.onResult($id,'');}})();"
+        val js = "(function(){try{var x=new XMLHttpRequest();x.open(${JSONObject.quote(method)},${JSONObject.quote(relativeUrl)},true);x.withCredentials=true;x.timeout=11500;x.setRequestHeader('Accept','application/json,text/plain,*/*');if($bodyArg!==null){x.setRequestHeader('Content-Type','application/json;charset=UTF-8');}x.onload=function(){window.RiloBridge.onResult($id,x.responseText||'');};x.onerror=function(){window.RiloBridge.onResult($id,'');};x.ontimeout=function(){window.RiloBridge.onResult($id,'');};x.send($bodyArg);}catch(e){window.RiloBridge.onResult($id,'');}})();"
         withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
-        val res = withTimeoutOrNull(7_500L) { def.await() }
+        val res = withTimeoutOrNull(12_000L) { def.await() }
+        if (res == null) consecutiveTimeouts++ else consecutiveTimeouts = 0
         com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "XHR $method len=${res?.length ?: -1}")
         return res?.takeIf { it.isNotBlank() }
     }
 
-    fun destroy() {
+    private fun destroyInternal() {
         pending.values.forEach { it.cancel() }; pending.clear()
         webView?.let { wv -> (wv.parent as? android.view.ViewGroup)?.removeView(wv); wv.destroy() }
-        webView = null; hostContainer = null; isWarmedUp = false
+        webView = null; isWarmedUp = false
     }
+
+    fun destroy() { destroyInternal(); hostContainer = null }
 
     inner class JsCallback {
         @JavascriptInterface
@@ -268,7 +287,7 @@ class DouyinFeedApi(
 
     suspend fun fetchFeedPage(
         channel: FeedChannel, refreshIndex: Int, cursor: Long = 0L, count: Int = 12,
-        preferH264: Boolean = false, prefer1080pCap: Boolean = true
+        qualityPref: com.poixtig.rilo.data.prefs.VideoQualityPref = com.poixtig.rilo.data.prefs.VideoQualityPref.AUTO, codecPref: com.poixtig.rilo.data.prefs.VideoCodecPref = com.poixtig.rilo.data.prefs.VideoCodecPref.AUTO
     ): RawFeedPage = withContext(Dispatchers.IO) {
         val cookieHeader = sessionManager.buildEffectiveCookieHeader()
         val msToken = sessionManager.generateMsToken()
@@ -349,56 +368,110 @@ class DouyinFeedApi(
         if ((root["status_code"]?.jsonPrimitive?.intOrNull ?: 0) == 8) throw FeedApiError.CookieRequired("登录态已过期，请扫码重新推送 Cookie")
 
         val arr: JsonArray = when (channel) {
-            FeedChannel.FOLLOW -> root["data"]?.jsonArray ?: JsonArray(emptyList())
+            FeedChannel.FOLLOW -> (root["data"] as? JsonArray) ?: (root["aweme_list"] as? JsonArray) ?: JsonArray(emptyList())
             else -> root["aweme_list"]?.jsonArray ?: JsonArray(emptyList())
         }
         val items = arr.mapNotNull { elem ->
             val o = elem as? JsonObject ?: return@mapNotNull null
             val aweme = if (channel == FeedChannel.FOLLOW && o.containsKey("aweme")) (o["aweme"] as? JsonObject) ?: o else o
-            parseAweme(aweme, preferH264, prefer1080pCap)
+            parseAweme(aweme, qualityPref, codecPref)
         }
-        RawFeedPage(items, root["cursor"]?.jsonPrimitive?.longOrNull, (root["has_more"]?.jsonPrimitive?.intOrNull ?: 1) != 0, usedBridge)
+        val nc = root["cursor"]?.jsonPrimitive?.longOrNull ?: root["min_time"]?.jsonPrimitive?.longOrNull ?: root["max_time"]?.jsonPrimitive?.longOrNull
+        val hm = (root["has_more"]?.jsonPrimitive?.intOrNull ?: 1) != 0
+        RawFeedPage(items, nc, hm, usedBridge)
     }
 
-    private fun parseAweme(obj: JsonObject, preferH264: Boolean, prefer1080pCap: Boolean): ShortVideoItem? {
+    private fun parseAweme(
+        obj: JsonObject,
+        qualityPref: com.poixtig.rilo.data.prefs.VideoQualityPref,
+        codecPref: com.poixtig.rilo.data.prefs.VideoCodecPref
+    ): ShortVideoItem? {
         val id = obj["aweme_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
         val v = obj["video"] as? JsonObject ?: return null
-        val sel = selectStream(v, preferH264, prefer1080pCap) ?: return null
+        val sel = selectStream(v, qualityPref, codecPref) ?: return null
         val a = obj["author"] as? JsonObject
         val st = obj["statistics"] as? JsonObject
-        val cover = v["cover"]?.jsonObject?.get("url_list")?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+        val cover = (v["cover"] as? JsonObject)?.get("url_list")?.let { it as? JsonArray }?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
         return ShortVideoItem(
             awemeId = id, desc = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             authorName = a?.get("nickname")?.jsonPrimitive?.contentOrNull ?: "抖音创作者",
             authorId = a?.get("sec_uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
             videoUrl = sel.urls.first(), backupUrls = sel.urls.drop(1), coverUrl = cover,
             durationMs = v["duration"]?.jsonPrimitive?.longOrNull ?: 0L,
-            width = sel.w, height = sel.h, codecLabel = if (sel.hevc) "H.265" else "H.264",
-            resolutionLabel = when { minOf(sel.w, sel.h) >= 2160 -> "4K"; minOf(sel.w, sel.h) >= 1080 -> "1080P"; minOf(sel.w, sel.h) >= 720 -> "720P"; else -> "540P" },
+            width = sel.w, height = sel.h, codecLabel = sel.codecLabel,
+            resolutionLabel = when {
+                minOf(sel.w, sel.h) >= 2160 || maxOf(sel.w, sel.h) >= 3840 -> "4K"
+                minOf(sel.w, sel.h) >= 1440 -> "2K"
+                minOf(sel.w, sel.h) >= 1080 -> "1080P"
+                minOf(sel.w, sel.h) >= 720 -> "720P"
+                else -> "540P"
+            },
             likeCount = st?.get("digg_count")?.jsonPrimitive?.longOrNull ?: 0L,
             commentCount = st?.get("comment_count")?.jsonPrimitive?.longOrNull ?: 0L,
             collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L
         )
     }
 
-    private data class Cand(val urls: List<String>, val w: Int, val h: Int, val hevc: Boolean, val br: Long)
-    private fun selectStream(v: JsonObject, preferH264: Boolean, cap1080: Boolean): Cand? {
+    private data class Cand(val urls: List<String>, val w: Int, val h: Int, val codec: com.poixtig.rilo.data.prefs.VideoCodecPref, val codecLabel: String, val br: Long)
+
+    private fun selectStream(
+        v: JsonObject,
+        qualityPref: com.poixtig.rilo.data.prefs.VideoQualityPref,
+        codecPref: com.poixtig.rilo.data.prefs.VideoCodecPref
+    ): Cand? {
         val list = mutableListOf<Cand>()
-        for (e in v["bit_rate"]?.jsonArray.orEmpty()) {
-            val bo = e as? JsonObject ?: continue
-            val pa = bo["play_addr"] as? JsonObject ?: continue
-            val urls = pa["url_list"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.startsWith("http") }.orEmpty()
-            if (urls.isEmpty()) continue
-            list.add(Cand(urls, pa["width"]?.jsonPrimitive?.intOrNull ?: 1080, pa["height"]?.jsonPrimitive?.intOrNull ?: 1920, (bo["is_h265"]?.jsonPrimitive?.intOrNull ?: 0) == 1, bo["bit_rate"]?.jsonPrimitive?.longOrNull ?: 0L))
+        val bitRates = v["bit_rate"] as? JsonArray
+        if (bitRates != null) {
+            for (e in bitRates) {
+                val bo = e as? JsonObject ?: continue
+                val pa = bo["play_addr"] as? JsonObject ?: continue
+                val urls = (pa["url_list"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.startsWith("http") }.orEmpty()
+                if (urls.isEmpty()) continue
+                val w = pa["width"]?.jsonPrimitive?.intOrNull ?: v["width"]?.jsonPrimitive?.intOrNull ?: 1080
+                val h = pa["height"]?.jsonPrimitive?.intOrNull ?: v["height"]?.jsonPrimitive?.intOrNull ?: 1920
+                val gear = bo["gear_name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
+                val isHevc = (bo["is_h265"]?.jsonPrimitive?.intOrNull ?: 0) == 1 || gear.contains("bytevc1") || gear.contains("hevc")
+                val isAv1 = gear.contains("av1") || (bo["is_bytevc2"]?.jsonPrimitive?.intOrNull ?: 0) == 1
+                val (cPref, cLabel) = when {
+                    isAv1 -> com.poixtig.rilo.data.prefs.VideoCodecPref.AV1 to "AV1"
+                    isHevc -> com.poixtig.rilo.data.prefs.VideoCodecPref.H265 to "H.265"
+                    else -> com.poixtig.rilo.data.prefs.VideoCodecPref.H264 to "H.264"
+                }
+                list.add(Cand(urls, w, h, cPref, cLabel, bo["bit_rate"]?.jsonPrimitive?.longOrNull ?: 0L))
+            }
         }
         if (list.isEmpty()) {
             val pa = v["play_addr"] as? JsonObject ?: return null
-            val urls = pa["url_list"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.startsWith("http") }.orEmpty()
+            val urls = (pa["url_list"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.startsWith("http") }.orEmpty()
             if (urls.isEmpty()) return null
-            return Cand(urls, pa["width"]?.jsonPrimitive?.intOrNull ?: 1080, pa["height"]?.jsonPrimitive?.intOrNull ?: 1920, false, 0L)
+            return Cand(urls, pa["width"]?.jsonPrimitive?.intOrNull ?: v["width"]?.jsonPrimitive?.intOrNull ?: 1080,
+                pa["height"]?.jsonPrimitive?.intOrNull ?: v["height"]?.jsonPrimitive?.intOrNull ?: 1920,
+                com.poixtig.rilo.data.prefs.VideoCodecPref.H264, "H.264", 0L)
         }
-        val p1 = if (cap1080) list.filter { minOf(it.w, it.h) <= 1080 }.ifEmpty { list } else list
-        val p2 = if (preferH264) p1.filter { !it.hevc }.ifEmpty { p1 } else p1
-        return p2.maxWithOrNull(compareBy<Cand> { minOf(it.w, it.h) }.thenBy { it.br })
+
+        // 1. Hardware-capable codec pool
+        val hwSafe = list.filter { c ->
+            when (c.codec) {
+                com.poixtig.rilo.data.prefs.VideoCodecPref.AV1 -> HardwareCodecProbe.supportsAv1Hw()
+                com.poixtig.rilo.data.prefs.VideoCodecPref.H265 -> HardwareCodecProbe.supportsHevcHw()
+                else -> HardwareCodecProbe.supportsAvcHw()
+            }
+        }.ifEmpty { list }
+
+        // 2. Apply user codec preference with graceful fallback
+        val byCodec = when (codecPref) {
+            com.poixtig.rilo.data.prefs.VideoCodecPref.AUTO -> hwSafe
+            else -> hwSafe.filter { it.codec == codecPref }.ifEmpty { hwSafe }
+        }
+
+        // 3. Apply user quality preference (4K fully unlocked!)
+        val byQuality = when (qualityPref) {
+            com.poixtig.rilo.data.prefs.VideoQualityPref.ORIGINAL_4K,
+            com.poixtig.rilo.data.prefs.VideoQualityPref.AUTO -> byCodec
+            com.poixtig.rilo.data.prefs.VideoQualityPref.P1080 -> byCodec.filter { minOf(it.w, it.h) <= 1080 }.ifEmpty { byCodec }
+            com.poixtig.rilo.data.prefs.VideoQualityPref.P720 -> byCodec.filter { minOf(it.w, it.h) <= 720 }.ifEmpty { byCodec }
+        }
+
+        return byQuality.maxWithOrNull(compareBy<Cand> { minOf(it.w, it.h) }.thenBy { it.br })
     }
 }

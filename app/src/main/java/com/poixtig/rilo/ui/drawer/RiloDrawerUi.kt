@@ -255,8 +255,9 @@ fun RiloSettingsDrawer(
                             DrawerRow("预加载数量", "${settings.preloadCount} 条（磁盘缓存）") { viewModel.togglePreloadCount() }
                         }
                         SubSectionTitle("小米电视 MT9653 解码兼容")
-                        DrawerRow("1080P 画质上限", if (settings.prefer1080pCap) "开启" else "关闭") { viewModel.togglePrefer1080pCap() }
-                        DrawerRow("优先 H.264 编码", if (settings.preferH264) "开启" else "自动") { viewModel.togglePreferH264() }
+                        DrawerRow("画质偏好（已解锁 4K）", settings.qualityPref.label) { viewModel.cycleQualityPref() }
+                        DrawerRow("视频编码偏好", settings.codecPref.label) { viewModel.cycleCodecPref() }
+                        DrawerRow("仅看横屏视频（屏蔽竖屏）", if (settings.landscapeOnly) "已开启" else "关闭") { viewModel.toggleLandscapeOnly() }
                         DrawerRow("MTK Surface 绿带修复", if (settings.enableMtkSurfaceWorkaround) "开启" else "关闭") { viewModel.toggleMtkWorkaround() }
                         DrawerRow("渲染视图模式", if (settings.useTextureViewFallback) "TextureView" else "SurfaceView") { viewModel.toggleTextureViewFallback() }
                     }
