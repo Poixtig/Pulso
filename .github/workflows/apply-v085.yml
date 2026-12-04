@@ -1,0 +1,252 @@
+name: Apply v0.8.5
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply v0.8.5 patches
+        shell: python3 {0}
+        run: |
+          import json, os, re
+
+          def rd(p):
+              with open(p, "r", encoding="utf-8") as f:
+                  return f.read()
+
+          def wr(p, s):
+              if os.path.dirname(p):
+                  os.makedirs(os.path.dirname(p), exist_ok=True)
+              with open(p, "w", encoding="utf-8") as f:
+                  f.write(s)
+
+          # 1. Patch RiloBrandMotion.kt: calmer, smoother 60fps breathing tempo
+          bm_p = "app/src/main/java/com/poixtig/rilo/brand/RiloBrandMotion.kt"
+          bm = rd(bm_p)
+          bm = bm.replace("phase = (phase + dt * 1.35f) % 1f", "phase = (phase + dt * 0.95f) % 1f", 1)
+          bm = bm.replace("val r = baseR * (0.78f + 0.36f * wave)", "val r = baseR * (0.82f + 0.28f * wave)", 1)
+          bm = bm.replace("val alpha = 0.28f + 0.72f * wave", "val alpha = 0.34f + 0.66f * wave", 1)
+          bm = bm.replace("val startDeg = (t * 290f) % 360f", "val startDeg = (t * 215f) % 360f", 1)
+          bm = bm.replace("val sweepDeg = 68f + 56f * ((sin(t * 3.6) + 1.0) * 0.5).toFloat()", "val sweepDeg = 64f + 52f * ((sin(t * 2.6) + 1.0) * 0.5).toFloat()", 1)
+          wr(bm_p, bm)
+          print("OK: Patched RiloBrandMotion.kt")
+
+          # 2. Patch RiloFeedUi.kt: zero-flicker debounced seek + steady capsule + smooth fade loaders + 8-item background pool prefetch
+          feed_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          feed = rd(feed_p)
+
+          assert "val seekStepSec: Float = 1.0f," in feed, "seekStepSec not found"
+          feed = feed.replace(
+              "val seekStepSec: Float = 1.0f,",
+              "val seekStepSec: Float = 1.0f,\n    val seekPreviewMs: Long = -1L,\n    val seekCapsuleVisible: Boolean = false,",
+              1,
+          )
+
+          assert "private var isFetching = false" in feed, "isFetching not found"
+          feed = feed.replace(
+              "private var isFetching = false",
+              "private var isFetching = false\n    private var pendingSeekTargetMs: Long = -1L\n    private var lastSeekCommitMs: Long = 0L\n    private var seekCommitJob: Job? = null",
+              1,
+          )
+
+          feed = feed.replace(
+              "_screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, hudVisible = false, isUserPaused = false)",
+              "pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()\n        _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false)",
+              1,
+          )
+          feed = feed.replace(
+              "seekJob?.cancel()\n        hudJob?.cancel()",
+              "pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()\n        hudJob?.cancel()",
+              1,
+          )
+          feed = feed.replace(
+              "seekBarActive = false, hudVisible = false, isUserPaused = false",
+              "seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false",
+              1,
+          )
+          feed = feed.replace(
+              "seekBarActive = false, hudVisible = true, isUserPaused = true",
+              "seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = true, isUserPaused = true",
+              1,
+          )
+
+          assert "if (s.items.size - n <= 3) loadMore(resetQueue = false)" in feed, "nextVideo threshold not found"
+          feed = feed.replace(
+              "if (s.items.size - n <= 3) loadMore(resetQueue = false)",
+              "if (s.items.size - n <= 8) loadMore(resetQueue = false)",
+              1,
+          )
+
+          old_lm_end = "                            playerHost.prebufferManager.prebufferQueue(nextUrls)\n                        }\n                    } else if (preferences.settings.value.preloadEnabled) {"
+          new_lm_end = "\n".join([
+              '                            playerHost.prebufferManager.prebufferQueue(nextUrls)',
+              '                        }',
+              '                        if (merged.size - targetIdx <= 8) {',
+              '                            scope.launch { delay(900L); if (!isFetching && _screenState.value.items.size - _screenState.value.currentIndex <= 8) loadMore(resetQueue = false) }',
+              '                        }',
+              '                    } else if (preferences.settings.value.preloadEnabled) {',
+          ])
+          assert old_lm_end in feed, "loadMore preload block not found"
+          feed = feed.replace(old_lm_end, new_lm_end, 1)
+
+          m_seek = re.search(r"    fun seekStep\s*\(\s*forward\s*:\s*Boolean\s*,\s*repeat\s*:\s*Int\s*\)\s*\{", feed)
+          assert m_seek is not None, "seekStep not found"
+          depth, pos = 1, m_seek.end()
+          while pos < len(feed) and depth > 0:
+              if feed[pos] == "{":
+                  depth += 1
+              elif feed[pos] == "}":
+                  depth -= 1
+              pos += 1
+          assert depth == 0, "Unbalanced braces in seekStep"
+          new_seek_fn = "\n".join([
+              '    fun seekStep(forward: Boolean, repeat: Int) {',
+              '        val rawDurMs = playerHost.uiState.value.durationMs.takeIf { it > 0L } ?: (_screenState.value.currentItem?.durationMs ?: 60_000L)',
+              '        val durSec = (rawDurMs / 1000f).coerceAtLeast(10f)',
+              '        val maxStepSec = (durSec * 0.04f).coerceIn(3.0f, 60.0f)',
+              '        val slope = ((maxStepSec - 1.0f) / 14f).coerceAtLeast(0.35f)',
+              '        val stepSec = (1.0f + repeat * slope).coerceIn(1.0f, maxStepSec)',
+              '        val step = (stepSec * 1000f).toLong()',
+              '        val lvl = when { stepSec >= maxStepSec * 0.65f -> 3; stepSec >= 2.2f -> 2; else -> 1 }',
+              '        val now = System.currentTimeMillis()',
+              '        lastSeekKeyMs = now',
+              '        val baseMs = if (pendingSeekTargetMs >= 0L) pendingSeekTargetMs else playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)',
+              '        val targetMs = (baseMs + if (forward) step else -step).coerceIn(0L, rawDurMs)',
+              '        pendingSeekTargetMs = targetMs',
+              '        hudJob?.cancel()',
+              '        _screenState.value = _screenState.value.copy(',
+              '            seekBarActive = true, seekCapsuleVisible = true, seekForward = forward,',
+              '            seekSpeedLevel = lvl, seekStepSec = stepSec, seekPreviewMs = targetMs, hudVisible = false',
+              '        )',
+              '        if (repeat == 0 || (now - lastSeekCommitMs) >= 180L) {',
+              '            lastSeekCommitMs = now',
+              '            playerHost.exoPlayer.seekTo(targetMs)',
+              '        }',
+              '        seekCommitJob?.cancel()',
+              '        seekCommitJob = scope.launch {',
+              '            delay(150L)',
+              '            val finalTarget = pendingSeekTargetMs',
+              '            if (finalTarget >= 0L) {',
+              '                lastSeekCommitMs = System.currentTimeMillis()',
+              '                playerHost.exoPlayer.seekTo(finalTarget)',
+              '            }',
+              '            val waitStart = System.currentTimeMillis()',
+              '            var stableTicks = 0',
+              '            while (System.currentTimeMillis() - waitStart < 4_000L) {',
+              '                delay(120L)',
+              '                if (System.currentTimeMillis() - lastSeekKeyMs < 160L) return@launch',
+              '                if (!playerHost.uiState.value.isBuffering) {',
+              '                    stableTicks++',
+              '                    if (stableTicks >= 2) break',
+              '                } else {',
+              '                    stableTicks = 0',
+              '                }',
+              '            }',
+              '            if (System.currentTimeMillis() - lastSeekKeyMs >= 160L) {',
+              '                pendingSeekTargetMs = -1L',
+              '                _screenState.value = _screenState.value.copy(seekCapsuleVisible = false, seekPreviewMs = -1L)',
+              '            }',
+              '        }',
+              '        seekJob?.cancel()',
+              '        seekJob = scope.launch {',
+              '            delay(2_000L)',
+              '            if (System.currentTimeMillis() - lastSeekKeyMs >= 1_800L && !_screenState.value.seekCapsuleVisible) {',
+              '                _screenState.value = _screenState.value.copy(seekBarActive = false, seekPreviewMs = -1L)',
+              '            }',
+              '        }',
+              '    }',
+          ])
+          feed = feed[:m_seek.start()] + new_seek_fn + feed[pos:]
+
+          old_sw_loader = "\n".join([
+              '        if (showDelayedSwitchLoader) {',
+              '            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 38.dp) }',
+              '        }',
+          ])
+          new_sw_loader = "\n".join([
+              '        AnimatedVisibility(visible = showDelayedSwitchLoader, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {',
+              '            Box(Modifier.background(Color(0x9E0E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {',
+              '                RiloMiniLoader(size = 34.dp)',
+              '            }',
+              '        }',
+          ])
+          assert old_sw_loader in feed, "showDelayedSwitchLoader block not found"
+          feed = feed.replace(old_sw_loader, new_sw_loader, 1)
+
+          old_cap_vis = 'AnimatedVisibility(visible = !isSceneASwitching && screenState.seekBarActive && playerState.isBuffering, enter = fadeIn(tween(120)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.Center)) {'
+          new_cap_vis = 'AnimatedVisibility(visible = !isSceneASwitching && screenState.seekCapsuleVisible, enter = fadeIn(tween(140)), exit = fadeOut(tween(200)), modifier = Modifier.align(Alignment.Center)) {'
+          assert old_cap_vis in feed, "seek capsule AnimatedVisibility not found"
+          feed = feed.replace(old_cap_vis, new_cap_vis, 1)
+          feed = feed.replace(
+              'Text("${formatMs(playerState.positionMs)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)',
+              'val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerState.positionMs\n                Text("${formatMs(dispPos)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)',
+              1,
+          )
+
+          old_buf_vis = "\n".join([
+              '        if (showDelayedBufLoader) {',
+              '            Row(Modifier.align(Alignment.Center).background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '                RiloNetworkBufferLoader(size = 20.dp)',
+              '                Text("缓冲中", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)',
+              '            }',
+              '        }',
+          ])
+          new_buf_vis = "\n".join([
+              '        AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {',
+              '            Row(Modifier.background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '                RiloNetworkBufferLoader(size = 20.dp)',
+              '                Text("缓冲中", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)',
+              '            }',
+              '        }',
+          ])
+          assert old_buf_vis in feed, "showDelayedBufLoader block not found"
+          feed = feed.replace(old_buf_vis, new_buf_vis, 1)
+
+          feed = feed.replace(
+              'val frac = (playerState.positionMs.toFloat() / dur).coerceIn(0f, 1f)',
+              'val livePosMs = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerState.positionMs\n        val frac = (livePosMs.toFloat() / dur).coerceIn(0f, 1f)',
+              1,
+          )
+          feed = feed.replace(
+              'Text("${formatMs(playerState.positionMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)',
+              'Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)',
+              1,
+          )
+
+          wr(feed_p, feed)
+          print("OK: Patched RiloFeedUi.kt")
+
+          # 3. Bump version 0.8.5 (versionCode 20) + clean latest.json
+          gr = rd("app/build.gradle.kts").replace('?: "0.8.4"', '?: "0.8.5"').replace('?: 19', '?: 20')
+          wr("app/build.gradle.kts", gr)
+          latest = {
+              "tag": "v0.8.5",
+              "version": "0.8.5",
+              "versionCode": 20,
+              "apkName": "Rilo-0.8.5-tv-armeabi-v7a.apk",
+              "notes": "1. 根治快进/快退与松手缓冲时的胶囊闪烁：新增 180ms 节流预览拖条与稳态胶囊显隐逻辑，拖动期间实时丝滑更新进度、松手画面稳定后一次性柔和淡出；\n2. 推荐池提前预载：后台补池水位线从 3 条提升至 8 条，冷启动自动静默预拉第二批推荐池，连续快刷几乎不再出现等待下一批；\n3. 优化加载动效观感：放缓三点呼吸波与单弧缓冲环节拍，并统一加入 220ms 柔和淡入与 180ms 淡出过渡。"
+          }
+          wr("latest.json", json.dumps(latest, ensure_ascii=False, indent=2) + "\n")
+          print("OK: Bumped to v0.8.5 (code 20)")
+
+      - name: Commit and push v0.8.5
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "v0.8.5: zero-flicker debounced seek, 8-item background pool prefetch & smooth fade optical loaders"
+          git push origin main
+
+      - name: Trigger Build TV APK v0.8.5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run "Build Rilo TV (armeabi-v7a)" --ref main -f version_name="0.8.5"
