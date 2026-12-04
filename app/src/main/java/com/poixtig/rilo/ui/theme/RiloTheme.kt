@@ -7,14 +7,20 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
 
 object RiloColors {
-    val Obsidian = Color(0xFF0E1013)
-    val SurfaceElevated = Color(0xFF161920)
-    val SurfaceCapsule = Color(0xCC12151B)
-    val BorderHairline = Color(0x33FFFFFF)
-    val BorderFocused = Color(0xE6FFFFFF)
+    val Obsidian = Color(0xFF0B0D12)
+    val SurfaceElevated = Color(0xFF151922)
+    val SurfaceCapsule = Color(0xCC14171F)
+    val GlassSurface = Color(0xCC14171F)
+    val GlassPanel = Color(0xEB10131B)
+    val GlassHighlight = Color(0x1AFFFFFF)
+    val ItemIdle = Color(0x1CFFFFFF)
+    val ItemFocusedWhite = Color(0xF5FFFFFF)
+    val TextOnWhite = Color(0xFF0E1013)
+    val BorderHairline = Color(0x28FFFFFF)
+    val BorderFocused = Color(0xF0FFFFFF)
     val TextPrimary = Color(0xFFF5F7FA)
-    val TextSecondary = Color(0xFFA8B0BD)
-    val TextMuted = Color(0xFF6E7685)
+    val TextSecondary = Color(0xFFB8C0CC)
+    val TextMuted = Color(0xFF7B8494)
     val CinemaRed = Color(0xFFFF3B30)
 }
 
@@ -23,7 +29,7 @@ private val RiloDarkScheme = darkColorScheme(
     primary = RiloColors.CinemaRed, onPrimary = RiloColors.TextPrimary,
     background = RiloColors.Obsidian, onBackground = RiloColors.TextPrimary,
     surface = RiloColors.SurfaceElevated, onSurface = RiloColors.TextPrimary,
-    surfaceVariant = RiloColors.SurfaceCapsule, onSurfaceVariant = RiloColors.TextSecondary,
+    surfaceVariant = RiloColors.GlassSurface, onSurfaceVariant = RiloColors.TextSecondary,
     border = RiloColors.BorderHairline
 )
 

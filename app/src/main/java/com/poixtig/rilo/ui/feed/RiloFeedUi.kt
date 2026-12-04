@@ -2,10 +2,14 @@ package com.poixtig.rilo.ui.feed
 
 import android.content.Context
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -40,7 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -664,6 +670,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val diagnostic by viewModel.diagnostic.collectAsState()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val focusReq = remember { FocusRequester() }
+    BackHandler(enabled = true) {
+        when {
+            screenState.exploreTitle != null -> viewModel.dismissExploreDrawer()
+            screenState.isUserPaused -> viewModel.togglePlayPause()
+            else -> viewModel.handleBackPress()
+        }
+    }
     val hasModalOverlay = screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null
     val isPausedQuickBar = !hasModalOverlay && screenState.isUserPaused && playerState.errorMessage == null && screenState.feedError == null
     LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
@@ -781,14 +794,14 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(176.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0E1013)))))
-                Row(Modifier.align(Alignment.TopStart).padding(start = 36.dp, top = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ObsidianCapsule(screenState.activeSubFeedTitle?.let { "$it · 返回键回推荐" } ?: settings.activeChannel.label, accentDot = true)
                     if (diagnostic.cookieHealth != CookieHealth.VALID) ObsidianCapsule(diagnostic.cookieHealth.label)
                     if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")
                 }
-                Column(Modifier.align(Alignment.BottomStart).padding(start = 36.dp, bottom = 32.dp, end = 220.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis); val pub = formatPublishTime(v.createTimeSec); if (pub.isNotBlank()) Text("· $pub", color = RiloColors.TextMuted, fontSize = 13.sp) }
-                    if (v.desc.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(v.desc, color = RiloColors.TextSecondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 240.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis); val pub = formatPublishTime(v.createTimeSec); if (pub.isNotBlank()) Text("· $pub", color = RiloColors.TextMuted, fontSize = 13.sp) }
+                    if (v.desc.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(v.desc, color = RiloColors.TextSecondary, fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
@@ -796,7 +809,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         ObsidianCapsule(if (settings.autoAdvanceNext) "自动连播" else "单条循环")
                     }
                 }
-                Column(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 36.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 46.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.background(RiloColors.SurfaceCapsule, RoundedCornerShape(6.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else RiloColors.TextPrimary, filled = v.isLiked, size = 14.dp)
                         Spacer(Modifier.width(6.dp))
@@ -817,7 +830,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val frac = (livePosMs.toFloat() / dur).coerceIn(0f, 1f)
         val showBottomProgress = screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer
         AnimatedVisibility(visible = showBottomProgress && cur != null, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.BottomCenter)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 18.dp)) {
                 if (rawDur > 0L) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.End) {
                         Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -848,7 +861,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onSettings = { viewModel.openDrawer() },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 36.dp)
             )
         }
         if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
@@ -957,14 +970,15 @@ private fun QuickPauseActionBar(
     LaunchedEffect(Unit) { delay(50); runCatching { resumeFocus.requestFocus() } }
     Row(
         modifier = modifier
-            .background(Color(0xEB11141B), RoundedCornerShape(14.dp))
-            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .shadow(16.dp, RoundedCornerShape(20.dp))
+            .background(RiloColors.GlassSurface, RoundedCornerShape(20.dp))
+            .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         QuickBarChip("继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
-        if (item.authorId.isNotBlank()) QuickBarChip("作者作品", primary = false, modifier = Modifier, onClick = onAuthor)
+        if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)
         if (item.mixId.isNotBlank()) QuickBarChip("合集剧集", primary = false, modifier = Modifier, onClick = onMix)
         QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
         QuickBarChip("更多设置", primary = false, modifier = Modifier, onClick = onSettings)
@@ -975,18 +989,32 @@ private fun QuickPauseActionBar(
 @Composable
 private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (f) 1.08f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "qbar_chip_scale"
+    )
+    val bg = when {
+        f && primary -> RiloColors.CinemaRed
+        f -> RiloColors.ItemFocusedWhite
+        primary -> Color(0x38FFFFFF)
+        else -> RiloColors.ItemIdle
+    }
+    val fg = if (f && !primary) RiloColors.TextOnWhite else Color.White
     Box(
         modifier = modifier
+            .graphicsLayer(scaleX = scale, scaleY = scale)
+            .shadow(if (f) 12.dp else 0.dp, RoundedCornerShape(14.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
-            .background(when { f && primary -> RiloColors.CinemaRed; f -> Color(0xFF2B3242); primary -> Color(0xFF232834); else -> Color(0xFF181C24) }, RoundedCornerShape(10.dp))
-            .border(1.2.dp, if (f) Color.White else Color(0x26FFFFFF), RoundedCornerShape(10.dp))
+            .background(bg, RoundedCornerShape(14.dp))
+            .border(if (f) 1.8.dp else 1.dp, if (f) Color.White else Color(0x28FFFFFF), RoundedCornerShape(14.dp))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 20.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = if (f || primary) FontWeight.SemiBold else FontWeight.Normal)
+        Text(label, color = fg, fontSize = 17.sp, fontWeight = if (f || primary) FontWeight.SemiBold else FontWeight.Medium)
     }
 }

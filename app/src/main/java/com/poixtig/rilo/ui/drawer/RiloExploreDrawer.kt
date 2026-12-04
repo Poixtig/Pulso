@@ -2,35 +2,42 @@ package com.poixtig.rilo.ui.drawer
 
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -74,17 +81,24 @@ fun RiloExploreDrawer(
     onDismiss: () -> Unit
 ) {
     BackHandler(enabled = true) { onDismiss() }
-    val firstFocus = remember { FocusRequester() }
+    var focusedIdx by remember(title) { mutableIntStateOf(0) }
+    val cardFocusRequesters = remember(title, items.size) { List(items.size) { FocusRequester() } }
     val emptyFocus = remember { FocusRequester() }
+
     LaunchedEffect(items.isEmpty(), isLoading, error) {
-        delay(60)
-        if (!isLoading && items.isNotEmpty()) runCatching { firstFocus.requestFocus() }
-        else runCatching { emptyFocus.requestFocus() }
+        delay(70)
+        if (!isLoading && items.isNotEmpty()) {
+            val target = focusedIdx.coerceIn(0, items.lastIndex)
+            runCatching { cardFocusRequesters.getOrNull(target)?.requestFocus() }
+        } else {
+            runCatching { emptyFocus.requestFocus() }
+        }
     }
+
     Box(
         modifier = Modifier.fillMaxSize()
             .focusRequester(emptyFocus).focusable()
-            .background(Color(0x990A0C0F))
+            .background(Brush.verticalGradient(listOf(Color(0x660B0D12), Color(0xEA0B0D12))))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
                     onDismiss(); true
@@ -92,94 +106,122 @@ fun RiloExploreDrawer(
             }
     ) {
         Column(
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp)
-                .background(Color(0xF511141B))
-                .border(1.dp, Color(0x28FFFFFF))
-                .padding(horizontal = 24.dp, vertical = 22.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = 48.dp, vertical = 32.dp)
+                .background(RiloColors.GlassPanel, RoundedCornerShape(24.dp))
+                .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp))
+                .padding(top = 24.dp, bottom = 24.dp)
         ) {
-            Text(title, color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (authorProfile != null) {
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("粉丝 ${fmtStat(authorProfile.followerCount)}", color = RiloColors.TextSecondary, fontSize = 12.sp)
-                    Text("获赞 ${fmtStat(authorProfile.totalFavorited)}", color = RiloColors.TextSecondary, fontSize = 12.sp)
-                    if (authorProfile.awemeCount > 0) Text("作品 ${authorProfile.awemeCount}", color = RiloColors.TextSecondary, fontSize = 12.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 24.dp)) {
+                    Text(title, color = RiloColors.TextPrimary, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (authorProfile != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Text("粉丝 ${fmtStat(authorProfile.followerCount)}", color = RiloColors.TextSecondary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Text("获赞 ${fmtStat(authorProfile.totalFavorited)}", color = RiloColors.TextSecondary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            if (authorProfile.awemeCount > 0) Text("作品 ${authorProfile.awemeCount}", color = RiloColors.TextSecondary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        }
+                        if (authorProfile.signature.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(authorProfile.signature, color = RiloColors.TextMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
-                if (authorProfile.signature.isNotBlank()) {
-                    Spacer(Modifier.height(5.dp))
-                    Text(authorProfile.signature, color = RiloColors.TextMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+                Text("左右浏览 · 确认连播 · 返回退出", color = RiloColors.TextMuted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
-            Spacer(Modifier.height(6.dp))
-            Text("按确认键立即进入连播 · 返回键随时退出", color = RiloColors.TextMuted, fontSize = 11.sp)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(20.dp))
             if (isLoading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RiloNetworkBufferLoader(size = 24.dp)
-                        Text("正在加载列表...", color = RiloColors.TextSecondary, fontSize = 13.sp)
+                Box(Modifier.fillMaxWidth().height(216.dp), contentAlignment = Alignment.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RiloNetworkBufferLoader(size = 26.dp)
+                        Text("正在加载作品列表...", color = RiloColors.TextSecondary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             } else if (!error.isNullOrBlank() && items.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(error, color = Color(0xFFFF7A70), fontSize = 13.sp)
+                Box(Modifier.fillMaxWidth().height(180.dp).padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
+                    Text(error, color = Color(0xFFFF7A70), fontSize = 18.sp, fontWeight = FontWeight.Medium)
                 }
             } else if (items.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂无可播放视频", color = RiloColors.TextSecondary, fontSize = 13.sp)
+                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                    Text("暂无可播放视频", color = RiloColors.TextSecondary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
                 }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
                     itemsIndexed(items) { idx, item ->
                         var focused by remember { mutableStateOf(false) }
+                        val scale by animateFloatAsState(
+                            targetValue = if (focused) 1.07f else 1.0f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                            label = "shelf_card_scale"
+                        )
                         val isCur = item.awemeId == currentAwemeId
-                        val mod = if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier
-                        Row(
-                            modifier = mod.fillMaxWidth()
-                                .onFocusChanged { focused = it.isFocused }
+                        val badge = if (isMixMode) "第 ${if (item.mixCurrentEpisode > 0) item.mixCurrentEpisode else idx + 1} 集" else "#${idx + 1}"
+                        val cardBg = if (focused) RiloColors.ItemFocusedWhite else if (isCur) Color(0xFF1E2330) else Color(0xFF171B24)
+                        val titleColor = if (focused) RiloColors.TextOnWhite else RiloColors.TextPrimary
+                        val metaColor = if (focused) Color(0xFF454C59) else RiloColors.TextSecondary
+                        Column(
+                            modifier = Modifier
+                                .width(172.dp).height(206.dp)
+                                .graphicsLayer(scaleX = scale, scaleY = scale)
+                                .shadow(if (focused) 14.dp else 0.dp, RoundedCornerShape(16.dp))
+                                .background(cardBg, RoundedCornerShape(16.dp))
+                                .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else if (isCur) RiloColors.CinemaRed else Color(0x22FFFFFF), RoundedCornerShape(16.dp))
+                                .focusRequester(cardFocusRequesters[idx])
+                                .onFocusChanged { focused = it.isFocused; if (it.isFocused) focusedIdx = idx }
                                 .focusable()
-                                .background(if (focused) Color(0xFF262C3A) else if (isCur) Color(0xFF1E222E) else Color(0xFF171B24), RoundedCornerShape(10.dp))
-                                .border(1.2.dp, if (focused) Color.White else if (isCur) RiloColors.CinemaRed.copy(alpha = 0.7f) else Color(0x1EFFFFFF), RoundedCornerShape(10.dp))
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                                         onSelect(idx); true
                                     } else false
                                 }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            val badge = if (isMixMode) "第${if (item.mixCurrentEpisode > 0) item.mixCurrentEpisode else idx + 1}集" else "${idx + 1}."
-                            Text(badge, color = if (focused || isCur) RiloColors.CinemaRed else RiloColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(item.desc.ifBlank { "@${item.authorName} 的作品" }, color = RiloColors.TextPrimary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (item.durationMs > 0L) Text(fmtDur(item.durationMs), color = RiloColors.TextMuted, fontSize = 11.sp)
-                                    if (item.likeCount > 0L) Text("${fmtStat(item.likeCount)} 赞", color = RiloColors.TextMuted, fontSize = 11.sp)
-                                    if (isCur) Text("当前播放", color = RiloColors.CinemaRed, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(badge, color = if (focused || isCur) RiloColors.CinemaRed else RiloColors.TextSecondary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                if (item.durationMs > 0L) Text(fmtDur(item.durationMs), color = metaColor, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Text(
+                                text = item.desc.ifBlank { "@${item.authorName} 的作品" },
+                                color = titleColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                lineHeight = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (item.likeCount > 0L) "${fmtStat(item.likeCount)} 赞" else item.resolutionLabel, color = metaColor, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                if (isCur) Text("播放中", color = RiloColors.CinemaRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                     if (hasMore) {
                         item {
                             var moreFocused by remember { mutableStateOf(false) }
+                            val mScale by animateFloatAsState(
+                                targetValue = if (moreFocused) 1.07f else 1.0f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                                label = "shelf_more_scale"
+                            )
                             Box(
-                                modifier = Modifier.fillMaxWidth()
-                                    .onFocusChanged { moreFocused = it.isFocused }
-                                    .focusable()
-                                    .background(if (moreFocused) RiloColors.CinemaRed else Color(0xFF1F2430), RoundedCornerShape(10.dp))
-                                    .border(1.2.dp, if (moreFocused) Color.White else Color(0x26FFFFFF), RoundedCornerShape(10.dp))
+                                modifier = Modifier.width(148.dp).height(206.dp)
+                                    .graphicsLayer(scaleX = mScale, scaleY = mScale)
+                                    .background(if (moreFocused) RiloColors.CinemaRed else Color(0xFF1D222E), RoundedCornerShape(16.dp))
+                                    .border(if (moreFocused) 2.dp else 1.dp, if (moreFocused) Color.White else Color(0x28FFFFFF), RoundedCornerShape(16.dp))
+                                    .onFocusChanged { moreFocused = it.isFocused }.focusable()
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                                             if (!isLoadingMore) onLoadMore(); true
                                         } else false
-                                    }
-                                    .padding(vertical = 11.dp),
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(if (isLoadingMore) "正在加载更多..." else "加载更多", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text(if (isLoadingMore) "加载中..." else "加载更多", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
