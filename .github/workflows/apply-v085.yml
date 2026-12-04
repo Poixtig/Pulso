@@ -50,10 +50,10 @@ jobs:
               1,
           )
 
-          assert "private var isFetching = false" in feed, "isFetching not found"
+          assert "    fun seekStep(" in feed, "fun seekStep not found"
           feed = feed.replace(
-              "private var isFetching = false",
-              "private var isFetching = false\n    private var pendingSeekTargetMs: Long = -1L\n    private var lastSeekCommitMs: Long = 0L\n    private var seekCommitJob: Job? = null",
+              "    fun seekStep(",
+              "    private var pendingSeekTargetMs: Long = -1L\n    private var lastSeekCommitMs: Long = 0L\n    private var seekCommitJob: Job? = null\n    fun seekStep(",
               1,
           )
 
@@ -90,7 +90,7 @@ jobs:
               '                            playerHost.prebufferManager.prebufferQueue(nextUrls)',
               '                        }',
               '                        if (merged.size - targetIdx <= 8) {',
-              '                            scope.launch { delay(900L); if (!isFetching && _screenState.value.items.size - _screenState.value.currentIndex <= 8) loadMore(resetQueue = false) }',
+              '                            scope.launch { delay(900L); if (!_screenState.value.isLoadingFeed && _screenState.value.items.size - _screenState.value.currentIndex <= 8) loadMore(resetQueue = false) }',
               '                        }',
               '                    } else if (preferences.settings.value.preloadEnabled) {',
           ])
