@@ -100,7 +100,8 @@ data class FeedScreenState(
     val currentIndex: Int = 0,
     val isLoadingFeed: Boolean = false,
     val feedError: String? = null,
-    val hudVisible: Boolean = true,
+    val hudVisible: Boolean = false,
+    val isUserPaused: Boolean = false,
     val seekBarActive: Boolean = false,
     val seekForward: Boolean = true,
     val drawerOpen: Boolean = false,
@@ -220,11 +221,11 @@ class FeedViewModel(
                     if (resetQueue || shouldAdvance || prevItems.isEmpty()) {
                         merged.getOrNull(targetIdx)?.let { playAt(targetIdx, it) }
                         if (preferences.settings.value.preloadEnabled) {
-                            val nextUrls = (1..preferences.settings.value.preloadCount).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
+                            val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
                             playerHost.prebufferManager.prebufferQueue(nextUrls)
                         }
                     } else if (preferences.settings.value.preloadEnabled) {
-                        val nextUrls = (1..preferences.settings.value.preloadCount).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
+                        val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
                         playerHost.prebufferManager.prebufferQueue(nextUrls)
                     }
                 }
@@ -262,9 +263,9 @@ class FeedViewModel(
     }
 
     private fun playAt(index: Int, item: ShortVideoItem) {
-        _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false)
+        hudJob?.cancel()
+        _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, hudVisible = false, isUserPaused = false)
         playerHost.playItem(item)
-        revealHud()
     }
 
     fun togglePlayPause() {
@@ -276,14 +277,14 @@ class FeedViewModel(
         }
         val playing = playerHost.togglePlayPause()
         seekJob?.cancel()
-        _screenState.value = _screenState.value.copy(seekBarActive = false)
+        hudJob?.cancel()
         if (playing) {
+            _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false, isUserPaused = false)
             showSym("play")
         } else {
             symJob?.cancel()
-            _screenState.value = _screenState.value.copy(centerActionSymbol = null)
+            _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = true, isUserPaused = true, centerActionSymbol = null)
         }
-        revealHud()
     }
 
     fun seekStep(forward: Boolean, repeat: Int) {
@@ -295,10 +296,9 @@ class FeedViewModel(
         _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = false)
         seekJob?.cancel()
         seekJob = scope.launch {
-            delay(380L)
-            val ps = playerHost.uiState.value
-            if (ps.isPlaying && !ps.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 800L) {
-                _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false)
+            delay(2_200L)
+            if ((System.currentTimeMillis() - lastSeekKeyMs) >= 2_000L) {
+                _screenState.value = _screenState.value.copy(seekBarActive = false)
             }
         }
     }
@@ -319,7 +319,7 @@ class FeedViewModel(
     fun cycleDanmakuOpacity() { val cur = preferences.settings.value.danmakuOpacity; val nxt = when { cur < 0.55f -> 0.7f; cur < 0.85f -> 1.0f; else -> 0.4f }; preferences.update { it.copy(danmakuOpacity = nxt) } }
     fun toggleDanmakuArea() { val cur = preferences.settings.value.danmakuAreaRatio; preferences.update { it.copy(danmakuAreaRatio = if (cur <= 0.3f) 0.5f else 0.25f) } }
     fun dismissExploreDrawer() { _screenState.value = _screenState.value.copy(exploreTitle = null, exploreItems = emptyList(), isLoadingExplore = false, exploreError = null) }
-    fun playFromExplore(idx: Int) { val list = _screenState.value.exploreItems; val target = list.getOrNull(idx) ?: return; _screenState.value = _screenState.value.copy(items = list, currentIndex = idx, drawerOpen = false, exploreTitle = null, exploreItems = emptyList(), feedError = null); playAt(idx, target); if (preferences.settings.value.preloadEnabled) { val nu = (1..preferences.settings.value.preloadCount).mapNotNull { o -> list.getOrNull(idx + o)?.videoUrl }; playerHost.prebufferManager.prebufferQueue(nu) } }
+    fun playFromExplore(idx: Int) { val list = _screenState.value.exploreItems; val target = list.getOrNull(idx) ?: return; _screenState.value = _screenState.value.copy(items = list, currentIndex = idx, drawerOpen = false, exploreTitle = null, exploreItems = emptyList(), feedError = null); playAt(idx, target); if (preferences.settings.value.preloadEnabled) { val nu = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { o -> list.getOrNull(idx + o)?.videoUrl }; playerHost.prebufferManager.prebufferQueue(nu) } }
     fun openCurrentAuthorVideos(app: com.poixtig.rilo.RiloApp) {
         val cur = _screenState.value.items.getOrNull(_screenState.value.currentIndex) ?: return
         if (cur.authorId.isBlank()) { showToast("当前视频缺少作者 ID"); return }
@@ -524,7 +524,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val focusReq = remember { FocusRequester() }
     val hasModalOverlay = screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null
-    val isPausedQuickBar = !hasModalOverlay && !screenState.seekBarActive && !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
+    val isPausedQuickBar = !hasModalOverlay && screenState.isUserPaused && playerState.errorMessage == null && screenState.feedError == null
     LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
         if (!hasModalOverlay && !isPausedQuickBar) {
             runCatching { focusReq.requestFocus() }
@@ -597,7 +597,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
 
         // Unified vector Play/Pause center indicator (zero Emoji)
-        val showPausedBadge = !screenState.seekBarActive && !isSceneASwitching && !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
+        val showPausedBadge = false
         val showPlayPulse = !screenState.seekBarActive && !isSceneASwitching && screenState.centerActionSymbol == "play"
         AnimatedVisibility(
             visible = showPausedBadge || showPlayPulse,
@@ -684,7 +684,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onSettings = { viewModel.openDrawer() },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp)
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
             )
         }
         if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)

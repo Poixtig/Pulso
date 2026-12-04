@@ -6,6 +6,7 @@ import android.util.Base64
 import android.view.KeyEvent
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -76,27 +77,27 @@ import org.json.JSONObject
 
 private const val LOGIN_PAGE_QR_PROBE_JS = """
 (function(){
-  var out={qr:"",ready:document.readyState||"",url:location.pathname||"",imgs:0,pngs:0,hint:""};
+  var out={qr:"",ready:document.readyState||"",url:location.pathname||"",imgs:0,pngs:0,pngLen:0,pngW:0,hint:""};
   try{
     var imgs=document.querySelectorAll("img");
     out.imgs=imgs.length;
     var best="";var bestW=0;var bestEl=null;
     for(var i=0;i<imgs.length;i++){
       var im=imgs[i];var s=im.src||"";
-      if(s.indexOf("data:image/png")===0){
+      if(s.indexOf("data:image/")===0){
         out.pngs++;
         var w=im.naturalWidth||im.width||0;
-        if(s.length>1500 && w>=bestW){best=s;bestW=w;bestEl=im;}
+        if(s.length>180 && (w>=bestW || s.length>best.length)){best=s;bestW=w;bestEl=im;}
       }
     }
     if(!best){
       var cs=document.querySelectorAll("canvas");
       for(var j=0;j<cs.length;j++){
         var c=cs[j];
-        if(c.width>=120 && c.height>=120){try{var d=c.toDataURL("image/png");if(d.length>1500){best=d;bestEl=c;break;}}catch(e){}}
+        if(c.width>=120 && c.height>=120){try{var d=c.toDataURL("image/png");if(d.length>180){best=d;bestEl=c;break;}}catch(e){}}
       }
     }
-    out.qr=best;
+    out.qr=best;out.pngLen=best.length;out.pngW=bestW;if(best && window.RiloQrBridge){try{window.RiloQrBridge.onQr(best,out.hint||"");}catch(e){}}
     if(bestEl){
       var p=bestEl;
       for(var k=0;k<4 && p && p.parentElement;k++){p=p.parentElement;}
@@ -193,9 +194,11 @@ fun DouyinQrLoginDialog(
                 val pUrl = obj.optString("url")
                 val imgs = obj.optInt("imgs", 0)
                 val pngs = obj.optInt("pngs", 0)
+                val pngLen = obj.optInt("pngLen", 0)
+                val pngW = obj.optInt("pngW", 0)
                 val ready = obj.optString("ready")
                 val hint = obj.optString("hint")
-                lastProbeInfo = "ready=$ready imgs=$imgs pngs=$pngs path=$pUrl" + if (hint.isNotBlank()) " hint=$hint" else ""
+                lastProbeInfo = "ready=$ready imgs=$imgs pngs=$pngs len=$pngLen w=$pngW path=$pUrl" + if (hint.isNotBlank()) " hint=$hint" else ""
                 if (pUrl.contains("robots.txt")) {
                     finishLogin("robots_redirect")
                     return@evaluateJavascript
@@ -249,6 +252,29 @@ fun DouyinQrLoginDialog(
                 modifier = Modifier.fillMaxSize().alpha(0.02f),
                 factory = { c ->
                     val wv = WebView(c).apply {
+                        addJavascriptInterface(object {
+                            @JavascriptInterface
+                            fun onQr(dataUrl: String, hint: String) {
+                                if (dataUrl.isBlank()) return
+                                val h = dataUrl.hashCode()
+                                if (h == lastQrHash) return
+                                val b64 = if (dataUrl.contains("base64,")) dataUrl.substringAfter("base64,") else dataUrl
+                                runCatching {
+                                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    if (bmp != null) {
+                                        uiScope.launch {
+                                            qrBitmap = bmp.asImageBitmap()
+                                            lastQrHash = h
+                                            hasFreshQr = true
+                                            diagDetail = ""
+                                            statusText = "请打开手机「抖音 App」扫一扫确认登录"
+                                            RiloDiagnostics.log("QRLogin", "Bridge QR ready! ${bmp.width}x${bmp.height} len=${b64.length}")
+                                        }
+                                    }
+                                }
+                            }
+                        }, "RiloQrBridge")
                         isFocusable = false
                         isFocusableInTouchMode = false
                         settings.javaScriptEnabled = true

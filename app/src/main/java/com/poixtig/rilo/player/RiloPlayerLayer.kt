@@ -109,10 +109,11 @@ class FeedPrebufferManager(
     fun isCached(url: String?): Boolean = !url.isNullOrBlank() && cachedKeys.contains(cacheKeyFor(url))
     fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }
     fun prebufferQueue(urls: List<String>) {
-        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) }.take(2)
+        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) }.take(3)
         if (clean.isEmpty()) return
         val batchKey = clean.joinToString("|") { cacheKeyFor(it) }
-        if (batchKey == lastBatchKey && activeJob?.isActive == true) return
+        val cleanKeys = clean.map { cacheKeyFor(it) }
+        if ((batchKey == lastBatchKey || (activeKey != null && cleanKeys.contains(activeKey))) && activeJob?.isActive == true) return
         cancel()
         lastBatchKey = batchKey
         activeJob = scope.launch(Dispatchers.IO) {
@@ -205,8 +206,7 @@ class SinglePlayerHost(
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { _uiState.value = _uiState.value.copy(isPlaying = isPlaying) }
             override fun onRenderedFirstFrame() {
-                val ms = if (playStartMs > 0L) System.currentTimeMillis() - playStartMs else -1L
-                com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}")
+                if (playStartMs > 0L) { val ms = System.currentTimeMillis() - playStartMs; playStartMs = 0L; com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}") }
                 _uiState.value = _uiState.value.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null)
                 currentItem?.let { onFirstFrameCb?.invoke(it) }
             }
