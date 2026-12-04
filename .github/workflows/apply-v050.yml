@@ -1,4 +1,4 @@
-name: Apply Rilo v0.5.0 (Stage A: 3-Tier UI, Vector Icons, Migrations & README)
+name: "Apply Rilo v0.5.0 (Stage A: 3-Tier UI, Vector Icons, Migrations & README)"
 on:
   workflow_dispatch:
   push:
