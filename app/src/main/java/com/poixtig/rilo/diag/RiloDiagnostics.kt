@@ -1,0 +1,130 @@
+package com.poixtig.rilo.diag
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+import com.poixtig.rilo.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.ArrayDeque
+import java.util.Date
+import java.util.Locale
+
+object RiloDiagnostics {
+    private const val MAX_LINES = 300
+    private const val CRASH_FILE = "last_crash.log"
+    private val buffer = ArrayDeque<String>(MAX_LINES + 10)
+    private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    @Volatile
+    var lastCrashSummary: String = ""
+        private set
+
+    fun init(context: Context) {
+        val appCtx = context.applicationContext
+        val crashFile = File(appCtx.filesDir, CRASH_FILE)
+        if (crashFile.exists()) {
+            lastCrashSummary = runCatching { crashFile.readText(Charsets.UTF_8).take(4000) }.getOrDefault("")
+        }
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                val text = "Crash on thread=${thread.name} at ${Date()}:\n${sanitize(sw.toString())}"
+                crashFile.writeText(text.take(8000), Charsets.UTF_8)
+            }
+            prev?.uncaughtException(thread, throwable)
+        }
+        log("App", "Rilo v${BuildConfig.VERSION_NAME} started on ${Build.MODEL} (${Build.SUPPORTED_ABIS.joinToString()})")
+    }
+
+    fun log(tag: String, message: String) {
+        val line = "${timeFmt.format(Date())} [$tag] ${sanitize(message)}"
+        synchronized(buffer) {
+            if (buffer.size >= MAX_LINES) buffer.removeFirst()
+            buffer.addLast(line)
+        }
+    }
+
+    fun sanitize(raw: String): String {
+        return raw
+            .replace(Regex("(sessionid|sessionid_ss|passport_csrf_token|ttwid|odin_tt|cookie)=[^;\\s&\"']+", RegexOption.IGNORE_CASE), "$1=***")
+            .replace(Regex("ghp_[A-Za-z0-9_]+"), "ghp_***")
+    }
+
+    fun buildReport(context: Context): String {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val heapMb = am?.memoryClass ?: 0
+        val logs = synchronized(buffer) { buffer.joinToString("\n") }
+        return buildString {
+            appendLine("### Rilo TV 运行与崩溃诊断日志（已脱敏）")
+            appendLine("- 应用版本: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
+            appendLine("- 设备型号: ${Build.MANUFACTURER} ${Build.MODEL} (board=${Build.BOARD}, hw=${Build.HARDWARE})")
+            appendLine("- ABI / 系统: ${Build.SUPPORTED_ABIS.joinToString()} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine("- Dalvik Heap 上限: ${heapMb} MB")
+            appendLine()
+            if (lastCrashSummary.isNotBlank()) {
+                appendLine("#### 上次未捕获崩溃堆栈")
+                appendLine("```text")
+                appendLine(lastCrashSummary)
+                appendLine("```")
+                appendLine()
+            } else {
+                appendLine("#### 崩溃记录: 无未捕获崩溃")
+                appendLine()
+            }
+            appendLine("#### 最近运行日志（最新 ${synchronized(buffer) { buffer.size }} 条）")
+            appendLine("```text")
+            appendLine(logs.ifBlank { "(暂无日志)" })
+            appendLine("```")
+        }
+    }
+
+    suspend fun uploadGithubIssue(
+        httpClient: OkHttpClient,
+        githubToken: String,
+        reportMarkdown: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val token = githubToken.trim()
+        if (token.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("未配置 GitHub Token，已切换局域网扫码导出"))
+        }
+        runCatching {
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host("api.github.com")
+                .encodedPath("/repos/Poixtig/Rilo/issues")
+                .build()
+            val payload = JSONObject()
+                .put("title", "[TV Log] Rilo v${BuildConfig.VERSION_NAME} on ${Build.MODEL}")
+                .put("body", reportMarkdown.take(30_000))
+                .toString()
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header("Accept", "application/vnd.github+json")
+                .header("Authorization", "Bearer $token")
+                .header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("GitHub API HTTP ${resp.code}")
+                }
+                val htmlUrl = runCatching { JSONObject(text).optString("html_url") }.getOrDefault("")
+                htmlUrl.ifBlank { "Poixtig/Rilo Issues" }
+            }
+        }
+    }
+}

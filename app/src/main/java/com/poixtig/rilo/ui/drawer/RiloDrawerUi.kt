@@ -139,6 +139,34 @@ fun RiloSettingsDrawer(
             DrawerRow("退出防误触确认", if (settings.confirmOnExit) "弹窗确认" else "双击返回") { viewModel.toggleConfirmOnExit() }
             DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
 
+                                  DrawerLabel("运行诊断与日志上报")
+            DrawerRow("上报日志 / 扫码获取崩溃与运行日志", if (screenState.showLogsQr) "二维码已展开" else "点击获取") {
+                val app = context.applicationContext as com.poixtig.rilo.RiloApp
+                viewModel.triggerLogUploadOrQr(context, app.httpClient)
+            }
+            if (screenState.showLogsQr) {
+                Row(
+                    Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                        .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val lUrl = screenState.logsUrl
+                    if (lUrl != null) {
+                        QrCodeCanvas(lUrl, 100.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("手机扫码获取运行/崩溃日志：", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(lUrl, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("支持一键复制、下载 .txt 或带日志直达 GitHub Issue", color = RiloColors.TextMuted, fontSize = 11.sp)
+                        }
+                    } else {
+                        Text("未检测到局域网 IPv4，无法生成日志二维码", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+
             DrawerLabel("关于")
             Text("Rilo v${BuildConfig.VERSION_NAME} (com.poixtig.rilo) · 32位 armeabi-v7a 专版", color = RiloColors.TextMuted, fontSize = 11.sp)
             Spacer(Modifier.height(16.dp))

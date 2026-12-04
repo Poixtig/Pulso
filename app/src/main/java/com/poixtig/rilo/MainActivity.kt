@@ -28,7 +28,10 @@ class MainActivity : ComponentActivity() {
         }
         val app = application as RiloApp
         lateinit var vm: FeedViewModel
-        val lanServer = LanCookieServer(app.preferences, app.sessionManager) { h -> vm.onCookiePushedFromLan(h) }
+        val bridgeHost = android.widget.FrameLayout(this)
+                  addContentView(bridgeHost, android.view.ViewGroup.LayoutParams(1, 1))
+                  app.webBridge.attachHostContainer(bridgeHost)
+                  val lanServer = LanCookieServer(app.preferences, app.sessionManager, applicationContext) { h -> vm.onCookiePushedFromLan(h) }
         vm = FeedViewModel(app.dedupEngine, app.singlePlayerHost, app.preferences, lanServer, lifecycleScope) { finish() }
         feedViewModel = vm
         setContent {

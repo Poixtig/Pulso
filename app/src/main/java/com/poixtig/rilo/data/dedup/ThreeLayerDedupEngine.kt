@@ -71,7 +71,8 @@ class ThreeLayerDedupEngine(
         var totalRaw = 0; var attempts = 0; var usedBridge = false
         var currentIndex = refreshIndexByChannel[channel] ?: settings.rollingRefreshSeed
 
-        while (collected.size < 3 && attempts < 4) {
+        val startMs = System.currentTimeMillis()
+                  while (collected.size < 3 && attempts < 3 && (System.currentTimeMillis() - startMs) < 12_000L) {
             attempts++
             val page = feedApi.fetchFeedPage(channel, currentIndex, followCursor, 12, settings.preferH264, settings.prefer1080pCap)
             usedBridge = usedBridge || page.viaSigningBridge
@@ -100,7 +101,8 @@ class ThreeLayerDedupEngine(
             else "[$tag] 过滤重复 $dupRate%，交付 ${collected.size} 条未看视频"
         _diagnostic.value = FeedFetchDiagnostic(channel, currentIndex, totalRaw, collected.size, dupRate, attempts,
             if (settings.hasUserCookie) CookieHealth.VALID else CookieHealth.GUEST, msg)
-        return collected
+        com.poixtig.rilo.diag.RiloDiagnostics.log("Dedup", "ch=${channel.key} idx=$currentIndex raw=$totalRaw uniq=${collected.size} dup=$dupRate% tries=$attempts")
+                  return collected
     }
 
     suspend fun refreshCookieHealth(): CookieHealth {

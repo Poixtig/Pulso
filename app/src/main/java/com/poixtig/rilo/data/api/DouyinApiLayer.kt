@@ -165,11 +165,21 @@ class DouyinSessionManager(
 
 class DouyinWebBridge(private val appContext: Context) {
     private var webView: WebView? = null
+    private var hostContainer: android.view.ViewGroup? = null
     private var readyDeferred = CompletableDeferred<Boolean>()
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<String>>()
     private val seq = AtomicInteger(1)
     @Volatile var isWarmedUp: Boolean = false
         private set
+
+    fun attachHostContainer(container: android.view.ViewGroup) {
+        hostContainer = container
+        webView?.let { wv ->
+            if (wv.parent == null) {
+                container.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun ensureWarmedUp(cookieHeader: String): Boolean = withContext(Dispatchers.Main) {
@@ -177,7 +187,11 @@ class DouyinWebBridge(private val appContext: Context) {
         if (webView == null) {
             readyDeferred = CompletableDeferred()
             syncCookies(cookieHeader)
-            val wv = WebView(appContext).apply {
+            com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Initializing mounted 1x1 WebView signing bridge")
+            val wv = WebView(hostContainer?.context ?: appContext).apply {
+                alpha = 0f
+                isFocusable = false
+                isFocusableInTouchMode = false
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
@@ -190,15 +204,20 @@ class DouyinWebBridge(private val appContext: Context) {
                     override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?) = false
                     override fun onPageFinished(v: WebView?, url: String?) {
                         if (!readyDeferred.isCompleted && url?.contains(DouyinEndpoints.HOST) == true) {
-                            isWarmedUp = true; readyDeferred.complete(true)
+                            isWarmedUp = true
+                            com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "WebView ready on douyin host")
+                            readyDeferred.complete(true)
                         }
                     }
                 }
             }
+            hostContainer?.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
             webView = wv
             wv.loadUrl(DouyinEndpoints.apiUrl("/").addQueryParameter("recommend", "1").build().toString())
         }
-        withTimeoutOrNull(8_000L) { readyDeferred.await() } ?: false
+        val ok = withTimeoutOrNull(7_000L) { readyDeferred.await() } ?: false
+        if (!ok) com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Warm-up timed out (7s), will fallback")
+        ok
     }
 
     fun syncCookies(cookieHeader: String) {
@@ -213,20 +232,24 @@ class DouyinWebBridge(private val appContext: Context) {
         cm.flush()
     }
 
+    /** Uses XMLHttpRequest so Douyin's bdms.js / sdk-glue.js prototype hook auto-signs a_bogus. */
     suspend fun signedFetch(relativeUrl: String, method: String, jsonBody: String?, cookieHeader: String): String? {
         if (!ensureWarmedUp(cookieHeader)) return null
         val id = seq.getAndIncrement()
         val def = CompletableDeferred<String>()
         pending[id] = def
         val bodyArg = if (jsonBody != null) JSONObject.quote(jsonBody) else "null"
-        val js = "(function(){var o={method:${JSONObject.quote(method)},credentials:'include',headers:{'Accept':'application/json,text/plain,*/*'}};if($bodyArg!==null){o.headers['Content-Type']='application/json;charset=UTF-8';o.body=$bodyArg;}fetch(${JSONObject.quote(relativeUrl)},o).then(function(r){return r.text();}).then(function(t){window.RiloBridge.onResult($id,t||'');}).catch(function(){window.RiloBridge.onResult($id,'');});})();"
+        val js = "(function(){try{var x=new XMLHttpRequest();x.open(${JSONObject.quote(method)},${JSONObject.quote(relativeUrl)},true);x.withCredentials=true;x.timeout=7000;x.setRequestHeader('Accept','application/json,text/plain,*/*');if($bodyArg!==null){x.setRequestHeader('Content-Type','application/json;charset=UTF-8');}x.onload=function(){window.RiloBridge.onResult($id,x.responseText||'');};x.onerror=function(){window.RiloBridge.onResult($id,'');};x.ontimeout=function(){window.RiloBridge.onResult($id,'');};x.send($bodyArg);}catch(e){window.RiloBridge.onResult($id,'');}})();"
         withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
-        return withTimeoutOrNull(10_000L) { def.await() }?.takeIf { it.isNotBlank() }
+        val res = withTimeoutOrNull(7_500L) { def.await() }
+        com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "XHR $method len=${res?.length ?: -1}")
+        return res?.takeIf { it.isNotBlank() }
     }
 
     fun destroy() {
         pending.values.forEach { it.cancel() }; pending.clear()
-        webView?.destroy(); webView = null; isWarmedUp = false
+        webView?.let { wv -> (wv.parent as? android.view.ViewGroup)?.removeView(wv); wv.destroy() }
+        webView = null; hostContainer = null; isWarmedUp = false
     }
 
     inner class JsCallback {

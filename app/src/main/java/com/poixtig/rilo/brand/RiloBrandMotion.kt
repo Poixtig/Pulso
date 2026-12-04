@@ -4,11 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,15 +19,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.poixtig.rilo.ui.theme.RiloColors
@@ -38,57 +36,128 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun RiloSplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
-    val strokeProgress = remember { Animatable(0f) }
-    val dotScale = remember { Animatable(0f) }
-    val alpha = remember { Animatable(1f) }
+    val ribbonProgress = remember { Animatable(0f) }
+    val legProgress = remember { Animatable(0f) }
+    val sprocketAlpha = remember { Animatable(0f) }
+    val fadeOut = remember { Animatable(1f) }
+
     LaunchedEffect(Unit) {
-        launch { strokeProgress.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
-        delay(240)
-        dotScale.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
-        delay(220)
-        alpha.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+        launch { ribbonProgress.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
+        delay(180)
+        launch { legProgress.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
+        delay(160)
+        sprocketAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+        delay(160)
+        fadeOut.animateTo(0f, tween(150, easing = FastOutSlowInEasing))
         onFinished()
     }
-    Box(modifier.fillMaxSize().background(RiloColors.Obsidian), contentAlignment = Alignment.Center) {
-        RiloMarkCanvas(strokeProgress.value, dotScale.value, alpha.value, 112.dp)
-    }
-}
 
-@Composable
-fun RiloMarkCanvas(strokeProgress: Float, dotScale: Float, alpha: Float = 1f, size: Dp = 96.dp, modifier: Modifier = Modifier) {
-    val fullPath = remember { Path() }
-    val trimmedPath = remember { Path() }
-    val measure = remember { PathMeasure() }
-    Canvas(modifier.size(size)) {
-        val s = this.size.minDimension / 108f
-        fullPath.reset()
-        fullPath.moveTo(37.5f * s, 75f * s)
-        fullPath.lineTo(37.5f * s, 35f * s)
-        fullPath.quadraticTo(37.5f * s, 33f * s, 39.5f * s, 33f * s)
-        fullPath.lineTo(52.5f * s, 33f * s)
-        fullPath.arcTo(Rect((52.5f - 14f) * s, (47f - 14f) * s, (52.5f + 14f) * s, (47f + 14f) * s), -90f, 180f, false)
-        fullPath.lineTo(49.5f * s, 61f * s)
-        trimmedPath.reset()
-        measure.setPath(fullPath, false)
-        measure.getSegment(0f, measure.length * strokeProgress.coerceIn(0f, 1f), trimmedPath, true)
-        drawPath(trimmedPath, RiloColors.TextPrimary.copy(alpha = alpha), style = Stroke(10.5f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        if (dotScale > 0.01f) {
-            drawCircle(RiloColors.CinemaRed.copy(alpha = alpha), 6.5f * s * dotScale, Offset(69.5f * s, 72f * s))
+    Box(modifier.fillMaxSize().background(RiloColors.Obsidian), contentAlignment = Alignment.Center) {
+        val fullRibbon = remember { Path() }
+        val trimRibbon = remember { Path() }
+        val measure = remember { PathMeasure() }
+
+        Canvas(Modifier.size(120.dp)) {
+            val s = this.size.minDimension / 108f
+            val a = fadeOut.value
+
+            fullRibbon.reset()
+            fullRibbon.moveTo(34f * s, 76f * s)
+            fullRibbon.cubicTo(37f * s, 62f * s, 42f * s, 56f * s, 54f * s, 54f * s)
+            fullRibbon.cubicTo(67f * s, 52f * s, 72f * s, 46f * s, 72f * s, 39f * s)
+            fullRibbon.cubicTo(72f * s, 32f * s, 66f * s, 28f * s, 56f * s, 28f * s)
+            fullRibbon.lineTo(38f * s, 28f * s)
+
+            trimRibbon.reset()
+            measure.setPath(fullRibbon, false)
+            measure.getSegment(0f, measure.length * ribbonProgress.value.coerceIn(0f, 1f), trimRibbon, true)
+
+            val stMain = Stroke(12f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val legEnd = Offset((53f + 15f * legProgress.value) * s, (55f + 21f * legProgress.value) * s)
+
+            // Coral-red offset shadow
+            drawContext.canvas.save()
+            drawContext.canvas.translate(2.8f * s, 2.2f * s)
+            drawPath(trimRibbon, RiloColors.CinemaRed.copy(alpha = a), style = stMain)
+            if (legProgress.value > 0.01f) {
+                drawLine(RiloColors.CinemaRed.copy(alpha = a), Offset(53f * s, 55f * s), legEnd, strokeWidth = 11.5f * s, cap = StrokeCap.Round)
+            }
+            drawContext.canvas.restore()
+
+            // Pure white upward-sweeping film ribbon
+            drawPath(trimRibbon, RiloColors.TextPrimary.copy(alpha = a), style = stMain)
+            if (legProgress.value > 0.01f) {
+                drawLine(RiloColors.TextPrimary.copy(alpha = a), Offset(53f * s, 55f * s), legEnd, strokeWidth = 11.5f * s, cap = StrokeCap.Round)
+            }
+
+            // Film-strip sprocket perforations
+            val sa = sprocketAlpha.value * a
+            if (sa > 0.02f) {
+                val spColor = RiloColors.Obsidian.copy(alpha = sa)
+                val cr = CornerRadius(1.2f * s, 1.2f * s)
+                listOf(40.5f, 48.5f, 56.5f).forEach { x ->
+                    drawRoundRect(spColor, Offset(x * s, 26f * s), Size(5f * s, 4f * s), cr)
+                }
+                drawRoundRect(spColor, Offset(34.5f * s, 67.5f * s), Size(4.2f * s, 4.2f * s), cr)
+                drawRoundRect(spColor, Offset(39.5f * s, 58.5f * s), Size(4.2f * s, 4.2f * s), cr)
+            }
         }
     }
 }
 
+/**
+ * Film-strip upward-scrolling sprocket loader matching Option 3 icon DNA.
+ * 60fps pure Canvas, zero per-frame allocations on Mali-G52.
+ */
 @Composable
-fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 36.dp) {
-    val t = rememberInfiniteTransition(label = "rilo_loader")
-    val angle by t.animateFloat(0f, 360f, infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Restart), label = "orbit")
+fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 38.dp) {
+    val transition = rememberInfiniteTransition(label = "rilo_film_loader")
+    val scrollPhase by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(680, easing = LinearEasing), RepeatMode.Restart),
+        label = "sprocket_scroll"
+    )
+
     Canvas(modifier.size(size)) {
-        val strokePx = this.size.minDimension * 0.09f
-        val arcSize = Size(this.size.width - strokePx * 2f, this.size.height - strokePx * 2f)
-        val tl = Offset(strokePx, strokePx)
-        val st = Stroke(strokePx, cap = StrokeCap.Round)
-        drawArc(Color.White.copy(alpha = 0.92f), angle, 110f, false, tl, arcSize, style = st)
-        drawArc(Color.White.copy(alpha = 0.42f), angle + 180f, 95f, false, tl, arcSize, style = st)
-        drawCircle(RiloColors.CinemaRed, this.size.minDimension * 0.12f, center)
+        val w = this.size.width
+        val h = this.size.height
+        val stripW = w * 0.44f
+        val stripH = h * 0.78f
+        val left = (w - stripW) / 2f
+        val top = (h - stripH) / 2f
+        val radius = CornerRadius(stripW * 0.34f, stripW * 0.34f)
+
+        // Coral-red offset film edge
+        drawRoundRect(
+            color = RiloColors.CinemaRed,
+            topLeft = Offset(left + w * 0.07f, top + h * 0.04f),
+            size = Size(stripW, stripH),
+            cornerRadius = radius
+        )
+        // Pure white vertical film capsule
+        drawRoundRect(
+            color = RiloColors.TextPrimary,
+            topLeft = Offset(left, top),
+            size = Size(stripW, stripH),
+            cornerRadius = radius
+        )
+
+        // Upward-scrolling dark sprocket perforations clipped inside capsule
+        clipRect(left = left, top = top + stripH * 0.08f, right = left + stripW, bottom = top + stripH * 0.92f) {
+            val pitch = stripH / 3f
+            val holeW = stripW * 0.46f
+            val holeH = pitch * 0.42f
+            val holeLeft = left + (stripW - holeW) / 2f
+            val holeCr = CornerRadius(holeW * 0.28f, holeW * 0.28f)
+            for (i in 0..3) {
+                val y = top + (i - scrollPhase) * pitch + pitch * 0.2f
+                drawRoundRect(
+                    color = RiloColors.Obsidian,
+                    topLeft = Offset(holeLeft, y),
+                    size = Size(holeW, holeH),
+                    cornerRadius = holeCr
+                )
+            }
+        }
     }
 }

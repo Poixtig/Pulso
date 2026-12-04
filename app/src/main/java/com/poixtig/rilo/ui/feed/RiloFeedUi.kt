@@ -84,7 +84,7 @@ data class FeedScreenState(
     val hudVisible: Boolean = true, val seekBarActive: Boolean = false,
     val drawerOpen: Boolean = false, val showExitDialog: Boolean = false,
     val toastMessage: String? = null, val centerActionSymbol: String? = null,
-    val pairingUrl: String? = null, val watchedRecordCount: Int = 0, val sleepRemainingMinutes: Int = 0
+    val pairingUrl: String? = null, val logsUrl: String? = null, val showLogsQr: Boolean = false, val watchedRecordCount: Int = 0, val sleepRemainingMinutes: Int = 0
 ) { val currentItem: ShortVideoItem? get() = items.getOrNull(currentIndex) }
 
 class FeedViewModel(
@@ -101,6 +101,7 @@ class FeedViewModel(
     private var hudJob: Job? = null; private var seekJob: Job? = null
     private var toastJob: Job? = null; private var symJob: Job? = null; private var sleepJob: Job? = null
     private var lastBackMs = 0L
+    private var pendingAdvanceAfterLoad = false
 
     init {
         playerHost.setCallbacks(
@@ -126,36 +127,54 @@ class FeedViewModel(
         }
     }
 
-    fun loadMore(resetQueue: Boolean = false) {
+    fun loadMore(resetQueue: Boolean = false, advanceOnReady: Boolean = false) {
+        if (advanceOnReady) pendingAdvanceAfterLoad = true
         if (_screenState.value.isLoadingFeed) return
         val ch = preferences.settings.value.activeChannel
         _screenState.value = _screenState.value.copy(isLoadingFeed = true, feedError = null)
+        com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "loadMore reset=$resetQueue advance=$advanceOnReady ch=${ch.key}")
         scope.launch {
             try {
                 val batch = dedupEngine.fetchNextUniqueBatch(ch)
-                val merged = if (resetQueue) batch else _screenState.value.items + batch
-                if (merged.isEmpty()) {
-                    _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, isLoadingFeed = false, feedError = dedupEngine.diagnostic.value.statusMessage)
+                val prevItems = if (resetQueue) emptyList() else _screenState.value.items
+                val merged = prevItems + batch
+                if (batch.isEmpty()) {
+                    pendingAdvanceAfterLoad = false
+                    val reason = dedupEngine.diagnostic.value.statusMessage.ifBlank { "未拉取到新的未看视频，按确认键重试或按菜单键切换精选/更新 Cookie" }
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "Empty batch: $reason")
+                    _screenState.value = _screenState.value.copy(items = merged, feedError = reason)
                 } else {
-                    val idx = if (resetQueue) 0 else _screenState.value.currentIndex
-                    _screenState.value = _screenState.value.copy(items = merged, currentIndex = idx, isLoadingFeed = false, feedError = null)
-                    if (resetQueue || merged.size == batch.size) merged.getOrNull(idx)?.let { playAt(idx, it) }
-                    else merged.getOrNull(idx + 1)?.let { playerHost.prebufferManager.prebufferNext(it.videoUrl) }
+                    val curIdx = if (resetQueue) 0 else _screenState.value.currentIndex
+                    val shouldAdvance = pendingAdvanceAfterLoad && !resetQueue && (curIdx + 1) < merged.size
+                    val targetIdx = if (shouldAdvance) curIdx + 1 else curIdx
+                    pendingAdvanceAfterLoad = false
+                    _screenState.value = _screenState.value.copy(items = merged, currentIndex = targetIdx, feedError = null)
+                    if (resetQueue || shouldAdvance || prevItems.isEmpty()) {
+                        merged.getOrNull(targetIdx)?.let { playAt(targetIdx, it) }
+                    } else {
+                        merged.getOrNull(targetIdx + 1)?.let { playerHost.prebufferManager.prebufferNext(it.videoUrl) }
+                    }
                 }
             } catch (e: FeedApiError) {
-                _screenState.value = _screenState.value.copy(isLoadingFeed = false, feedError = e.message)
+                pendingAdvanceAfterLoad = false
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "FeedApiError: ${e.message}")
+                _screenState.value = _screenState.value.copy(feedError = e.message ?: "接口请求受限，按确认键重试")
             } catch (e: Exception) {
-                _screenState.value = _screenState.value.copy(isLoadingFeed = false, feedError = "加载异常：${e.message ?: "请稍后重试"}")
+                pendingAdvanceAfterLoad = false
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "Exception: ${e.message}")
+                _screenState.value = _screenState.value.copy(feedError = "加载异常：${e.message ?: "请稍后重试"}")
+            } finally {
+                _screenState.value = _screenState.value.copy(isLoadingFeed = false)
             }
         }
     }
 
-    fun nextVideo() {
+fun nextVideo() {
         val s = _screenState.value
         if (s.items.isEmpty()) { loadMore(true); return }
         val n = s.currentIndex + 1
         if (n < s.items.size) { playAt(n, s.items[n]); if (s.items.size - n <= 3) loadMore(false) }
-        else { showToast("正在拉取下一批未看视频..."); loadMore(false) }
+        else { showToast("正在拉取下一批未看视频..."); loadMore(resetQueue = false, advanceOnReady = true) }
     }
     fun previousVideo() {
         val s = _screenState.value; val p = s.currentIndex - 1
@@ -165,7 +184,7 @@ class FeedViewModel(
         _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false)
         playerHost.playItem(item); revealHud()
     }
-    fun togglePlayPause() { val p = playerHost.togglePlayPause(); showSym(if (p) "▶" else "⏸"); revealHud() }
+    fun togglePlayPause() { if (_screenState.value.feedError != null) { loadMore(resetQueue = _screenState.value.items.isEmpty(), advanceOnReady = _screenState.value.items.isNotEmpty()); return }; val p = playerHost.togglePlayPause(); showSym(if (p) "▶" else "⏸"); revealHud() }
     fun seekStep(forward: Boolean, repeat: Int) {
         val step = when { repeat >= 8 -> 25_000L; repeat >= 3 -> 12_000L; else -> 5_000L }
         playerHost.seekBy(if (forward) step else -step)
@@ -173,7 +192,17 @@ class FeedViewModel(
         seekJob?.cancel(); seekJob = scope.launch { delay(3_000L); _screenState.value = _screenState.value.copy(seekBarActive = false) }
         revealHud()
     }
-    fun openDrawer() { _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = lanCookieServer.start(scope), hudVisible = true); hudJob?.cancel() }
+    fun openDrawer() { val u = lanCookieServer.start(scope); _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), hudVisible = true); hudJob?.cancel() }
+              fun triggerLogUploadOrQr(ctx: Context, httpClient: okhttp3.OkHttpClient) {
+                  val report = com.poixtig.rilo.diag.RiloDiagnostics.buildReport(ctx)
+                  val logsUrl = lanCookieServer.start(scope)?.let { lanCookieServer.buildLogsUrl() }
+                  _screenState.value = _screenState.value.copy(logsUrl = logsUrl, showLogsQr = true)
+                  scope.launch {
+                      val res = com.poixtig.rilo.diag.RiloDiagnostics.uploadGithubIssue(httpClient, "", report)
+                      res.onSuccess { showToast("日志已上传：$it") }
+                          .onFailure { showToast("已开启局域网扫码导出日志（手机扫码可一键提交 Issue）") }
+                  }
+              }
     fun closeDrawer() { _screenState.value = _screenState.value.copy(drawerOpen = false); revealHud() }
     fun handleBackPress(): Boolean {
         val s = _screenState.value

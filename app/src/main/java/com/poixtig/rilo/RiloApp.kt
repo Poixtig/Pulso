@@ -27,6 +27,7 @@ class RiloApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+                  com.poixtig.rilo.diag.RiloDiagnostics.init(this)
         preferences = RiloPreferences(this)
         httpClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).followRedirects(true).build()
         sessionManager = DouyinSessionManager(preferences, httpClient)

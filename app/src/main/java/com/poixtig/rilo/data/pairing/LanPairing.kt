@@ -44,7 +44,8 @@ object LanIpResolver {
 class LanCookieServer(
     private val preferences: RiloPreferences,
     private val sessionManager: DouyinSessionManager,
-    private val onCookieUpdated: (CookieHealth) -> Unit
+    private val appContext: Context,
+              private val onCookieUpdated: (CookieHealth) -> Unit
 ) {
     private var socket: ServerSocket? = null
     private var job: Job? = null
@@ -99,6 +100,8 @@ class LanCookieServer(
             } else ""
             when {
                 method == "GET" && path == "/" -> writeHttp(s, 200, "text/html; charset=utf-8", HTML)
+                          method == "GET" && path == "/logs" -> writeHttp(s, 200, "text/html; charset=utf-8", LOGS_HTML)
+                          method == "GET" && path == "/api/logs" -> writeHttp(s, 200, "text/plain; charset=utf-8", com.poixtig.rilo.diag.RiloDiagnostics.buildReport(appContext))
                 method == "POST" && path == "/api/cookie" -> {
                     val ck = body.split("&").firstOrNull { it.startsWith("cookie=") }?.substringAfter("cookie=")
                         ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }?.trim().orEmpty()
