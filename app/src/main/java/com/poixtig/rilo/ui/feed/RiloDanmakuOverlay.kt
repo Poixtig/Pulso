@@ -51,7 +51,7 @@ fun RiloDanmakuOverlay(
 
     LaunchedEffect(awemeId) {
         active.clear()
-        pool = runCatching { DouyinExploreApi.fetchComments(app.httpClient, app.sessionManager, awemeId) }.getOrDefault(emptyList())
+        pool = runCatching { DouyinExploreApi.fetchComments(app.webBridge, app.sessionManager, awemeId) }.getOrDefault(emptyList())
     }
 
     LaunchedEffect(awemeId, pool, isPlaying, areaRatio) {
