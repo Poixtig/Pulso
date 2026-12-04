@@ -97,15 +97,21 @@ class FeedPrebufferManager(
     private var activeJob: Job? = null
     private var activeWriter: CacheWriter? = null
     private var lastUrl: String? = null
-    fun prebufferNext(videoUrl: String?) {
-        if (videoUrl.isNullOrBlank() || videoUrl == lastUrl) return
-        cancel(); lastUrl = videoUrl
+    fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }
+    fun prebufferQueue(urls: List<String>) {
+        val clean = urls.filter { it.isNotBlank() }.take(2)
+        if (clean.isEmpty()) return
+        val key = clean.joinToString("|")
+        if (key == lastUrl) return
+        cancel(); lastUrl = key
         activeJob = scope.launch(Dispatchers.IO) {
-            runCatching {
-                val ds = cacheDataSourceFactory.createDataSourceForDownloading()
-                val spec = DataSpec.Builder().setUri(Uri.parse(videoUrl)).setPosition(0L).setLength(2L * 1024 * 1024).build()
-                val w = CacheWriter(ds, spec, null, null)
-                activeWriter = w; w.cache()
+            for (u in clean) {
+                runCatching {
+                    val ds = cacheDataSourceFactory.createDataSourceForDownloading()
+                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setPosition(0L).setLength(2L * 1024 * 1024).build()
+                    val w = CacheWriter(ds, spec, null, null)
+                    activeWriter = w; w.cache()
+                }
             }
         }
     }

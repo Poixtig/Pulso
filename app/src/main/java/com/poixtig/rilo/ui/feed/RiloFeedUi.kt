@@ -84,7 +84,7 @@ data class FeedScreenState(
     val hudVisible: Boolean = true, val seekBarActive: Boolean = false,
     val drawerOpen: Boolean = false, val showExitDialog: Boolean = false,
     val toastMessage: String? = null, val centerActionSymbol: String? = null,
-    val pairingUrl: String? = null, val logsUrl: String? = null, val showLogsQr: Boolean = false, val watchedRecordCount: Int = 0, val sleepRemainingMinutes: Int = 0
+    val pairingUrl: String? = null, val logsUrl: String? = null, val showLogsQr: Boolean = false, val showQrLogin: Boolean = false, val watchedRecordCount: Int = 0, val sleepRemainingMinutes: Int = 0
 ) { val currentItem: ShortVideoItem? get() = items.getOrNull(currentIndex) }
 
 class FeedViewModel(
@@ -108,7 +108,7 @@ class FeedViewModel(
             onVideoEnded = { if (preferences.settings.value.autoAdvanceNext) nextVideo() },
             onFirstFrame = { item ->
                 scope.launch(Dispatchers.IO) { dedupEngine.markWatched(item.awemeId, preferences.settings.value.activeChannel) }
-                _screenState.value.items.getOrNull(_screenState.value.currentIndex + 1)?.let { playerHost.prebufferManager.prebufferNext(it.videoUrl) }
+                val st = preferences.settings.value; if (st.preloadEnabled) { val curI = _screenState.value.currentIndex; val nextUrls = (1..st.preloadCount).mapNotNull { off -> _screenState.value.items.getOrNull(curI + off)?.videoUrl }; playerHost.prebufferManager.prebufferQueue(nextUrls) }
             }
         )
         scope.launch { dedupEngine.observeWatchedCount().collect { c -> _screenState.value = _screenState.value.copy(watchedRecordCount = c) } }
@@ -192,6 +192,11 @@ fun nextVideo() {
         seekJob?.cancel(); seekJob = scope.launch { delay(3_000L); _screenState.value = _screenState.value.copy(seekBarActive = false) }
         revealHud()
     }
+    fun openQrLogin() { _screenState.value = _screenState.value.copy(drawerOpen = false, showQrLogin = true) }
+    fun closeQrLogin() { _screenState.value = _screenState.value.copy(showQrLogin = false) }
+    fun onQrLoginSuccess(cookie: String) { preferences.update { it.copy(cookie = cookie) }; _screenState.value = _screenState.value.copy(showQrLogin = false); showToast("抖音扫码登录成功"); scope.launch { dedupEngine.refreshCookieHealth(); loadMore(resetQueue = true) } }
+    fun togglePreloadEnabled() { val n = !preferences.settings.value.preloadEnabled; preferences.update { it.copy(preloadEnabled = n) }; if (!n) playerHost.prebufferManager.cancel() }
+    fun togglePreloadCount() { preferences.update { it.copy(preloadCount = if (it.preloadCount == 1) 2 else 1) } }
     fun openDrawer() { val u = lanCookieServer.start(scope); _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), hudVisible = true); hudJob?.cancel() }
               fun triggerLogUploadOrQr(ctx: Context, httpClient: okhttp3.OkHttpClient) {
                   val report = com.poixtig.rilo.diag.RiloDiagnostics.buildReport(ctx)
@@ -206,6 +211,7 @@ fun nextVideo() {
     fun closeDrawer() { _screenState.value = _screenState.value.copy(drawerOpen = false); revealHud() }
     fun handleBackPress(): Boolean {
         val s = _screenState.value
+        if (s.showQrLogin) { closeQrLogin(); return true }
         if (s.showExitDialog) { _screenState.value = s.copy(showExitDialog = false); return true }
         if (s.drawerOpen) { closeDrawer(); return true }
         if (s.seekBarActive) { _screenState.value = s.copy(seekBarActive = false); return true }
@@ -281,7 +287,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 val code = ev.nativeKeyEvent.keyCode
                 if (code == KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent viewModel.handleBackPress()
                 if (code == KeyEvent.KEYCODE_MENU) { if (screenState.drawerOpen) viewModel.closeDrawer() else viewModel.openDrawer(); return@onPreviewKeyEvent true }
-                if (screenState.drawerOpen || screenState.showExitDialog) return@onPreviewKeyEvent false
+                if (screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin) return@onPreviewKeyEvent false
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> { viewModel.nextVideo(); true }
                     KeyEvent.KEYCODE_DPAD_UP -> { viewModel.previousVideo(); true }
@@ -335,7 +341,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 Column(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 36.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ObsidianCapsule("♡ ${formatCount(v.likeCount)}")
-                    ObsidianCapsule("菜单键 · 设置与扫码")
+                    Text("菜单键 · 设置 / 扫码", color = RiloColors.TextMuted, fontSize = 12.sp)
                 }
             }
         }
@@ -372,6 +378,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
         if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
+        if (screenState.showQrLogin) com.poixtig.rilo.ui.drawer.DouyinQrLoginDialog(onLoginSuccess = { viewModel.onQrLoginSuccess(it) }, onDismiss = { viewModel.closeQrLogin() })
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
     }
 }

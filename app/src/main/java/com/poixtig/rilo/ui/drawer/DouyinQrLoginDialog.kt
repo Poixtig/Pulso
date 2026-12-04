@@ -1,0 +1,198 @@
+package com.poixtig.rilo.ui.drawer
+
+import android.annotation.SuppressLint
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.view.KeyEvent
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Text
+import com.poixtig.rilo.brand.RiloMiniLoader
+import com.poixtig.rilo.data.api.DouyinEndpoints
+import com.poixtig.rilo.data.api.DouyinSessionManager
+import com.poixtig.rilo.ui.theme.RiloColors
+import kotlinx.coroutines.delay
+
+/**
+ * Official Douyin App QR Login Dialog:
+ * Loads Douyin's official login page in a hidden 1x1 WebView, extracts the live
+ * data:image/png QR code (auto-refreshed by official page), and polls CookieManager
+ * until sessionid is issued upon mobile scan confirmation.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun DouyinQrLoginDialog(
+    onLoginSuccess: (cookie: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var qrBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var statusText by remember { mutableStateOf("正在从抖音官网获取登录二维码...") }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val closeFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) { closeFocus.requestFocus() }
+
+    // Poll for QR data URI & login cookie completion
+    LaunchedEffect(webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        val origin = DouyinEndpoints.baseOrigin()
+        while (true) {
+            delay(1_200L)
+            val ck = CookieManager.getInstance().getCookie(origin).orEmpty()
+            if (ck.contains("sessionid=") || ck.contains("sessionid_ss=")) {
+                statusText = "扫码登录成功，正在同步账号..."
+                onLoginSuccess(ck)
+                break
+            }
+            wv.evaluateJavascript(
+                "(function(){var imgs=document.querySelectorAll('img');for(var i=0;i<imgs.length;i++){var s=imgs[i].src||'';if(s.indexOf('data:image/png;base64,')===0&&s.length>1500){return s;}}return '';})();"
+            ) { raw ->
+                val clean = raw?.trim()?.removeSurrounding("\"")?.replace("\\u003d", "=")?.replace("\\/", "/").orEmpty()
+                if (clean.startsWith("data:image/png;base64,")) {
+                    val b64 = clean.substringAfter("base64,")
+                    runCatching {
+                        val bytes = Base64.decode(b64, Base64.DEFAULT)
+                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bmp != null) {
+                            qrBitmap = bmp.asImageBitmap()
+                            statusText = "请打开手机「抖音 App」扫一扫确认登录"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { webViewRef?.destroy() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xD90A0C0F))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    onDismiss(); true
+                } else false
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        // Hidden 1x1 official login WebView
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    alpha = 0f
+                    isFocusable = false
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
+                    settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?) = false
+                    }
+                    val loginUrl = DouyinEndpoints.apiUrl("/login_page")
+                        .addQueryParameter("service", DouyinEndpoints.baseOrigin())
+                        .build().toString()
+                    loadUrl(loginUrl)
+                    webViewRef = this
+                }
+            },
+            modifier = Modifier.size(1.dp)
+        )
+
+        Column(
+            modifier = Modifier
+                .width(420.dp)
+                .background(Color(0xFF13161D), RoundedCornerShape(16.dp))
+                .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp))
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("抖音 App 扫码登录", color = RiloColors.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text(statusText, color = RiloColors.TextSecondary, fontSize = 13.sp)
+            Spacer(Modifier.height(22.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(200.dp)
+                    .background(Color.White, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val img = qrBitmap
+                if (img != null) {
+                    Image(bitmap = img, contentDescription = "抖音登录二维码", modifier = Modifier.fillMaxSize())
+                } else {
+                    RiloMiniLoader(size = 36.dp)
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .focusRequester(closeFocus)
+                        .focusable()
+                        .background(Color(0xFF222733), RoundedCornerShape(8.dp))
+                        .border(1.5.dp, RiloColors.BorderFocused, RoundedCornerShape(8.dp))
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown &&
+                                (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                                    ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                            ) { onDismiss(); true } else false
+                        }
+                        .padding(horizontal = 24.dp, vertical = 10.dp)
+                ) {
+                    Text("返回", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}

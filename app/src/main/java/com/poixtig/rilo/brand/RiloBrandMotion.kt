@@ -106,56 +106,61 @@ fun RiloSplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * Film-strip upward-scrolling sprocket loader matching Option 3 icon DNA.
- * 60fps pure Canvas, zero per-frame allocations on Mali-G52.
+ * Whisper-quiet Mini LED friendly hairline film-sprocket loader (zero light pollution).
+ * Thin 1.6dp muted silver outline + 3 soft upward-gliding ticks + subtle red anchor dot.
  */
 @Composable
-fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 38.dp) {
+fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 32.dp) {
     val transition = rememberInfiniteTransition(label = "rilo_film_loader")
     val scrollPhase by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(680, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(780, easing = LinearEasing), RepeatMode.Restart),
         label = "sprocket_scroll"
     )
 
     Canvas(modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val stripW = w * 0.44f
-        val stripH = h * 0.78f
+        val stripW = w * 0.42f
+        val stripH = h * 0.76f
         val left = (w - stripW) / 2f
         val top = (h - stripH) / 2f
-        val radius = CornerRadius(stripW * 0.34f, stripW * 0.34f)
+        val strokeW = (w * 0.055f).coerceAtLeast(1.5f)
+        val radius = CornerRadius(stripW * 0.30f, stripW * 0.30f)
 
-        // Coral-red offset film edge
+        // Subtle 1.6dp muted silver capsule outline (no bright white fill!)
         drawRoundRect(
-            color = RiloColors.CinemaRed,
-            topLeft = Offset(left + w * 0.07f, top + h * 0.04f),
-            size = Size(stripW, stripH),
-            cornerRadius = radius
-        )
-        // Pure white vertical film capsule
-        drawRoundRect(
-            color = RiloColors.TextPrimary,
+            color = RiloColors.TextPrimary.copy(alpha = 0.42f),
             topLeft = Offset(left, top),
             size = Size(stripW, stripH),
-            cornerRadius = radius
+            cornerRadius = radius,
+            style = Stroke(width = strokeW)
+        )
+        // Subtle cinema-red vertical accent hairline on right edge
+        drawLine(
+            color = RiloColors.CinemaRed.copy(alpha = 0.72f),
+            start = Offset(left + stripW + strokeW * 1.4f, top + stripH * 0.28f),
+            end = Offset(left + stripW + strokeW * 1.4f, top + stripH * 0.72f),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round
         )
 
-        // Upward-scrolling dark sprocket perforations clipped inside capsule
-        clipRect(left = left, top = top + stripH * 0.08f, right = left + stripW, bottom = top + stripH * 0.92f) {
+        // 3 soft muted ticks gliding smoothly upward inside the outline
+        clipRect(left = left + strokeW, top = top + stripH * 0.12f, right = left + stripW - strokeW, bottom = top + stripH * 0.88f) {
             val pitch = stripH / 3f
-            val holeW = stripW * 0.46f
-            val holeH = pitch * 0.42f
-            val holeLeft = left + (stripW - holeW) / 2f
-            val holeCr = CornerRadius(holeW * 0.28f, holeW * 0.28f)
-            for (i in 0..3) {
-                val y = top + (i - scrollPhase) * pitch + pitch * 0.2f
+            val tickW = stripW * 0.44f
+            val tickH = strokeW * 1.15f
+            val tickLeft = left + (stripW - tickW) / 2f
+            val tickCr = CornerRadius(tickH / 2f, tickH / 2f)
+            for (idx in 0..3) {
+                val y = top + (idx - scrollPhase) * pitch + pitch * 0.25f
+                val norm = ((y - top) / stripH).coerceIn(0f, 1f)
+                val fade = (1f - kotlin.math.abs(norm - 0.5f) * 2f).coerceIn(0.15f, 0.70f)
                 drawRoundRect(
-                    color = RiloColors.Obsidian,
-                    topLeft = Offset(holeLeft, y),
-                    size = Size(holeW, holeH),
-                    cornerRadius = holeCr
+                    color = RiloColors.TextPrimary.copy(alpha = fade),
+                    topLeft = Offset(tickLeft, y),
+                    size = Size(tickW, tickH),
+                    cornerRadius = tickCr
                 )
             }
         }

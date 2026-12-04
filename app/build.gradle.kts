@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
-val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "0.3.1"
-val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 4
+val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "0.4.0"
+val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 5
 android {
     namespace = "com.poixtig.rilo"
     compileSdk = 35
@@ -18,12 +18,20 @@ android {
         versionName = appVersionName
         ndk { abiFilters += listOf("armeabi-v7a") }
     }
+    signingConfigs {
+        create("riloFixed") {
+            storeFile = file("rilo-signing.jks")
+            storePassword = "rilo2026tv"
+            keyAlias = "rilo"
+            keyPassword = "rilo2026tv"
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("riloFixed")
         }
     }
     compileOptions {

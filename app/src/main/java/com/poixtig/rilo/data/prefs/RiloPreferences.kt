@@ -22,6 +22,8 @@ data class RiloSettings(
     val confirmOnExit: Boolean = false,
     val sleepTimerMinutes: Int = 0,
     val diskCacheMb: Int = 512,
+    val preloadEnabled: Boolean = true,
+    val preloadCount: Int = 1,
     val activeChannel: FeedChannel = FeedChannel.RECOMMEND
 ) {
     val hasUserCookie: Boolean get() = cookie.isNotBlank()
@@ -51,6 +53,8 @@ class RiloPreferences(context: Context) {
             confirmOnExit = prefs.getBoolean("confirm_exit", false),
             sleepTimerMinutes = prefs.getInt("sleep_timer", 0),
             diskCacheMb = prefs.getInt("disk_cache_mb", 512),
+            preloadEnabled = prefs.getBoolean("preload_enabled", true),
+            preloadCount = prefs.getInt("preload_count", 1).coerceIn(1, 2),
             activeChannel = ch
         )
     }
@@ -67,7 +71,7 @@ class RiloPreferences(context: Context) {
             .putBoolean("texture_view", u.useTextureViewFallback)
             .putBoolean("minimal_transitions", u.minimalTransitions)
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
-            .putInt("disk_cache_mb", u.diskCacheMb).putString("active_channel", u.activeChannel.key)
+            .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled).putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
             .apply()
     }
 }

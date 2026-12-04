@@ -309,29 +309,36 @@ class DouyinFeedApi(
             }
         }
 
-        val rel = buildString {
-            append(urlObj.encodedPath)
-            urlObj.encodedQuery?.let { append('?').append(it) }
+        // Fast path: Direct OkHttp (~1.5s on MT9653); invoke WebView signing bridge ONLY if empty or risk-controlled
+        var usedBridge = false
+        var bodyText = ""
+        val req = Request.Builder().url(urlObj)
+            .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+            .header("Referer", DouyinEndpoints.baseOrigin())
+            .header("Accept", "application/json, text/plain, */*")
+            .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+            .apply {
+                if (method == "POST") post((bodyJson ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
+                else get()
+            }.build()
+        runCatching {
+            httpClient.newCall(req).execute().use { r ->
+                if (r.isSuccessful) bodyText = r.body?.string().orEmpty()
+            }
+        }.onFailure { err ->
+            com.poixtig.rilo.diag.RiloDiagnostics.log("Api", "Direct OkHttp err=${err.message}")
         }
-        val bridgeBody = webBridge?.signedFetch(rel, method, bodyJson, cookieHeader)
-        val usedBridge = !bridgeBody.isNullOrBlank()
-        val bodyText = if (usedBridge) bridgeBody!! else {
-            val req = Request.Builder().url(urlObj)
-                .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
-                .header("Referer", DouyinEndpoints.baseOrigin())
-                .header("Accept", "application/json, text/plain, */*")
-                .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
-                .apply {
-                    if (method == "POST") post((bodyJson ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    else get()
-                }.build()
-            try {
-                httpClient.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) throw FeedApiError.Network("接口响应异常 HTTP ${r.code}")
-                    r.body?.string().orEmpty()
-                }
-            } catch (e: FeedApiError) { throw e } catch (e: Exception) {
-                throw FeedApiError.Network("网络请求失败：${e.message ?: "请检查网络"}")
+
+        val needsBridge = bodyText.isBlank() || bodyText.contains("verify_check", true) || !bodyText.contains("aweme_id")
+        if (needsBridge && webBridge != null) {
+            val rel = buildString {
+                append(urlObj.encodedPath)
+                urlObj.encodedQuery?.let { append('?').append(it) }
+            }
+            val bridgeBody = webBridge.signedFetch(rel, method, bodyJson, cookieHeader)
+            if (!bridgeBody.isNullOrBlank()) {
+                bodyText = bridgeBody
+                usedBridge = true
             }
         }
 

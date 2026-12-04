@@ -81,7 +81,7 @@ fun RiloSettingsDrawer(
 
     Box(modifier.fillMaxSize().background(Color(0x88000000))) {
         Column(
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(420.dp)
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp)
                 .background(Color(0xF20E1013)).border(1.dp, RiloColors.BorderHairline)
                 .verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -98,7 +98,9 @@ fun RiloSettingsDrawer(
             }
             DrawerRow("立即刷新推荐池", "页码 #${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
 
-            DrawerLabel("局域网扫码配置 Cookie")
+            DrawerLabel("账号登录（推荐扫码）")
+            DrawerRow("抖音 App 扫码登录", if (settings.hasUserCookie) "已登录 · 重新扫码" else "打开登录二维码", highlighted = !settings.hasUserCookie) { viewModel.openQrLogin() }
+            DrawerLabel("备用：局域网推送 Cookie")
             Row(
                 Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
                     .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
@@ -130,6 +132,8 @@ fun RiloSettingsDrawer(
             DrawerRow("清空去重记录", "上次重复率 ${diagnostic.lastDuplicateRatePercent}%") { viewModel.clearDedupHistory() }
 
             DrawerLabel("播放与 MT9653 兼容调优")
+            DrawerRow("提前加载后续视频", if (settings.preloadEnabled) "开启（预加载 ${settings.preloadCount} 条）" else "关闭") { viewModel.togglePreloadEnabled() }
+            if (settings.preloadEnabled) DrawerRow("预加载视频数量", "${settings.preloadCount} 条（磁盘缓存）") { viewModel.togglePreloadCount() }
             DrawerRow("播放倍速", "${settings.playbackSpeed}x") { viewModel.cyclePlaybackSpeed() }
             DrawerRow("播完自动连播", if (settings.autoAdvanceNext) "自动切下一条" else "单条循环") { viewModel.toggleAutoAdvance() }
             DrawerRow("1080P 画质上限", if (settings.prefer1080pCap) "开启" else "关闭") { viewModel.togglePrefer1080pCap() }
