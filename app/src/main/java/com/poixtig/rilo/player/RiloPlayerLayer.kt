@@ -96,26 +96,41 @@ class FeedPrebufferManager(
 ) {
     private var activeJob: Job? = null
     private var activeWriter: CacheWriter? = null
+    private var activeUrl: String? = null
     private var lastUrl: String? = null
+    private val cachedUrls = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    fun isCached(url: String?): Boolean = !url.isNullOrBlank() && cachedUrls.contains(url)
     fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }
     fun prebufferQueue(urls: List<String>) {
-        val clean = urls.filter { it.isNotBlank() }.take(2)
+        val clean = urls.filter { it.isNotBlank() && !cachedUrls.contains(it) }.take(2)
         if (clean.isEmpty()) return
         val key = clean.joinToString("|")
-        if (key == lastUrl) return
-        cancel(); lastUrl = key
+        if (key == lastUrl && activeJob?.isActive == true) return
+        cancel()
+        lastUrl = key
         activeJob = scope.launch(Dispatchers.IO) {
             for (u in clean) {
-                runCatching {
+                activeUrl = u
+                val ok = runCatching {
                     val ds = cacheDataSourceFactory.createDataSourceForDownloading()
                     val spec = DataSpec.Builder().setUri(Uri.parse(u)).setPosition(0L).setLength(2L * 1024 * 1024).build()
                     val w = CacheWriter(ds, spec, null, null)
                     activeWriter = w; w.cache()
+                }.isSuccess
+                if (ok) {
+                    if (cachedUrls.size > 40) cachedUrls.clear()
+                    cachedUrls.add(u)
                 }
+                activeWriter = null
+                activeUrl = null
             }
         }
     }
-    fun cancel() { runCatching { activeWriter?.cancel() }; activeWriter = null; activeJob?.cancel(); activeJob = null }
+    fun cancelExcept(keepUrl: String?) {
+        if (!keepUrl.isNullOrBlank() && activeUrl == keepUrl) return
+        cancel()
+    }
+    fun cancel() { runCatching { activeWriter?.cancel() }; activeWriter = null; activeUrl = null; activeJob?.cancel(); activeJob = null }
 }
 
 data class PlayerUiState(
@@ -140,7 +155,7 @@ class SinglePlayerHost(
     val prebufferManager = FeedPrebufferManager(cacheDataSourceFactory, scope)
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(4_000, 15_000, 1_000, 2_000)
+        .setBufferDurationsMs(4_000, 15_000, 500, 1_200)
         .setTargetBufferBytes(24 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true).build()
     private val renderersFactory = MtkRenderersFactory(appContext) { preferences.settings.value.enableMtkSurfaceWorkaround }
@@ -156,6 +171,7 @@ class SinglePlayerHost(
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
     private var currentItem: ShortVideoItem? = null
+    private var playStartMs: Long = 0L
     private var backupUrlIndex = 0
     private var onVideoEndedCb: (() -> Unit)? = null
     private var onFirstFrameCb: ((ShortVideoItem) -> Unit)? = null
@@ -170,6 +186,8 @@ class SinglePlayerHost(
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { _uiState.value = _uiState.value.copy(isPlaying = isPlaying) }
             override fun onRenderedFirstFrame() {
+                val ms = if (playStartMs > 0L) System.currentTimeMillis() - playStartMs else -1L
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}")
                 _uiState.value = _uiState.value.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null)
                 currentItem?.let { onFirstFrameCb?.invoke(it) }
             }
@@ -202,8 +220,12 @@ class SinglePlayerHost(
     fun setCallbacks(onVideoEnded: () -> Unit, onFirstFrame: (ShortVideoItem) -> Unit, onHttpExpired: () -> Unit = {}) {
         onVideoEndedCb = onVideoEnded; onFirstFrameCb = onFirstFrame; onHttpExpiredCb = onHttpExpired
     }
+    fun refreshGuestCookieHeader(ttwid: String) {
+        val props = if (ttwid.isNotBlank()) mapOf("Referer" to DouyinEndpoints.baseOrigin(), "Cookie" to "ttwid=$ttwid") else mapOf("Referer" to DouyinEndpoints.baseOrigin())
+        okHttpFactory.setDefaultRequestProperties(props)
+    }
     fun playItem(item: ShortVideoItem) {
-        currentItem = item; backupUrlIndex = 0; prebufferManager.cancel()
+        currentItem = item; backupUrlIndex = 0; playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(item.videoUrl)
         val s = preferences.settings.value
         exoPlayer.repeatMode = if (s.autoAdvanceNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
         exoPlayer.playbackParameters = PlaybackParameters(s.playbackSpeed)

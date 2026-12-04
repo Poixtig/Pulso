@@ -159,6 +159,7 @@ class ThreeLayerDedupEngine(
         _diagnostic.value = _diagnostic.value.copy(cookieHealth = res.health)
         return res
     }
+    suspend fun ensureGuestTtwid(): String = runCatching { sessionManager.ensureTtwid() }.getOrDefault("")
     suspend fun refreshCookieHealth(): CookieHealth {
         val h = sessionManager.validateCookieHealth()
         _diagnostic.value = _diagnostic.value.copy(cookieHealth = h)

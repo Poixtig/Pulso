@@ -266,6 +266,16 @@ fun RiloSettingsDrawer(
                         DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleConfirmOnExit() }
                         DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
                         DrawerRow("极简无过渡动画", if (settings.minimalTransitions) "开启" else "关闭") { viewModel.toggleMinimalTransitions() }
+                    SubSectionTitle("轻量化弹幕（Canvas 60fps）")
+                    DrawerRow("视频弹幕开关", if (settings.danmakuEnabled) "已开启" else "关闭") { viewModel.toggleDanmaku() }
+                    if (settings.danmakuEnabled) {
+                        DrawerRow("弹幕透明度", "${(settings.danmakuOpacity * 100).toInt()}%") { viewModel.cycleDanmakuOpacity() }
+                        DrawerRow("弹幕显示区域", if (settings.danmakuAreaRatio <= 0.3f) "顶部 25%" else "上半屏 50%") { viewModel.toggleDanmakuArea() }
+                    }
+                    SubSectionTitle("作者与合集连播")
+                    val curItem = screenState.items.getOrNull(screenState.currentIndex)
+                    DrawerRow("查看当前作者作品", curItem?.authorName?.let { "@$it" } ?: "暂无") { val app = context.applicationContext as RiloApp; viewModel.openCurrentAuthorVideos(app) }
+                    DrawerRow("查看当前合集剧集", if (!curItem?.mixName.isNullOrBlank()) curItem!!.mixName else "当前视频无合集") { val app = context.applicationContext as RiloApp; viewModel.openCurrentMixVideos(app) }
                     }
 
                     DrawerCategory.STORAGE -> {

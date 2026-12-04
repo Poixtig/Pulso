@@ -56,7 +56,8 @@ data class ShortVideoItem(
     val codecLabel: String = "H.264", val resolutionLabel: String = "1080P",
     val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L,
     val isLiked: Boolean = false, val isCollected: Boolean = false,
-    val createTimeSec: Long = 0L, val followStatus: Int = 0
+    val createTimeSec: Long = 0L, val followStatus: Int = 0,
+    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0
 )
 
 data class FeedFetchDiagnostic(
@@ -490,7 +491,7 @@ class DouyinFeedApi(
         RawFeedPage(finalItems, nc, hm, usedBridge)
     }
 
-    private fun parseAweme(
+    internal fun parseAweme(
         obj: JsonObject,
         qualityPref: com.poixtig.rilo.data.prefs.VideoQualityPref,
         codecPref: com.poixtig.rilo.data.prefs.VideoCodecPref
@@ -519,7 +520,11 @@ class DouyinFeedApi(
             commentCount = st?.get("comment_count")?.jsonPrimitive?.longOrNull ?: 0L,
             collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L,
                       createTimeSec = obj["create_time"]?.jsonPrimitive?.longOrNull ?: 0L,
-                      followStatus = a?.get("follow_status")?.jsonPrimitive?.intOrNull ?: 0
+                      followStatus = a?.get("follow_status")?.jsonPrimitive?.intOrNull ?: 0,
+            mixId = (obj["mix_info"] as? JsonObject)?.get("mix_id")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            mixName = (obj["mix_info"] as? JsonObject)?.get("mix_name")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            mixCurrentEpisode = ((obj["mix_info"] as? JsonObject)?.get("statis") as? JsonObject)?.get("current_episode")?.jsonPrimitive?.intOrNull ?: 0,
+            mixTotalEpisodes = ((obj["mix_info"] as? JsonObject)?.get("statis") as? JsonObject)?.get("updated_to_episode")?.jsonPrimitive?.intOrNull ?: 0
         )
     }
 
