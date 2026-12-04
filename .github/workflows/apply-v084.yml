@@ -28,19 +28,150 @@ jobs:
               with open(p, "w", encoding="utf-8") as f:
                   f.write(s)
 
-          # 1. Scrub .github/workflows/build-tv.yml Release notes template -> read clean changelog from latest.json
-          bt_p = ".github/workflows/build-tv.yml"
-          bt = rd(bt_p)
-          bt = re.sub(
-              r'--notes\s+"[^"]*"',
-              '--notes "$(python3 -c \'import json; print(json.load(open(\"latest.json\", encoding=\"utf-8\")).get(\"notes\", \"Android TV client release.\"))\')"',
-              bt,
-              count=1,
-          )
-          wr(bt_p, bt)
-          print("OK: Scrubbed build-tv.yml Release notes template")
+          def replace_composable(src, fn_name, replacement):
+              m = re.search(rf"@Composable\s+fun\s+{fn_name}\b[^{{]*\{{", src)
+              assert m is not None, f"{fn_name} not found"
+              depth, pos = 1, m.end()
+              while pos < len(src) and depth > 0:
+                  if src[pos] == "{":
+                      depth += 1
+                  elif src[pos] == "}":
+                      depth -= 1
+                  pos += 1
+              assert depth == 0, f"Unbalanced braces in {fn_name}"
+              return src[:m.start()] + replacement + src[pos:]
 
-          # 2. Rewrite DouyinQrLoginDialog.kt: intercept get_qrcode XHR 200 JSON -> decode data.qrcode natively
+          # 1. Patch RiloBrandMotion.kt: Unified 60fps Obsidian Optical motion suite
+          bm_p = "app/src/main/java/com/poixtig/rilo/brand/RiloBrandMotion.kt"
+          bm = rd(bm_p)
+          if "import androidx.compose.ui.graphics.Path" not in bm:
+              bm = bm.replace("import androidx.compose.ui.graphics.StrokeCap", "import androidx.compose.ui.graphics.Path\nimport androidx.compose.ui.graphics.StrokeCap\nimport androidx.compose.ui.graphics.StrokeJoin", 1)
+          if "import kotlin.math.PI" not in bm:
+              bm = bm.replace("import kotlin.math.abs", "import kotlin.math.PI\nimport kotlin.math.abs\nimport kotlin.math.sin", 1)
+
+          new_mini = "\n".join([
+              '@Composable',
+              'fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 38.dp) {',
+              '    var phase by remember { mutableFloatStateOf(0f) }',
+              '    LaunchedEffect(Unit) {',
+              '        var lastNanos = 0L',
+              '        while (true) {',
+              '            withFrameNanos { now ->',
+              '                if (lastNanos == 0L) { lastNanos = now; return@withFrameNanos }',
+              '                val diff = now - lastNanos',
+              '                if (diff >= 16_000_000L) {',
+              '                    val dt = (diff / 1_000_000_000f).coerceIn(0f, 0.05f)',
+              '                    phase = (phase + dt * 1.35f) % 1f',
+              '                    lastNanos = now',
+              '                }',
+              '            }',
+              '        }',
+              '    }',
+              '    Canvas(modifier.size(width = size * 1.25f, height = size * 0.55f)) {',
+              '        val cy = this.size.height / 2f',
+              '        val baseR = (this.size.height * 0.19f).coerceAtLeast(3.2f)',
+              '        val gap = this.size.width * 0.27f',
+              '        val startX = this.size.width / 2f - gap',
+              '        for (i in 0..2) {',
+              '            val wave = ((sin((phase * 2.0 * PI) - i * 0.85) + 1.0) * 0.5).toFloat()',
+              '            val r = baseR * (0.78f + 0.36f * wave)',
+              '            val alpha = 0.28f + 0.72f * wave',
+              '            val color = if (i == 1 && wave > 0.55f) RiloColors.CinemaRed.copy(alpha = alpha) else RiloColors.TextPrimary.copy(alpha = alpha)',
+              '            drawCircle(color = color, radius = r, center = Offset(startX + i * gap, cy))',
+              '        }',
+              '    }',
+              '}',
+          ])
+
+          new_tl = "\n".join([
+              '@Composable',
+              'fun RiloTimelineLoader(',
+              '    forward: Boolean = true,',
+              '    modifier: Modifier = Modifier,',
+              '    width: Dp = 44.dp,',
+              '    height: Dp = 20.dp,',
+              '    speedMultiplier: Float = 1.0f',
+              ') {',
+              '    var phase by remember { mutableFloatStateOf(0f) }',
+              '    LaunchedEffect(speedMultiplier) {',
+              '        var lastNanos = 0L',
+              '        while (true) {',
+              '            withFrameNanos { now ->',
+              '                if (lastNanos == 0L) { lastNanos = now; return@withFrameNanos }',
+              '                val diff = now - lastNanos',
+              '                if (diff >= 16_000_000L) {',
+              '                    val dt = (diff / 1_000_000_000f).coerceIn(0f, 0.05f)',
+              '                    phase = (phase + dt * 1.45f * speedMultiplier.coerceIn(0.8f, 4.2f)) % 1f',
+              '                    lastNanos = now',
+              '                }',
+              '            }',
+              '        }',
+              '    }',
+              '    Canvas(modifier.size(width = width, height = height)) {',
+              '        val w = this.size.width; val h = this.size.height',
+              '        val strokeW = (h * 0.125f).coerceAtLeast(2.0f)',
+              '        val arm = h * 0.29f',
+              '        val cy = h / 2f',
+              '        val spacing = w * 0.26f',
+              '        val centerX = w / 2f',
+              '        for (i in 0..2) {',
+              '            val orderIdx = if (forward) i else (2 - i)',
+              '            val dist = abs(((phase * 3f - orderIdx + 3f) % 3f) - 1.0f)',
+              '            val glow = (1f - dist).coerceIn(0f, 1f)',
+              '            val alpha = 0.22f + 0.78f * glow',
+              '            val cx = centerX + (i - 1) * spacing',
+              '            val dir = if (forward) 1f else -1f',
+              '            val path = Path().apply {',
+              '                moveTo(cx - dir * arm * 0.55f, cy - arm)',
+              '                lineTo(cx + dir * arm * 0.45f, cy)',
+              '                lineTo(cx - dir * arm * 0.55f, cy + arm)',
+              '            }',
+              '            val useRed = glow > 0.62f && (speedMultiplier >= 1.5f || orderIdx == 2)',
+              '            val color = if (useRed) RiloColors.CinemaRed.copy(alpha = alpha) else RiloColors.TextPrimary.copy(alpha = alpha)',
+              '            drawPath(path, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))',
+              '        }',
+              '    }',
+              '}',
+          ])
+
+          new_buf = "\n".join([
+              '@Composable',
+              'fun RiloNetworkBufferLoader(modifier: Modifier = Modifier, size: Dp = 22.dp) {',
+              '    var t by remember { mutableFloatStateOf(0f) }',
+              '    LaunchedEffect(Unit) {',
+              '        var lastNanos = 0L',
+              '        while (true) {',
+              '            withFrameNanos { now ->',
+              '                if (lastNanos == 0L) { lastNanos = now; return@withFrameNanos }',
+              '                val diff = now - lastNanos',
+              '                if (diff >= 16_000_000L) {',
+              '                    val dt = (diff / 1_000_000_000f).coerceIn(0f, 0.05f)',
+              '                    t = (t + dt) % 1000f',
+              '                    lastNanos = now',
+              '                }',
+              '            }',
+              '        }',
+              '    }',
+              '    Canvas(modifier.size(size)) {',
+              '        val stroke = (this.size.minDimension * 0.11f).coerceAtLeast(2.0f)',
+              '        val inset = stroke / 2f',
+              '        val arcSize = Size(this.size.width - stroke, this.size.height - stroke)',
+              '        val tl = Offset(inset, inset)',
+              '        val startDeg = (t * 290f) % 360f',
+              '        val sweepDeg = 68f + 56f * ((sin(t * 3.6) + 1.0) * 0.5).toFloat()',
+              '        drawArc(RiloColors.TextPrimary.copy(alpha = 0.16f), 0f, 360f, false, tl, arcSize, style = Stroke(width = stroke))',
+              '        drawArc(RiloColors.CinemaRed, startDeg, sweepDeg, false, tl, arcSize, style = Stroke(width = stroke, cap = StrokeCap.Round))',
+              '    }',
+              '}',
+          ])
+
+          bm = replace_composable(bm, "RiloMiniLoader", new_mini)
+          bm = replace_composable(bm, "RiloTimelineLoader", new_tl)
+          bm = replace_composable(bm, "RiloNetworkBufferLoader", new_buf)
+          wr(bm_p, bm)
+          print("OK: Patched RiloBrandMotion.kt")
+
+          # 2. Rewrite DouyinQrLoginDialog.kt: intercept get_qrcode XHR 200 JSON -> native centered QR render
           qr_p = "app/src/main/java/com/poixtig/rilo/ui/drawer/DouyinQrLoginDialog.kt"
           qr_lines = [
               'package com.poixtig.rilo.ui.drawer',
@@ -407,18 +538,49 @@ jobs:
           wr(qr_p, "\n".join(qr_lines) + "\n")
           print("OK: Rewrote DouyinQrLoginDialog.kt")
 
-          # 3. Patch RiloFeedUi.kt: 450ms debounce on loading/buffering indicators + short-video 1s/3s/8s seek steps
+          # 3. Patch RiloFeedUi.kt: duration-adaptive continuous linear seek (1s -> 3s..60s) + 450ms loader debounce
           feed_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
           feed = rd(feed_p)
-          old_step = '        val step = when (lvl) { 3 -> 25_000L; 2 -> 12_000L; else -> 5_000L }'
-          new_step = '        val step = when (lvl) { 3 -> 8_000L; 2 -> 3_000L; else -> 1_000L }'
-          assert old_step in feed, "seek step line not found"
-          feed = feed.replace(old_step, new_step, 1)
+          if "val seekStepSec: Float = 1.0f" not in feed:
+              feed = feed.replace("val seekSpeedLevel: Int = 1,", "val seekSpeedLevel: Int = 1,\n    val seekStepSec: Float = 1.0f,", 1)
 
-          old_tag = '                val sTag = (if (screenState.seekForward) "+" else "-") + when (screenState.seekSpeedLevel) { 3 -> "25s"; 2 -> "12s"; else -> "5s" }'
-          new_tag = '                val sTag = (if (screenState.seekForward) "+" else "-") + when (screenState.seekSpeedLevel) { 3 -> "8s"; 2 -> "3s"; else -> "1s" }'
-          assert old_tag in feed, "seek tag line not found"
-          feed = feed.replace(old_tag, new_tag, 1)
+          old_seek_calc = "\n".join([
+              '        val lvl = when { repeat >= 8 -> 3; repeat >= 3 -> 2; else -> 1 }',
+              '        val step = when (lvl) { 3 -> 25_000L; 2 -> 12_000L; else -> 5_000L }',
+          ])
+          new_seek_calc = "\n".join([
+              '        val rawDurMs = playerHost.uiState.value.durationMs.takeIf { it > 0L } ?: (_screenState.value.currentItem?.durationMs ?: 60_000L)',
+              '        val durSec = (rawDurMs / 1000f).coerceAtLeast(10f)',
+              '        val maxStepSec = (durSec * 0.04f).coerceIn(3.0f, 60.0f)',
+              '        val slope = ((maxStepSec - 1.0f) / 14f).coerceAtLeast(0.35f)',
+              '        val stepSec = (1.0f + repeat * slope).coerceIn(1.0f, maxStepSec)',
+              '        val step = (stepSec * 1000f).toLong()',
+              '        val lvl = when { stepSec >= maxStepSec * 0.65f -> 3; stepSec >= 2.2f -> 2; else -> 1 }',
+          ])
+          assert old_seek_calc in feed, "seekStep calc block not found"
+          feed = feed.replace(old_seek_calc, new_seek_calc, 1)
+          feed = feed.replace(
+              'seekSpeedLevel = lvl, hudVisible = false',
+              'seekSpeedLevel = lvl, seekStepSec = stepSec, hudVisible = false',
+              1,
+          )
+
+          old_seek_ui = "\n".join([
+              '                val sMult = when (screenState.seekSpeedLevel) { 3 -> 3.0f; 2 -> 1.85f; else -> 1.0f }',
+              '                val sTag = (if (screenState.seekForward) "+" else "-") + when (screenState.seekSpeedLevel) { 3 -> "25s"; 2 -> "12s"; else -> "5s" }',
+              '                RiloTimelineLoader(forward = screenState.seekForward, width = 42.dp, height = 19.dp, speedMultiplier = sMult)',
+              '                Text(sTag, color = RiloColors.CinemaRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)',
+          ])
+          new_seek_ui = "\n".join([
+              '                val sMult = (1.0f + (screenState.seekStepSec - 1.0f) * 0.16f).coerceIn(1.0f, 3.6f)',
+              '                val tenths = (screenState.seekStepSec * 10f).toInt()',
+              '                val numStr = if (tenths >= 100 || tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"',
+              '                val sTag = (if (screenState.seekForward) "+" else "-") + "${numStr}s"',
+              '                RiloTimelineLoader(forward = screenState.seekForward, width = 38.dp, height = 18.dp, speedMultiplier = sMult)',
+              '                Text(sTag, color = RiloColors.CinemaRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)',
+          ])
+          assert old_seek_ui in feed, "seek capsule UI block not found"
+          feed = feed.replace(old_seek_ui, new_seek_ui, 1)
 
           old_loaders = "\n".join([
               '        if (isSceneASwitching) {',
@@ -465,7 +627,7 @@ jobs:
               "version": "0.8.4",
               "versionCode": 19,
               "apkName": "Rilo-0.8.4-tv-armeabi-v7a.apk",
-              "notes": "1. 彻底修复抖音扫码登录：从官方独立登录页 XHR 200 响应中直接提取原始二维码 PNG 并在大屏弹窗高清居中渲染（不再篡改网页 CSS 导致白屏或裁切），实时同步已扫码/确认状态；\n2. 短视频快进/快退步进优化为 1s / 3s / 8s 三档，短按精准微调，长按配合 120fps 动画动态提速；\n3. 加载与网络缓冲动画增加 450ms 延迟防抖，秒开短视频不再闪烁加载图标；\n4. 移除设置中无实际作用的「极简无过渡动画」开关，并清理 GitHub Release 自动发布描述模板。"
+              "notes": "1. 彻底修复抖音扫码登录：从官方独立登录页 XHR 200 响应中直接提取原始二维码 PNG 并在大屏弹窗高清居中渲染（不再修改网页 CSS 导致白屏或裁切），实时同步扫码与确认状态；\n2. 统一全软件 60fps 极简光学动效语言：切视频改为三点光学呼吸波、网络卡顿改为极简单弧呼吸环、快进/快退改为无边框流体三折光翼；\n3. 全新连续线性快进/快退曲线：点按固定 1s 精准微调，长按按视频总时长动态线性爬坡（短片 1s→3s、长片最高 60s），动画流速无级同步跟随；\n4. 加载与缓冲动画增加 450ms 延迟防抖，秒开短视频零闪烁；移除设置中无实际作用的「极简无过渡动画」开关。"
           }
           wr("latest.json", json.dumps(latest, ensure_ascii=False, indent=2) + "\n")
           print("OK: Bumped to v0.8.4 (code 19)")
@@ -475,7 +637,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "v0.8.4: native XHR-200 QR rendering, 1s/3s/8s seek steps, 450ms loader debounce & clean release notes"
+          git commit -m "v0.8.4: native XHR-200 QR render, unified 60fps optical motion, duration-adaptive linear seek & 450ms debounce"
           git push origin main
 
       - name: Trigger Build TV APK v0.8.4
