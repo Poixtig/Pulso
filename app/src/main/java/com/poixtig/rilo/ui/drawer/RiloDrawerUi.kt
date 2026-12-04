@@ -222,8 +222,7 @@ fun RiloSettingsDrawer(
                         DrawerRow("本地去重保留周期", "${settings.dedupRetentionDays} 天", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleRetentionDays() }
                         DrawerRow("清空本地去重记录", "当前 ${screenState.watchedRecordCount} 条") { viewModel.clearDedupHistory() }
                         SubSectionTitle("最近一次拉流去重统计")
-                        Text("${diagnostic.statusMessage}
-上次重复率：${diagnostic.lastDuplicateRatePercent}% · 磁盘缓存上限：${settings.diskCacheMb} MB", color = RiloColors.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+                        Text("${diagnostic.statusMessage}\n上次重复率：${diagnostic.lastDuplicateRatePercent}% · 磁盘缓存上限：${settings.diskCacheMb} MB", color = RiloColors.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
                     }
                     DrawerCategory.DIAGNOSTICS -> {
                         DrawerRow("检查应用更新", if (screenState.isCheckingUpdate) "检查中..." else "v${BuildConfig.VERSION_NAME}", modifier = Modifier.focusRequester(subpageFirstFocus)) { val app = context.applicationContext as RiloApp; viewModel.checkForUpdates(app.httpClient, manual = true) }
@@ -242,8 +241,7 @@ fun RiloSettingsDrawer(
                             }
                         }
                         SubSectionTitle("关于 Rilo")
-                        Text("Rilo v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})
-Android TV 原生短视频客户端 · 固定签名覆盖升级", color = RiloColors.TextMuted, fontSize = 14.sp, lineHeight = 20.sp)
+                        Text("Rilo v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\nAndroid TV 原生短视频客户端 · 固定签名覆盖升级", color = RiloColors.TextMuted, fontSize = 14.sp, lineHeight = 20.sp)
                     }
                 }
             }
