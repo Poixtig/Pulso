@@ -165,7 +165,7 @@ fun RiloSettingsDrawer(
                 Spacer(Modifier.height(8.dp))
                 DrawerCategory.entries.forEach { cat ->
                     val subtitle = when (cat) {
-                        DrawerCategory.ACCOUNT -> if (settings.hasUserCookie) "已登录" else "访客态"
+                        DrawerCategory.ACCOUNT -> if (settings.cachedNickname.isNotBlank()) "@${settings.cachedNickname}" else if (settings.hasUserCookie) "待校验" else "访客态"
                         DrawerCategory.PLAYBACK -> "${settings.playbackSpeed}x · 预载${if (settings.preloadEnabled) settings.preloadCount else 0}"
                         DrawerCategory.DISPLAY -> if (settings.confirmOnExit) "退出确认" else "双击退出"
                         DrawerCategory.STORAGE -> "已看 ${screenState.watchedRecordCount} 条"
@@ -223,7 +223,7 @@ fun RiloSettingsDrawer(
                             highlighted = !settings.hasUserCookie,
                             modifier = Modifier.focusRequester(subpageFirstFocus)
                         ) { viewModel.openQrLogin() }
-                        DrawerRow("校验当前登录态", diagnostic.cookieHealth.label) { viewModel.validateCookieNow() }
+                        DrawerRow("校验当前登录态（显示真实昵称）", if (screenState.isCheckingAuth) "校验中..." else if (settings.cachedNickname.isNotBlank()) "@${settings.cachedNickname}" else diagnostic.cookieHealth.label) { val app = context.applicationContext as RiloApp; viewModel.verifyRealAccountNow(app.webBridge) }
                         DrawerRow("切换回访客态", if (settings.hasUserCookie) "清除 Cookie" else "当前") { viewModel.clearCookieToGuest() }
                         SubSectionTitle("备用：局域网扫码推送 Cookie")
                         Row(
@@ -279,7 +279,7 @@ fun RiloSettingsDrawer(
                     }
 
                     DrawerCategory.DIAGNOSTICS -> {
-                        DrawerRow("检查应用更新（国内镜像加速）", "v${BuildConfig.VERSION_NAME}", modifier = Modifier.focusRequester(subpageFirstFocus)) { val app = context.applicationContext as RiloApp; viewModel.checkForUpdates(app.httpClient, manual = true) }
+                        DrawerRow("检查应用更新（国内镜像加速）", if (screenState.isCheckingUpdate) "检查中..." else "v${BuildConfig.VERSION_NAME}", modifier = Modifier.focusRequester(subpageFirstFocus)) { val app = context.applicationContext as RiloApp; viewModel.checkForUpdates(app.httpClient, manual = true) }
                                   DrawerRow("上报日志 / 扫码导出日志", if (screenState.showLogsQr) "已展开" else "点击获取") {
                             val app = context.applicationContext as RiloApp
                             viewModel.triggerLogUploadOrQr(context, app.httpClient)

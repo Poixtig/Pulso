@@ -83,8 +83,10 @@ fun DouyinQrLoginDialog(
             delay(1_200L)
             val ck = CookieManager.getInstance().getCookie(origin).orEmpty()
             if (ck.contains("sessionid=") || ck.contains("sessionid_ss=")) {
-                statusText = "扫码登录成功，正在同步账号..."
-                onLoginSuccess(ck)
+                statusText = "已确认扫码，正在等待完整鉴权 Cookie 落盘..."
+                delay(2_200L)
+                val fullCk = CookieManager.getInstance().getCookie(origin).orEmpty().ifBlank { ck }
+                onLoginSuccess(fullCk)
                 break
             }
             wv.evaluateJavascript(

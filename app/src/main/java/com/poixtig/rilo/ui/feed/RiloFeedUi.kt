@@ -109,6 +109,10 @@ data class FeedScreenState(
     val availableUpdate: UpdateReleaseInfo? = null,
     val isDownloadingUpdate: Boolean = false,
     val updateProgress: Int = 0,
+    val isCheckingAuth: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val infoDialogTitle: String? = null,
+    val infoDialogBody: String? = null,
     val toastMessage: String? = null,
     val centerActionSymbol: String? = null,
     val pairingUrl: String? = null,
@@ -303,17 +307,46 @@ class FeedViewModel(
     }
 
     fun checkForUpdates(httpClient: OkHttpClient, manual: Boolean = false) {
-        if (manual) showToast("正在通过国内加速镜像检查更新...")
+        if (_screenState.value.isCheckingUpdate) return
+        _screenState.value = _screenState.value.copy(isCheckingUpdate = true)
+        if (manual) showToast("正在通过国内加速线路检查更新...")
         scope.launch {
-            val res = RiloUpdater.checkLatestRelease(httpClient)
-            res.onSuccess { info ->
-                if (info != null) {
-                    _screenState.value = _screenState.value.copy(drawerOpen = false, availableUpdate = info)
-                } else if (manual) {
-                    showToast("当前已是最新版本")
+            try {
+                val res = RiloUpdater.checkLatestRelease(httpClient)
+                res.onSuccess { outcome ->
+                    if (outcome.latest != null) {
+                        _screenState.value = _screenState.value.copy(drawerOpen = false, availableUpdate = outcome.latest)
+                    } else if (manual) {
+                        _screenState.value = _screenState.value.copy(
+                            infoDialogTitle = "已是最新版本",
+                            infoDialogBody = "当前版本：v${com.poixtig.rilo.BuildConfig.VERSION_NAME}\n线上最新：v${outcome.remoteVersion}\n检测线路：${outcome.sourceUsed}"
+                        )
+                    }
+                }.onFailure { err ->
+                    if (manual) {
+                        _screenState.value = _screenState.value.copy(
+                            infoDialogTitle = "检查更新失败",
+                            infoDialogBody = "无法获取最新版本信息，请检查电视网络连接：\n${err.message ?: "未知网络异常"}"
+                        )
+                    }
                 }
-            }.onFailure { err ->
-                if (manual) showToast("检查更新失败：${err.message ?: "网络异常"}")
+            } finally {
+                _screenState.value = _screenState.value.copy(isCheckingUpdate = false)
+            }
+        }
+    }
+    fun dismissInfoDialog() { _screenState.value = _screenState.value.copy(infoDialogTitle = null, infoDialogBody = null) }
+    fun verifyRealAccountNow(webBridge: com.poixtig.rilo.data.api.DouyinWebBridge) {
+        if (_screenState.value.isCheckingAuth) return
+        _screenState.value = _screenState.value.copy(isCheckingAuth = true)
+        showToast("正在向抖音验证真实账号信息...")
+        scope.launch {
+            try {
+                val res = dedupEngine.verifyRealAccount(webBridge)
+                val title = if (res.health == CookieHealth.VALID) "登录态有效：@${res.nickname}" else "登录态校验：${res.health.label}"
+                _screenState.value = _screenState.value.copy(infoDialogTitle = title, infoDialogBody = res.detailMessage)
+            } finally {
+                _screenState.value = _screenState.value.copy(isCheckingAuth = false)
             }
         }
     }
@@ -348,6 +381,7 @@ class FeedViewModel(
 
     fun handleBackPress(): Boolean {
         val s = _screenState.value
+        if (s.infoDialogTitle != null) { dismissInfoDialog(); return true }
         if (s.showQrLogin) { closeQrLogin(); return true }
         if (s.showExitDialog) { _screenState.value = s.copy(showExitDialog = false); return true }
         if (s.drawerOpen) { closeDrawer(); return true }
@@ -398,7 +432,7 @@ class FeedViewModel(
         } else showToast("已关闭定时休眠")
     }
     fun validateCookieNow() { scope.launch { showToast("登录态校验：${dedupEngine.refreshCookieHealth().label}") } }
-    fun clearCookieToGuest() { preferences.update { it.copy(cookie = "") }; scope.launch { dedupEngine.refreshCookieHealth(); showToast("已切访客态") } }
+    fun clearCookieToGuest() { preferences.update { it.copy(cookie = "", cachedNickname = "", cachedMaskedUid = "") }; scope.launch { dedupEngine.refreshCookieHealth(); showToast("已切访客态") } }
     fun importCookieFromLocalFile(ctx: Context) {
         scope.launch {
             lanCookieServer.importCookieFromLocalFile(ctx)
@@ -440,7 +474,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 val code = ev.nativeKeyEvent.keyCode
                 if (code == KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent viewModel.handleBackPress()
                 if (code == KeyEvent.KEYCODE_MENU) { if (screenState.drawerOpen) viewModel.closeDrawer() else viewModel.openDrawer(); return@onPreviewKeyEvent true }
-                if (screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null) return@onPreviewKeyEvent false
+                if (screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null) return@onPreviewKeyEvent false
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> { viewModel.nextVideo(); true }
                     KeyEvent.KEYCODE_DPAD_UP -> { viewModel.previousVideo(); true }
@@ -562,17 +596,18 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-        screenState.toastMessage?.let { msg ->
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xE612151B), RoundedCornerShape(8.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(horizontal = 18.dp, vertical = 9.dp)) {
-                Text(msg, color = RiloColors.TextPrimary, fontSize = 13.sp)
-            }
-        }
-        if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
+                if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
         if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { viewModel.onQrLoginSuccess(it) }, onDismiss = { viewModel.closeQrLogin() })
         val ctx = androidx.compose.ui.platform.LocalContext.current
         LaunchedEffect(Unit) { delay(5_000L); val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.checkForUpdates(app.httpClient, manual = false) }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
+        if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
+        screenState.toastMessage?.let { msg ->
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xF212151B), RoundedCornerShape(8.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 20.dp, vertical = 10.dp)) {
+                Text(msg, color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }
 
@@ -629,5 +664,23 @@ private fun formatPublishTime(epochSec: Long): String {
         diffSec < 86400L -> "${diffSec / 3600L}小时前"
         diffSec < 86400L * 7L -> "${diffSec / 86400L}天前"
         else -> java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(epochSec * 1000L))
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun InfoResultDialog(title: String, body: String, onDismiss: () -> Unit) {
+    val okFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { okFocus.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(Color(0xCC06080B)).onPreviewKeyEvent { ev ->
+        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onDismiss(); true } else false
+    }, contentAlignment = Alignment.Center) {
+        Column(Modifier.width(460.dp).background(Color(0xF513161D), RoundedCornerShape(14.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp)).padding(26.dp)) {
+            Text(title, color = RiloColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(12.dp))
+            Text(body, color = RiloColors.TextSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(20.dp))
+            DialogBtn("知道了", false, Modifier.fillMaxWidth().focusRequester(okFocus), onDismiss)
+        }
     }
 }

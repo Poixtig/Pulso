@@ -24,6 +24,8 @@ enum class VideoCodecPref(val key: String, val label: String) {
 
 data class RiloSettings(
     val cookie: String = "",
+    val cachedNickname: String = "",
+    val cachedMaskedUid: String = "",
     val ttwid: String = "",
     val webid: String = "",
     val rollingRefreshSeed: Int = 1,
@@ -60,6 +62,8 @@ class RiloPreferences(context: Context) {
         val codecKey = prefs.getString("codec_pref", if (legacyH264) VideoCodecPref.H264.key else VideoCodecPref.AUTO.key)
         return RiloSettings(
             cookie = prefs.getString("cookie", "").orEmpty(),
+            cachedNickname = prefs.getString("cached_nickname", "").orEmpty(),
+            cachedMaskedUid = prefs.getString("cached_masked_uid", "").orEmpty(),
             ttwid = prefs.getString("ttwid", "").orEmpty(),
             webid = prefs.getString("webid", "").orEmpty(),
             rollingRefreshSeed = prefs.getInt("refresh_seed", 1).coerceAtLeast(1),
@@ -86,7 +90,7 @@ class RiloPreferences(context: Context) {
         val u = transform(_settings.value)
         _settings.value = u
         prefs.edit()
-            .putString("cookie", u.cookie).putString("ttwid", u.ttwid).putString("webid", u.webid)
+            .putString("cookie", u.cookie).putString("cached_nickname", u.cachedNickname).putString("cached_masked_uid", u.cachedMaskedUid).putString("ttwid", u.ttwid).putString("webid", u.webid)
             .putInt("refresh_seed", u.rollingRefreshSeed).putInt("last_version_code", u.lastVersionCode).putInt("retention_days", u.dedupRetentionDays)
             .putBoolean("auto_advance", u.autoAdvanceNext).putFloat("speed", u.playbackSpeed)
             .putString("quality_pref", u.qualityPref.key).putString("codec_pref", u.codecPref.key)

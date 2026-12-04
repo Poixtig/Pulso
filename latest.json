@@ -1,0 +1,7 @@
+{
+  "tag": "v0.6.1",
+  "version": "0.6.1",
+  "versionCode": 10,
+  "apkName": "Rilo-0.6.1-tv-armeabi-v7a.apk",
+  "notes": "1. 真登录态校验：展示真实抖音昵称、脱敏UID与Cookie键名清单；\n2. 关注流与已登录推荐流强制走签名桥，彻底告别游客短剧/AI流；\n3. 修复检查更新与校验按钮提示被抽屉遮挡，新增国内jsDelivr直连检测与全状态弹窗。"
+}

@@ -154,6 +154,11 @@ class ThreeLayerDedupEngine(
         return collected
     }
 
+    suspend fun verifyRealAccount(webBridge: com.poixtig.rilo.data.api.DouyinWebBridge?): com.poixtig.rilo.data.api.AccountCheckResult {
+        val res = sessionManager.verifyRealAccount(webBridge)
+        _diagnostic.value = _diagnostic.value.copy(cookieHealth = res.health)
+        return res
+    }
     suspend fun refreshCookieHealth(): CookieHealth {
         val h = sessionManager.validateCookieHealth()
         _diagnostic.value = _diagnostic.value.copy(cookieHealth = h)

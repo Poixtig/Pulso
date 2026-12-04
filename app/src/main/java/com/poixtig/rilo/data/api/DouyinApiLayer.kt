@@ -40,6 +40,15 @@ enum class CookieHealth(val label: String) {
     GUEST("访客态"), VALID("已登录"), EXPIRED("Cookie 已失效"), RISK_CONTROL("触发风控验证")
 }
 
+
+data class AccountCheckResult(
+    val health: CookieHealth,
+    val nickname: String = "",
+    val maskedUid: String = "",
+    val cookieKeys: List<String> = emptyList(),
+    val detailMessage: String = ""
+)
+
 data class ShortVideoItem(
     val awemeId: String, val desc: String, val authorName: String, val authorId: String,
     val videoUrl: String, val backupUrls: List<String> = emptyList(), val coverUrl: String = "",
@@ -153,6 +162,88 @@ class DouyinSessionManager(
                 }
             }
         }.getOrElse { CookieHealth.EXPIRED }
+    }
+
+        fun extractCookieKeyNames(raw: String): List<String> = raw.split(";")
+        .mapNotNull { it.trim().substringBefore("=", "").takeIf { k -> k.isNotBlank() } }.distinct()
+
+    suspend fun verifyRealAccount(webBridge: DouyinWebBridge? = null): AccountCheckResult = withContext(Dispatchers.IO) {
+        val raw = preferences.settings.value.cookie.trim()
+        val keys = extractCookieKeyNames(raw)
+        if (raw.isBlank()) {
+            preferences.update { it.copy(cachedNickname = "", cachedMaskedUid = "") }
+            return@withContext AccountCheckResult(CookieHealth.GUEST, cookieKeys = keys, detailMessage = "当前未登录（访客态），本地无 Cookie")
+        }
+        val requiredAny = listOf("sessionid", "sessionid_ss", "sid_tt", "uid_tt")
+        val hasCore = requiredAny.any { it in keys }
+        if (!hasCore) {
+            preferences.update { it.copy(cachedNickname = "", cachedMaskedUid = "") }
+            return@withContext AccountCheckResult(CookieHealth.EXPIRED, cookieKeys = keys, detailMessage = "缺少核心鉴权键（需含 sessionid/sid_tt/uid_tt），当前仅有：${keys.joinToString(", ")}")
+        }
+        val effectiveCookie = buildEffectiveCookieHeader()
+        // 1) Try /passport/web/account/info/ via OkHttp + WebBridge
+        val passportPaths = listOf("/passport/web/account/info/", "/aweme/v1/web/user/profile/self/?device_platform=webapp&aid=6383")
+        var lastReason = "未能从抖音获取账号资料"
+        for (path in passportPaths) {
+            var body = ""
+            if (webBridge != null) {
+                body = webBridge.signedFetch(path, "GET", null, effectiveCookie).orEmpty()
+            }
+            if (body.isBlank()) {
+                runCatching {
+                    val cleanPath = path.substringBefore("?")
+                    val b = DouyinEndpoints.apiUrl(cleanPath)
+                    if (path.contains("?")) {
+                        path.substringAfter("?").split("&").forEach { kv ->
+                            val parts = kv.split("=", limit = 2)
+                            if (parts.size == 2) b.addQueryParameter(parts[0], parts[1])
+                        }
+                    }
+                    val req = Request.Builder().url(b.build()).get()
+                        .header("User-Agent", DESKTOP_USER_AGENT)
+                        .header("Referer", DouyinEndpoints.baseOrigin())
+                        .header("Cookie", effectiveCookie).build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) lastReason = "$cleanPath HTTP ${resp.code}"
+                        else body = resp.body?.string().orEmpty()
+                    }
+                }.onFailure { lastReason = "网络异常：${it.message}" }
+            }
+            if (body.isBlank()) continue
+            if (body.contains("verify_check", true)) {
+                return@withContext AccountCheckResult(CookieHealth.RISK_CONTROL, cookieKeys = keys, detailMessage = "触发抖音人机验证（verify_check），请重新扫码登录")
+            }
+            val parsed = runCatching { JSONObject(body) }.getOrNull() ?: continue
+            // Case A: /passport/web/account/info/ -> data.screen_name / data.user_id_str
+            val dataObj = parsed.optJSONObject("data")
+            val userObj = parsed.optJSONObject("user")
+            val nick = dataObj?.optString("screen_name")?.takeIf { it.isNotBlank() }
+                ?: dataObj?.optString("name")?.takeIf { it.isNotBlank() }
+                ?: userObj?.optString("nickname")?.takeIf { it.isNotBlank() }
+                ?: ""
+            val uidRaw = dataObj?.optString("user_id_str")?.takeIf { it.isNotBlank() && it != "0" }
+                ?: dataObj?.optLong("user_id", 0L)?.takeIf { it > 0L }?.toString()
+                ?: userObj?.optString("unique_id")?.takeIf { it.isNotBlank() }
+                ?: userObj?.optString("short_id")?.takeIf { it.isNotBlank() }
+                ?: userObj?.optString("uid")?.takeIf { it.isNotBlank() && it != "0" }
+                ?: ""
+            if (nick.isNotBlank()) {
+                val masked = if (uidRaw.length >= 6) uidRaw.take(3) + "***" + uidRaw.takeLast(3) else uidRaw
+                preferences.update { it.copy(cachedNickname = nick, cachedMaskedUid = masked) }
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Auth", "Verified real account nick=$nick uid=$masked keys=${keys.size}")
+                return@withContext AccountCheckResult(
+                    health = CookieHealth.VALID, nickname = nick, maskedUid = masked, cookieKeys = keys,
+                    detailMessage = "登录态真实有效\n昵称：@$nick${if (masked.isNotBlank()) "\nID：$masked" else ""}\n已携带关键键：${keys.filter { it in listOf("sessionid","sessionid_ss","sid_tt","uid_tt","ttwid","odin_tt","passport_csrf_token") }.joinToString(", ")}"
+                )
+            } else {
+                val errCode = parsed.optInt("status_code", dataObj?.optInt("error_code", -1) ?: -1)
+                val desc = dataObj?.optString("description").orEmpty().ifBlank { parsed.optString("status_msg").orEmpty() }
+                lastReason = "接口未返回用户信息（code=$errCode ${desc.take(60)}），当前 Cookie 可能已过期"
+            }
+        }
+        preferences.update { it.copy(cachedNickname = "", cachedMaskedUid = "") }
+        com.poixtig.rilo.diag.RiloDiagnostics.log("Auth", "Verification failed: $lastReason keys=[${keys.joinToString(",")}]")
+        AccountCheckResult(CookieHealth.EXPIRED, cookieKeys = keys, detailMessage = "登录态失效：$lastReason\n已存键名：${keys.joinToString(", ")}")
     }
 
     private fun extractCookie(header: String, key: String): String? =
@@ -330,36 +421,45 @@ class DouyinFeedApi(
             }
         }
 
-        // Fast path: Direct OkHttp (~1.5s on MT9653); invoke WebView signing bridge ONLY if empty or risk-controlled
         var usedBridge = false
         var bodyText = ""
-        val req = Request.Builder().url(urlObj)
-            .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
-            .header("Referer", DouyinEndpoints.baseOrigin())
-            .header("Accept", "application/json, text/plain, */*")
-            .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
-            .apply {
-                if (method == "POST") post((bodyJson ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
-                else get()
-            }.build()
-        runCatching {
-            httpClient.newCall(req).execute().use { r ->
-                if (r.isSuccessful) bodyText = r.body?.string().orEmpty()
-            }
-        }.onFailure { err ->
-            com.poixtig.rilo.diag.RiloDiagnostics.log("Api", "Direct OkHttp err=${err.message}")
+        val hasLoginSession = cookieHeader.contains("sessionid=") || cookieHeader.contains("sessionid_ss=")
+        val rel = buildString {
+            append(urlObj.encodedPath)
+            urlObj.encodedQuery?.let { append('?').append(it) }
         }
-
-        val needsBridge = bodyText.isBlank() || bodyText.contains("verify_check", true) || !bodyText.contains("aweme_id")
-        if (needsBridge && webBridge != null) {
-            val rel = buildString {
-                append(urlObj.encodedPath)
-                urlObj.encodedQuery?.let { append('?').append(it) }
-            }
-            val bridgeBody = webBridge.signedFetch(rel, method, bodyJson, cookieHeader)
+        val preferSignedBridge = webBridge != null && (channel == FeedChannel.FOLLOW || (channel == FeedChannel.RECOMMEND && hasLoginSession))
+        if (preferSignedBridge) {
+            val bridgeBody = webBridge!!.signedFetch(rel, method, bodyJson, cookieHeader)
             if (!bridgeBody.isNullOrBlank()) {
                 bodyText = bridgeBody
                 usedBridge = true
+            }
+        }
+        // For FOLLOW: NEVER fall back to unsigned OkHttp (which returns guest strangers)
+        if (bodyText.isBlank() && channel == FeedChannel.FOLLOW) {
+            throw FeedApiError.RiskControl("关注接口签名请求未返回数据（请先在账号页校验登录态是否显示真实昵称，或按确认键重试）")
+        }
+        if (bodyText.isBlank()) {
+            val req = Request.Builder().url(urlObj)
+                .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                .header("Referer", DouyinEndpoints.baseOrigin())
+                .header("Accept", "application/json, text/plain, */*")
+                .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+                .apply {
+                    if (method == "POST") post((bodyJson ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    else get()
+                }.build()
+            runCatching {
+                httpClient.newCall(req).execute().use { r ->
+                    if (r.isSuccessful) bodyText = r.body?.string().orEmpty()
+                }
+            }.onFailure { err ->
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Api", "Direct OkHttp err=${err.message}")
+            }
+            if ((bodyText.isBlank() || bodyText.contains("verify_check", true)) && webBridge != null && !usedBridge) {
+                val bridgeBody = webBridge.signedFetch(rel, method, bodyJson, cookieHeader)
+                if (!bridgeBody.isNullOrBlank()) { bodyText = bridgeBody; usedBridge = true }
             }
         }
 
