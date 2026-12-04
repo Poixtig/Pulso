@@ -191,14 +191,16 @@ jobs:
               1,
           )
 
-          old_buf_vis = "\n".join([
-              '        if (showDelayedBufLoader) {',
-              '            Row(Modifier.align(Alignment.Center).background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {',
-              '                RiloNetworkBufferLoader(size = 20.dp)',
-              '                Text("缓冲中", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)',
-              '            }',
-              '        }',
-          ])
+          m_buf = re.search(r"        if\s*\(\s*showDelayedBufLoader\s*\)\s*\{", feed)
+          assert m_buf is not None, "showDelayedBufLoader if block not found"
+          bdepth, bpos = 1, m_buf.end()
+          while bpos < len(feed) and bdepth > 0:
+              if feed[bpos] == "{":
+                  bdepth += 1
+              elif feed[bpos] == "}":
+                  bdepth -= 1
+              bpos += 1
+          assert bdepth == 0, "Unbalanced braces in showDelayedBufLoader"
           new_buf_vis = "\n".join([
               '        AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {',
               '            Row(Modifier.background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {',
@@ -207,8 +209,7 @@ jobs:
               '            }',
               '        }',
           ])
-          assert old_buf_vis in feed, "showDelayedBufLoader block not found"
-          feed = feed.replace(old_buf_vis, new_buf_vis, 1)
+          feed = feed[:m_buf.start()] + new_buf_vis + feed[bpos:]
 
           feed = feed.replace(
               'val frac = (playerState.positionMs.toFloat() / dur).coerceIn(0f, 1f)',
