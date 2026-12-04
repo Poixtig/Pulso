@@ -1,0 +1,559 @@
+name: Apply v0.9.0
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply v0.9.0 patches
+        shell: python3 {0}
+        run: |
+          import json, os, re
+
+          def rd(p):
+              with open(p, "r", encoding="utf-8") as f:
+                  return f.read()
+
+          def wr(p, s):
+              if os.path.dirname(p):
+                  os.makedirs(os.path.dirname(p), exist_ok=True)
+              with open(p, "w", encoding="utf-8") as f:
+                  f.write(s)
+
+          # 1. Rewrite DouyinExploreApi.kt: route ALL explore APIs through DouyinWebBridge.signedFetch
+          exp_p = "app/src/main/java/com/poixtig/rilo/data/api/DouyinExploreApi.kt"
+          exp_lines = [
+              'package com.poixtig.rilo.data.api',
+              '',
+              'import com.poixtig.rilo.data.prefs.VideoCodecPref',
+              'import com.poixtig.rilo.data.prefs.VideoQualityPref',
+              'import com.poixtig.rilo.diag.RiloDiagnostics',
+              'import kotlinx.coroutines.Dispatchers',
+              'import kotlinx.coroutines.withContext',
+              'import kotlinx.serialization.json.Json',
+              'import kotlinx.serialization.json.JsonArray',
+              'import kotlinx.serialization.json.JsonObject',
+              'import kotlinx.serialization.json.booleanOrNull',
+              'import kotlinx.serialization.json.contentOrNull',
+              'import kotlinx.serialization.json.intOrNull',
+              'import kotlinx.serialization.json.jsonObject',
+              'import kotlinx.serialization.json.jsonPrimitive',
+              'import kotlinx.serialization.json.longOrNull',
+              'import java.net.URLEncoder',
+              '',
+              'data class AuthorProfileInfo(',
+              '    val secUid: String,',
+              '    val nickname: String,',
+              '    val signature: String = "",',
+              '    val followerCount: Long = 0L,',
+              '    val totalFavorited: Long = 0L,',
+              '    val awemeCount: Int = 0',
+              ')',
+              '',
+              'data class ExplorePageResult(',
+              '    val items: List<ShortVideoItem>,',
+              '    val nextCursor: Long = 0L,',
+              '    val hasMore: Boolean = false,',
+              '    val errorHint: String? = null',
+              ')',
+              '',
+              'object DouyinExploreApi {',
+              '    private val json = Json { ignoreUnknownKeys = true; isLenient = true }',
+              '    private fun enc(s: String): String = runCatching { URLEncoder.encode(s, "UTF-8") }.getOrDefault(s)',
+              '',
+              '    suspend fun fetchComments(',
+              '        webBridge: DouyinWebBridge,',
+              '        sessionManager: DouyinSessionManager,',
+              '        awemeId: String',
+              '    ): List<String> = withContext(Dispatchers.IO) {',
+              '        if (awemeId.isBlank()) return@withContext emptyList()',
+              '        val ck = sessionManager.buildEffectiveCookieHeader()',
+              '        val webid = sessionManager.getOrCreateWebId()',
+              '        val rel = "/aweme/v1/web/comment/list/?device_platform=webapp&aid=6383&aweme_id=${enc(awemeId)}&cursor=0&count=20&webid=${enc(webid)}"',
+              '        val body = webBridge.signedFetch(rel, "GET", null, ck).orEmpty()',
+              '        if (body.isBlank()) return@withContext emptyList()',
+              '        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return@withContext emptyList()',
+              '        val arr = root["comments"] as? JsonArray ?: return@withContext emptyList()',
+              '        val list = arr.mapNotNull { el -> (el as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() && it.length <= 42 } }',
+              '        RiloDiagnostics.log("Explore", "Comments aweme=${awemeId.takeLast(6)} count=${list.size}")',
+              '        list',
+              '    }',
+              '',
+              '    suspend fun fetchAuthorProfile(',
+              '        webBridge: DouyinWebBridge,',
+              '        sessionManager: DouyinSessionManager,',
+              '        secUid: String',
+              '    ): AuthorProfileInfo? = withContext(Dispatchers.IO) {',
+              '        if (secUid.isBlank()) return@withContext null',
+              '        val ck = sessionManager.buildEffectiveCookieHeader()',
+              '        val rel = "/aweme/v1/web/user/profile/other/?device_platform=webapp&aid=6383&sec_user_id=${enc(secUid)}&source=channel_pc_web"',
+              '        val body = webBridge.signedFetch(rel, "GET", null, ck).orEmpty()',
+              '        if (body.isBlank()) return@withContext null',
+              '        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return@withContext null',
+              '        val u = root["user"] as? JsonObject ?: return@withContext null',
+              '        AuthorProfileInfo(',
+              '            secUid = secUid,',
+              '            nickname = u["nickname"]?.jsonPrimitive?.contentOrNull?.ifBlank { "抖音创作者" } ?: "抖音创作者",',
+              '            signature = u["signature"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),',
+              '            followerCount = u["follower_count"]?.jsonPrimitive?.longOrNull ?: u["mplatform_followers_count"]?.jsonPrimitive?.longOrNull ?: 0L,',
+              '            totalFavorited = u["total_favorited"]?.jsonPrimitive?.longOrNull ?: 0L,',
+              '            awemeCount = u["aweme_count"]?.jsonPrimitive?.intOrNull ?: 0',
+              '        )',
+              '    }',
+              '',
+              '    suspend fun fetchAuthorVideos(',
+              '        webBridge: DouyinWebBridge,',
+              '        sessionManager: DouyinSessionManager,',
+              '        feedApi: DouyinFeedApi,',
+              '        secUid: String,',
+              '        maxCursor: Long = 0L,',
+              '        qPref: VideoQualityPref = VideoQualityPref.AUTO,',
+              '        cPref: VideoCodecPref = VideoCodecPref.AUTO',
+              '    ): ExplorePageResult = withContext(Dispatchers.IO) {',
+              '        if (secUid.isBlank()) return@withContext ExplorePageResult(emptyList(), errorHint = "当前视频缺少作者 ID")',
+              '        val ck = sessionManager.buildEffectiveCookieHeader()',
+              '        val rel = "/aweme/v1/web/aweme/post/?device_platform=webapp&aid=6383&sec_user_id=${enc(secUid)}&max_cursor=$maxCursor&count=18&publish_video_strategy_type=2"',
+              '        val body = webBridge.signedFetch(rel, "GET", null, ck).orEmpty()',
+              '        if (body.isBlank()) {',
+              '            RiloDiagnostics.log("Explore", "AuthorPost empty body (cursor=$maxCursor)")',
+              '            return@withContext ExplorePageResult(emptyList(), errorHint = "作者作品接口暂未返回数据（如未登录可尝试扫码登录后重试）")',
+              '        }',
+              '        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()',
+              '            ?: return@withContext ExplorePageResult(emptyList(), errorHint = "作者作品数据解析失败")',
+              '        val sc = root["status_code"]?.jsonPrimitive?.intOrNull ?: -1',
+              '        val arr = root["aweme_list"] as? JsonArray',
+              '        val items = arr?.mapNotNull { el -> (el as? JsonObject)?.let { feedApi.parseAweme(it, qPref, cPref) } }.orEmpty()',
+              '        val nextCur = root["max_cursor"]?.jsonPrimitive?.longOrNull ?: 0L',
+              '        val hasMore = (root["has_more"]?.jsonPrimitive?.intOrNull == 1) || (root["has_more"]?.jsonPrimitive?.booleanOrNull == true)',
+              '        RiloDiagnostics.log("Explore", "AuthorPost sc=$sc items=${items.size} hasMore=$hasMore nextCur=$nextCur")',
+              '        val hint = if (items.isEmpty()) {',
+              '            if (maxCursor > 0L) "未登录状态下仅支持查看该作者第一页作品，登录后可浏览全部作品" else "该作者暂无公开视频作品或触发安全校验（code=$sc）"',
+              '        } else null',
+              '        ExplorePageResult(items = items, nextCursor = nextCur, hasMore = hasMore && items.isNotEmpty(), errorHint = hint)',
+              '    }',
+              '',
+              '    suspend fun fetchMixVideos(',
+              '        webBridge: DouyinWebBridge,',
+              '        sessionManager: DouyinSessionManager,',
+              '        feedApi: DouyinFeedApi,',
+              '        mixId: String,',
+              '        cursor: Long = 0L,',
+              '        qPref: VideoQualityPref = VideoQualityPref.AUTO,',
+              '        cPref: VideoCodecPref = VideoCodecPref.AUTO',
+              '    ): ExplorePageResult = withContext(Dispatchers.IO) {',
+              '        if (mixId.isBlank()) return@withContext ExplorePageResult(emptyList(), errorHint = "当前视频不属于任何作品合集")',
+              '        val ck = sessionManager.buildEffectiveCookieHeader()',
+              '        val rel = "/aweme/v1/web/mix/aweme/?device_platform=webapp&aid=6383&mix_id=${enc(mixId)}&cursor=$cursor&count=20"',
+              '        val body = webBridge.signedFetch(rel, "GET", null, ck).orEmpty()',
+              '        if (body.isBlank()) {',
+              '            RiloDiagnostics.log("Explore", "MixAweme empty body (cursor=$cursor)")',
+              '            return@withContext ExplorePageResult(emptyList(), errorHint = "合集剧集接口暂未返回数据（请稍后重试或扫码登录）")',
+              '        }',
+              '        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()',
+              '            ?: return@withContext ExplorePageResult(emptyList(), errorHint = "合集剧集数据解析失败")',
+              '        val sc = root["status_code"]?.jsonPrimitive?.intOrNull ?: -1',
+              '        val arr = root["aweme_list"] as? JsonArray',
+              '        val items = arr?.mapNotNull { el -> (el as? JsonObject)?.let { feedApi.parseAweme(it, qPref, cPref) } }.orEmpty()',
+              '        val nextCur = root["cursor"]?.jsonPrimitive?.longOrNull ?: (cursor + items.size)',
+              '        val hasMore = (root["has_more"]?.jsonPrimitive?.intOrNull == 1) || (root["has_more"]?.jsonPrimitive?.booleanOrNull == true)',
+              '        RiloDiagnostics.log("Explore", "MixAweme sc=$sc items=${items.size} hasMore=$hasMore nextCur=$nextCur")',
+              '        val hint = if (items.isEmpty()) "暂未获取到合集剧集列表（code=$sc）" else null',
+              '        ExplorePageResult(items = items, nextCursor = nextCur, hasMore = hasMore && items.isNotEmpty(), errorHint = hint)',
+              '    }',
+              '}',
+          ]
+          wr(exp_p, "\n".join(exp_lines) + "\n")
+          print("OK: Rewrote DouyinExploreApi.kt")
+
+          # 2. Patch RiloDanmakuOverlay.kt: pass app.webBridge to fetchComments
+          dm_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloDanmakuOverlay.kt"
+          dm = rd(dm_p)
+          dm = dm.replace(
+              "DouyinExploreApi.fetchComments(app.httpClient, app.sessionManager, awemeId)",
+              "DouyinExploreApi.fetchComments(app.webBridge, app.sessionManager, awemeId)",
+              1,
+          )
+          wr(dm_p, dm)
+          print("OK: Patched RiloDanmakuOverlay.kt")
+          # 3. Rewrite RiloExploreDrawer.kt: Author Profile header + Mix episode list + pagination + BackHandler
+          ed_p = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloExploreDrawer.kt"
+          ed_lines = [
+              'package com.poixtig.rilo.ui.drawer',
+              '',
+              'import android.view.KeyEvent',
+              'import androidx.activity.compose.BackHandler',
+              'import androidx.compose.foundation.background',
+              'import androidx.compose.foundation.border',
+              'import androidx.compose.foundation.focusable',
+              'import androidx.compose.foundation.layout.Arrangement',
+              'import androidx.compose.foundation.layout.Box',
+              'import androidx.compose.foundation.layout.Column',
+              'import androidx.compose.foundation.layout.Row',
+              'import androidx.compose.foundation.layout.Spacer',
+              'import androidx.compose.foundation.layout.fillMaxHeight',
+              'import androidx.compose.foundation.layout.fillMaxSize',
+              'import androidx.compose.foundation.layout.fillMaxWidth',
+              'import androidx.compose.foundation.layout.height',
+              'import androidx.compose.foundation.layout.padding',
+              'import androidx.compose.foundation.layout.width',
+              'import androidx.compose.foundation.lazy.LazyColumn',
+              'import androidx.compose.foundation.lazy.itemsIndexed',
+              'import androidx.compose.foundation.shape.RoundedCornerShape',
+              'import androidx.compose.runtime.Composable',
+              'import androidx.compose.runtime.LaunchedEffect',
+              'import androidx.compose.runtime.getValue',
+              'import androidx.compose.runtime.mutableStateOf',
+              'import androidx.compose.runtime.remember',
+              'import androidx.compose.runtime.setValue',
+              'import androidx.compose.ui.Alignment',
+              'import androidx.compose.ui.Modifier',
+              'import androidx.compose.ui.focus.FocusRequester',
+              'import androidx.compose.ui.focus.focusRequester',
+              'import androidx.compose.ui.focus.onFocusChanged',
+              'import androidx.compose.ui.graphics.Color',
+              'import androidx.compose.ui.input.key.KeyEventType',
+              'import androidx.compose.ui.input.key.onPreviewKeyEvent',
+              'import androidx.compose.ui.input.key.type',
+              'import androidx.compose.ui.text.font.FontWeight',
+              'import androidx.compose.ui.text.style.TextOverflow',
+              'import androidx.compose.ui.unit.dp',
+              'import androidx.compose.ui.unit.sp',
+              'import androidx.tv.material3.ExperimentalTvMaterial3Api',
+              'import androidx.tv.material3.Text',
+              'import com.poixtig.rilo.brand.RiloNetworkBufferLoader',
+              'import com.poixtig.rilo.data.api.AuthorProfileInfo',
+              'import com.poixtig.rilo.data.api.ShortVideoItem',
+              'import com.poixtig.rilo.ui.theme.RiloColors',
+              'import kotlinx.coroutines.delay',
+              '',
+              'private fun fmtStat(n: Long): String = when {',
+              '    n >= 100_000_000L -> String.format("%.1f亿", n / 100_000_000f)',
+              '    n >= 10_000L -> String.format("%.1fw", n / 10_000f)',
+              '    else -> n.toString()',
+              '}',
+              '',
+              'private fun fmtDur(ms: Long): String {',
+              '    val s = (ms / 1000L).coerceAtLeast(0L)',
+              '    return String.format("%02d:%02d", s / 60, s % 60)',
+              '}',
+              '',
+              '@OptIn(ExperimentalTvMaterial3Api::class)',
+              '@Composable',
+              'fun RiloExploreDrawer(',
+              '    title: String,',
+              '    authorProfile: AuthorProfileInfo? = null,',
+              '    isMixMode: Boolean = false,',
+              '    currentAwemeId: String = "",',
+              '    items: List<ShortVideoItem>,',
+              '    isLoading: Boolean,',
+              '    isLoadingMore: Boolean = false,',
+              '    hasMore: Boolean = false,',
+              '    error: String?,',
+              '    onSelect: (Int) -> Unit,',
+              '    onLoadMore: () -> Unit = {},',
+              '    onDismiss: () -> Unit',
+              ') {',
+              '    BackHandler(enabled = true) { onDismiss() }',
+              '    val firstFocus = remember { FocusRequester() }',
+              '    val emptyFocus = remember { FocusRequester() }',
+              '    LaunchedEffect(items.isEmpty(), isLoading, error) {',
+              '        delay(60)',
+              '        if (!isLoading && items.isNotEmpty()) runCatching { firstFocus.requestFocus() }',
+              '        else runCatching { emptyFocus.requestFocus() }',
+              '    }',
+              '    Box(',
+              '        modifier = Modifier.fillMaxSize()',
+              '            .focusRequester(emptyFocus).focusable()',
+              '            .background(Color(0x990A0C0F))',
+              '            .onPreviewKeyEvent { ev ->',
+              '                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {',
+              '                    onDismiss(); true',
+              '                } else false',
+              '            }',
+              '    ) {',
+              '        Column(',
+              '            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp)',
+              '                .background(Color(0xF511141B))',
+              '                .border(1.dp, Color(0x28FFFFFF))',
+              '                .padding(horizontal = 24.dp, vertical = 22.dp)',
+              '        ) {',
+              '            Text(title, color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)',
+              '            if (authorProfile != null) {',
+              '                Spacer(Modifier.height(6.dp))',
+              '                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {',
+              '                    Text("粉丝 ${fmtStat(authorProfile.followerCount)}", color = RiloColors.TextSecondary, fontSize = 12.sp)',
+              '                    Text("获赞 ${fmtStat(authorProfile.totalFavorited)}", color = RiloColors.TextSecondary, fontSize = 12.sp)',
+              '                    if (authorProfile.awemeCount > 0) Text("作品 ${authorProfile.awemeCount}", color = RiloColors.TextSecondary, fontSize = 12.sp)',
+              '                }',
+              '                if (authorProfile.signature.isNotBlank()) {',
+              '                    Spacer(Modifier.height(5.dp))',
+              '                    Text(authorProfile.signature, color = RiloColors.TextMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)',
+              '                }',
+              '            }',
+              '            Spacer(Modifier.height(6.dp))',
+              '            Text("按确认键立即进入连播 · 返回键随时退出", color = RiloColors.TextMuted, fontSize = 11.sp)',
+              '            Spacer(Modifier.height(14.dp))',
+              '            if (isLoading) {',
+              '                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {',
+              '                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '                        RiloNetworkBufferLoader(size = 24.dp)',
+              '                        Text("正在加载列表...", color = RiloColors.TextSecondary, fontSize = 13.sp)',
+              '                    }',
+              '                }',
+              '            } else if (!error.isNullOrBlank() && items.isEmpty()) {',
+              '                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {',
+              '                    Text(error, color = Color(0xFFFF7A70), fontSize = 13.sp)',
+              '                }',
+              '            } else if (items.isEmpty()) {',
+              '                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {',
+              '                    Text("暂无可播放视频", color = RiloColors.TextSecondary, fontSize = 13.sp)',
+              '                }',
+              '            } else {',
+              '                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {',
+              '                    itemsIndexed(items) { idx, item ->',
+              '                        var focused by remember { mutableStateOf(false) }',
+              '                        val isCur = item.awemeId == currentAwemeId',
+              '                        val mod = if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier',
+              '                        Row(',
+              '                            modifier = mod.fillMaxWidth()',
+              '                                .onFocusChanged { focused = it.isFocused }',
+              '                                .focusable()',
+              '                                .background(if (focused) Color(0xFF262C3A) else if (isCur) Color(0xFF1E222E) else Color(0xFF171B24), RoundedCornerShape(10.dp))',
+              '                                .border(1.2.dp, if (focused) Color.White else if (isCur) RiloColors.CinemaRed.copy(alpha = 0.7f) else Color(0x1EFFFFFF), RoundedCornerShape(10.dp))',
+              '                                .onPreviewKeyEvent { ev ->',
+              '                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {',
+              '                                        onSelect(idx); true',
+              '                                    } else false',
+              '                                }',
+              '                                .padding(horizontal = 14.dp, vertical = 11.dp),',
+              '                            verticalAlignment = Alignment.CenterVertically',
+              '                        ) {',
+              '                            val badge = if (isMixMode) "第${if (item.mixCurrentEpisode > 0) item.mixCurrentEpisode else idx + 1}集" else "${idx + 1}."',
+              '                            Text(badge, color = if (focused || isCur) RiloColors.CinemaRed else RiloColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)',
+              '                            Spacer(Modifier.width(10.dp))',
+              '                            Column(Modifier.weight(1f)) {',
+              '                                Text(item.desc.ifBlank { "@${item.authorName} 的作品" }, color = RiloColors.TextPrimary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)',
+              '                                Spacer(Modifier.height(4.dp))',
+              '                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {',
+              '                                    if (item.durationMs > 0L) Text(fmtDur(item.durationMs), color = RiloColors.TextMuted, fontSize = 11.sp)',
+              '                                    if (item.likeCount > 0L) Text("${fmtStat(item.likeCount)} 赞", color = RiloColors.TextMuted, fontSize = 11.sp)',
+              '                                    if (isCur) Text("当前播放", color = RiloColors.CinemaRed, fontSize = 11.sp, fontWeight = FontWeight.Medium)',
+              '                                }',
+              '                            }',
+              '                        }',
+              '                    }',
+              '                    if (hasMore) {',
+              '                        item {',
+              '                            var moreFocused by remember { mutableStateOf(false) }',
+              '                            Box(',
+              '                                modifier = Modifier.fillMaxWidth()',
+              '                                    .onFocusChanged { moreFocused = it.isFocused }',
+              '                                    .focusable()',
+              '                                    .background(if (moreFocused) RiloColors.CinemaRed else Color(0xFF1F2430), RoundedCornerShape(10.dp))',
+              '                                    .border(1.2.dp, if (moreFocused) Color.White else Color(0x26FFFFFF), RoundedCornerShape(10.dp))',
+              '                                    .onPreviewKeyEvent { ev ->',
+              '                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {',
+              '                                            if (!isLoadingMore) onLoadMore(); true',
+              '                                        } else false',
+              '                                    }',
+              '                                    .padding(vertical = 11.dp),',
+              '                                contentAlignment = Alignment.Center',
+              '                            ) {',
+              '                                Text(if (isLoadingMore) "正在加载更多..." else "加载更多", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)',
+              '                            }',
+              '                        }',
+              '                    }',
+              '                }',
+              '            }',
+              '        }',
+              '    }',
+              '}',
+          ]
+          wr(ed_p, "\n".join(ed_lines) + "\n")
+          print("OK: Rewrote RiloExploreDrawer.kt")
+          # 4. Patch RiloFeedUi.kt: wire signed Author Profile/Works + Mix + pagination + sub-feed back-stack return
+          feed_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          feed = rd(feed_p)
+
+          old_exp_fields = "\n".join([
+              '    val exploreTitle: String? = null,',
+              '    val exploreItems: List<ShortVideoItem> = emptyList(),',
+              '    val isLoadingExplore: Boolean = false,',
+              '    val exploreError: String? = null,',
+          ])
+          new_exp_fields = "\n".join([
+              '    val exploreTitle: String? = null,',
+              '    val exploreAuthorProfile: com.poixtig.rilo.data.api.AuthorProfileInfo? = null,',
+              '    val exploreIsMix: Boolean = false,',
+              '    val exploreItems: List<ShortVideoItem> = emptyList(),',
+              '    val isLoadingExplore: Boolean = false,',
+              '    val isLoadingMoreExplore: Boolean = false,',
+              '    val exploreHasMore: Boolean = false,',
+              '    val exploreError: String? = null,',
+              '    val activeSubFeedTitle: String? = null,',
+          ])
+          assert old_exp_fields in feed, "explore fields not found in FeedScreenState"
+          feed = feed.replace(old_exp_fields, new_exp_fields, 1)
+
+          m_dismiss = re.search(r"    fun dismissExploreDrawer\(\)[\s\S]*?(?=    fun logoutAndClearAll\()", feed)
+          assert m_dismiss is not None, "explore methods block not found in FeedViewModel"
+          new_exp_methods = "\n".join([
+              '    private var savedMainItems: List<ShortVideoItem>? = null',
+              '    private var savedMainIndex: Int = 0',
+              '    private var exploreTargetId: String = ""',
+              '    private var exploreNextCursor: Long = 0L',
+              '',
+              '    fun dismissExploreDrawer() {',
+              '        _screenState.value = _screenState.value.copy(',
+              '            exploreTitle = null, exploreAuthorProfile = null, exploreItems = emptyList(),',
+              '            isLoadingExplore = false, isLoadingMoreExplore = false, exploreHasMore = false, exploreError = null',
+              '        )',
+              '    }',
+              '    fun exitSubFeedIfActive(): Boolean {',
+              '        val saved = savedMainItems ?: return false',
+              '        val idx = savedMainIndex.coerceIn(0, (saved.size - 1).coerceAtLeast(0))',
+              '        savedMainItems = null',
+              '        _screenState.value = _screenState.value.copy(items = saved, currentIndex = idx, activeSubFeedTitle = null, feedError = null)',
+              '        saved.getOrNull(idx)?.let { playAt(idx, it) }',
+              '        showToast("已返回推荐流")',
+              '        return true',
+              '    }',
+              '    fun playFromExplore(idx: Int) {',
+              '        val s = _screenState.value',
+              '        val list = s.exploreItems',
+              '        val target = list.getOrNull(idx) ?: return',
+              '        if (savedMainItems == null && s.items.isNotEmpty()) {',
+              '            savedMainItems = s.items',
+              '            savedMainIndex = s.currentIndex',
+              '        }',
+              '        val label = s.exploreTitle',
+              '        _screenState.value = s.copy(',
+              '            items = list, currentIndex = idx, drawerOpen = false,',
+              '            exploreTitle = null, exploreAuthorProfile = null, exploreItems = emptyList(),',
+              '            exploreHasMore = false, isLoadingMoreExplore = false,',
+              '            activeSubFeedTitle = label, feedError = null',
+              '        )',
+              '        playAt(idx, target)',
+              '    }',
+              '    fun openCurrentAuthorVideos(app: com.poixtig.rilo.RiloApp) {',
+              '        val cur = _screenState.value.items.getOrNull(_screenState.value.currentIndex) ?: return',
+              '        if (cur.authorId.isBlank()) { showToast("当前视频缺少作者 ID"); return }',
+              '        exploreTargetId = cur.authorId',
+              '        exploreNextCursor = 0L',
+              '        _screenState.value = _screenState.value.copy(',
+              '            drawerOpen = false, isUserPaused = false, hudVisible = false,',
+              '            exploreTitle = "@${cur.authorName} 的主页", exploreAuthorProfile = null, exploreIsMix = false,',
+              '            exploreItems = emptyList(), isLoadingExplore = true, isLoadingMoreExplore = false, exploreHasMore = false, exploreError = null',
+              '        )',
+              '        scope.launch {',
+              '            val s = preferences.settings.value',
+              '            val prof = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorProfile(app.webBridge, app.sessionManager, cur.authorId) }.getOrNull()',
+              '            val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.webBridge, app.sessionManager, app.feedApi, cur.authorId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取作者作品失败") }',
+              '            exploreNextCursor = page.nextCursor',
+              '            _screenState.value = _screenState.value.copy(',
+              '                exploreAuthorProfile = prof, exploreItems = page.items, isLoadingExplore = false,',
+              '                exploreHasMore = page.hasMore, exploreError = page.errorHint',
+              '            )',
+              '        }',
+              '    }',
+              '    fun openCurrentMixVideos(app: com.poixtig.rilo.RiloApp) {',
+              '        val cur = _screenState.value.items.getOrNull(_screenState.value.currentIndex) ?: return',
+              '        if (cur.mixId.isBlank()) { showToast("当前视频不属于任何合集"); return }',
+              '        exploreTargetId = cur.mixId',
+              '        exploreNextCursor = 0L',
+              '        _screenState.value = _screenState.value.copy(',
+              '            drawerOpen = false, isUserPaused = false, hudVisible = false,',
+              '            exploreTitle = "合集：${cur.mixName.ifBlank { "剧集列表" }}", exploreAuthorProfile = null, exploreIsMix = true,',
+              '            exploreItems = emptyList(), isLoadingExplore = true, isLoadingMoreExplore = false, exploreHasMore = false, exploreError = null',
+              '        )',
+              '        scope.launch {',
+              '            val s = preferences.settings.value',
+              '            val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.webBridge, app.sessionManager, app.feedApi, cur.mixId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取合集列表失败") }',
+              '            exploreNextCursor = page.nextCursor',
+              '            _screenState.value = _screenState.value.copy(',
+              '                exploreItems = page.items, isLoadingExplore = false,',
+              '                exploreHasMore = page.hasMore, exploreError = page.errorHint',
+              '            )',
+              '        }',
+              '    }',
+              '    fun loadMoreExplore(app: com.poixtig.rilo.RiloApp) {',
+              '        val st = _screenState.value',
+              '        if (st.isLoadingMoreExplore || !st.exploreHasMore || exploreTargetId.isBlank()) return',
+              '        _screenState.value = st.copy(isLoadingMoreExplore = true)',
+              '        scope.launch {',
+              '            val s = preferences.settings.value',
+              '            val page = if (st.exploreIsMix) {',
+              '                runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.webBridge, app.sessionManager, app.feedApi, exploreTargetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList()) }',
+              '            } else {',
+              '                runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.webBridge, app.sessionManager, app.feedApi, exploreTargetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList()) }',
+              '            }',
+              '            exploreNextCursor = page.nextCursor',
+              '            val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()',
+              '            val merged = _screenState.value.exploreItems + page.items.filter { it.awemeId !in existingIds }',
+              '            _screenState.value = _screenState.value.copy(',
+              '                exploreItems = merged, isLoadingMoreExplore = false, exploreHasMore = page.hasMore',
+              '            )',
+              '            if (page.items.isEmpty() && !page.errorHint.isNullOrBlank()) showToast(page.errorHint)',
+              '        }',
+              '    }',
+              '',
+          ])
+          feed = feed[:m_dismiss.start()] + new_exp_methods + feed[m_dismiss.end():]
+
+          old_back_start = '        if (s.seekBarActive) { _screenState.value = s.copy(seekBarActive = false); return true }'
+          new_back_start = old_back_start + '\n        if (s.activeSubFeedTitle != null) { return exitSubFeedIfActive() }'
+          assert old_back_start in feed, "handleBackPress seekBarActive line not found"
+          feed = feed.replace(old_back_start, new_back_start, 1)
+
+          old_next_load = '            if (s.items.size - n <= 8) loadMore(resetQueue = false)'
+          new_next_load = '            if (s.activeSubFeedTitle == null && s.items.size - n <= 8) loadMore(resetQueue = false)'
+          assert old_next_load in feed, "nextVideo <= 8 line not found"
+          feed = feed.replace(old_next_load, new_next_load, 1)
+
+          old_mount = 'screenState.exploreTitle?.let { et -> com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, error = screenState.exploreError, onSelect = { i -> viewModel.playFromExplore(i) }, onDismiss = { viewModel.dismissExploreDrawer() }) }'
+          new_mount = 'screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { i -> viewModel.playFromExplore(i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onDismiss = { viewModel.dismissExploreDrawer() }) }'
+          assert old_mount in feed, "RiloExploreDrawer mount line not found"
+          feed = feed.replace(old_mount, new_mount, 1)
+
+          old_ch_cap = '                    ObsidianCapsule(settings.activeChannel.label, accentDot = true)'
+          new_ch_cap = '                    ObsidianCapsule(screenState.activeSubFeedTitle?.let { "$it · 返回键回推荐" } ?: settings.activeChannel.label, accentDot = true)'
+          assert old_ch_cap in feed, "ObsidianCapsule channel line not found"
+          feed = feed.replace(old_ch_cap, new_ch_cap, 1)
+
+          wr(feed_p, feed)
+          print("OK: Patched RiloFeedUi.kt")
+
+          # 5. Bump version 0.9.0 (versionCode 21) + clean latest.json
+          gr = rd("app/build.gradle.kts").replace('?: "0.8.5"', '?: "0.9.0"').replace('?: 20', '?: 21')
+          wr("app/build.gradle.kts", gr)
+          latest = {
+              "tag": "v0.9.0",
+              "version": "0.9.0",
+              "versionCode": 21,
+              "apkName": "Rilo-0.9.0-tv-armeabi-v7a.apk",
+              "notes": "1. 正式打通「作者主页」：接入内置签名桥拉取作者真实资料（粉丝数/获赞数/作品数/简介）与作品列表，支持分页加载更多；\n2. 正式打通「作品合集连播」：通过签名桥拉取完整合集剧集列表（带集数标识、时长与点赞数），遥控器选集即可进入沉浸式顺序连播；\n3. 新增连播返回栈：在作者主页或合集内连播完毕后，按遥控器返回键自动回到原先刷到的推荐流位置，不丢失进度；\n4. 评论弹幕同步升级为签名桥拉取，开启弹幕即可实时加载作品真实评论。"
+          }
+          wr("latest.json", json.dumps(latest, ensure_ascii=False, indent=2) + "\n")
+          print("OK: Bumped to v0.9.0 (code 21)")
+
+      - name: Commit and push v0.9.0
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "v0.9.0: signed WebBridge Author Profile & Works, Collection Mix continuous playback with back-stack, and signed Comment Danmaku"
+          git push origin main
+
+      - name: Trigger Build TV APK v0.9.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run "Build Rilo TV (armeabi-v7a)" --ref main -f version_name="0.9.0"
