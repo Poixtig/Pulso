@@ -66,6 +66,9 @@ import com.poixtig.rilo.diag.RiloDiagnostics
 import com.poixtig.rilo.player.PlayerUiState
 import com.poixtig.rilo.player.SinglePlayerHost
 import com.poixtig.rilo.ui.drawer.DouyinQrLoginDialog
+import com.poixtig.rilo.ui.drawer.UpdateDialog
+import com.poixtig.rilo.update.RiloUpdater
+import com.poixtig.rilo.update.UpdateReleaseInfo
 import com.poixtig.rilo.ui.drawer.RiloSettingsDrawer
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.icons.MenuVectorIcon
@@ -103,6 +106,9 @@ data class FeedScreenState(
     val showExitDialog: Boolean = false,
     val showQrLogin: Boolean = false,
     val showLogsQr: Boolean = false,
+    val availableUpdate: UpdateReleaseInfo? = null,
+    val isDownloadingUpdate: Boolean = false,
+    val updateProgress: Int = 0,
     val toastMessage: String? = null,
     val centerActionSymbol: String? = null,
     val pairingUrl: String? = null,
@@ -253,6 +259,8 @@ class FeedViewModel(
             return
         }
         val playing = playerHost.togglePlayPause()
+        seekJob?.cancel()
+        _screenState.value = _screenState.value.copy(seekBarActive = false)
         if (playing) {
             showSym("play")
         } else {
@@ -294,6 +302,39 @@ class FeedViewModel(
         revealHud()
     }
 
+    fun checkForUpdates(httpClient: OkHttpClient, manual: Boolean = false) {
+        if (manual) showToast("正在通过国内加速镜像检查更新...")
+        scope.launch {
+            val res = RiloUpdater.checkLatestRelease(httpClient)
+            res.onSuccess { info ->
+                if (info != null) {
+                    _screenState.value = _screenState.value.copy(drawerOpen = false, availableUpdate = info)
+                } else if (manual) {
+                    showToast("当前已是最新版本")
+                }
+            }.onFailure { err ->
+                if (manual) showToast("检查更新失败：${err.message ?: "网络异常"}")
+            }
+        }
+    }
+    fun dismissUpdateDialog() { _screenState.value = _screenState.value.copy(availableUpdate = null, isDownloadingUpdate = false, updateProgress = 0) }
+    fun startUpdateDownload(ctx: Context, httpClient: OkHttpClient) {
+        val info = _screenState.value.availableUpdate ?: return
+        if (_screenState.value.isDownloadingUpdate) return
+        _screenState.value = _screenState.value.copy(isDownloadingUpdate = true, updateProgress = 0)
+        scope.launch {
+            val res = RiloUpdater.downloadApk(ctx, httpClient, info) { pct ->
+                _screenState.value = _screenState.value.copy(updateProgress = pct)
+            }
+            res.onSuccess { file ->
+                _screenState.value = _screenState.value.copy(isDownloadingUpdate = false, availableUpdate = null)
+                RiloUpdater.launchInstaller(ctx, file)
+            }.onFailure { err ->
+                _screenState.value = _screenState.value.copy(isDownloadingUpdate = false)
+                showToast("下载更新失败：${err.message ?: "请稍后重试"}")
+            }
+        }
+    }
     fun triggerLogUploadOrQr(ctx: Context, httpClient: OkHttpClient) {
         val report = RiloDiagnostics.buildReport(ctx)
         val logsUrl = lanCookieServer.start(scope)?.let { lanCookieServer.buildLogsUrl() }
@@ -399,7 +440,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 val code = ev.nativeKeyEvent.keyCode
                 if (code == KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent viewModel.handleBackPress()
                 if (code == KeyEvent.KEYCODE_MENU) { if (screenState.drawerOpen) viewModel.closeDrawer() else viewModel.openDrawer(); return@onPreviewKeyEvent true }
-                if (screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin) return@onPreviewKeyEvent false
+                if (screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null) return@onPreviewKeyEvent false
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> { viewModel.nextVideo(); true }
                     KeyEvent.KEYCODE_DPAD_UP -> { viewModel.previousVideo(); true }
@@ -443,8 +484,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
 
         // Unified vector Play/Pause center indicator (zero Emoji)
-        val showPausedBadge = !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
-        val showPlayPulse = screenState.centerActionSymbol == "play"
+        val showPausedBadge = !screenState.seekBarActive && !isSceneASwitching && !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
+        val showPlayPulse = !screenState.seekBarActive && !isSceneASwitching && screenState.centerActionSymbol == "play"
         AnimatedVisibility(
             visible = showPausedBadge || showPlayPulse,
             enter = fadeIn() + scaleIn(initialScale = 0.86f),
@@ -452,7 +493,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             modifier = Modifier.align(Alignment.Center)
         ) {
             Box(
-                Modifier.size(56.dp).background(Color(0xA60E1013), CircleShape).border(1.dp, Color(0x2EFFFFFF), CircleShape),
+                Modifier.size(52.dp).background(Color(0xA60E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (showPlayPulse) PlayVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.94f), 24.dp)
@@ -528,6 +569,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
         if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
         if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { viewModel.onQrLoginSuccess(it) }, onDismiss = { viewModel.closeQrLogin() })
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        LaunchedEffect(Unit) { delay(5_000L); val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.checkForUpdates(app.httpClient, manual = false) }
+        screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
     }
 }

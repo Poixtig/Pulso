@@ -149,7 +149,7 @@ class DouyinSessionManager(
                     text.contains("verify_check", true) -> CookieHealth.RISK_CONTROL
                     resp.isSuccessful && text.contains("\"status_code\":0") -> CookieHealth.VALID
                     text.contains("\"status_code\":8") -> CookieHealth.EXPIRED
-                    else -> CookieHealth.VALID
+                    else -> CookieHealth.EXPIRED
                 }
             }
         }.getOrElse { CookieHealth.EXPIRED }
@@ -379,7 +379,7 @@ class DouyinFeedApi(
         }
         val finalItems = if (channel == FeedChannel.FOLLOW) {
             val onlyFollowed = items.filter { it.followStatus >= 1 }
-            com.poixtig.rilo.diag.RiloDiagnostics.log("Follow", "raw=${items.size} followed=${onlyFollowed.size} droppedStrangers=${items.size - onlyFollowed.size}")
+            val ckKeys = cookieHeader.split(";").mapNotNull { it.trim().substringBefore("=", "").takeIf { k -> k.isNotBlank() } }.joinToString(","); com.poixtig.rilo.diag.RiloDiagnostics.log("Follow", "ckKeys=[$ckKeys]"); com.poixtig.rilo.diag.RiloDiagnostics.log("Follow", "raw=${items.size} followed=${onlyFollowed.size} droppedStrangers=${items.size - onlyFollowed.size}")
             if (items.isNotEmpty() && onlyFollowed.isEmpty()) {
                 throw FeedApiError.CookieRequired("关注接口仅返回推荐内容（未识别到有效登录态），请重新扫码登录")
             }
@@ -417,7 +417,9 @@ class DouyinFeedApi(
             },
             likeCount = st?.get("digg_count")?.jsonPrimitive?.longOrNull ?: 0L,
             commentCount = st?.get("comment_count")?.jsonPrimitive?.longOrNull ?: 0L,
-            collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L
+            collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L,
+                      createTimeSec = obj["create_time"]?.jsonPrimitive?.longOrNull ?: 0L,
+                      followStatus = a?.get("follow_status")?.jsonPrimitive?.intOrNull ?: 0
         )
     }
 

@@ -31,14 +31,15 @@ import androidx.compose.ui.unit.dp
 fun PlayVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
         val w = this.size.width; val h = this.size.height
+        val sw = (w * 0.085f).coerceAtLeast(2.0f)
         val path = Path().apply {
-            moveTo(w * 0.31f, h * 0.21f)
+            moveTo(w * 0.30f, h * 0.22f)
             lineTo(w * 0.78f, h * 0.50f)
-            lineTo(w * 0.31f, h * 0.79f)
+            lineTo(w * 0.30f, h * 0.78f)
             close()
         }
-        drawPath(path, color = color, style = Stroke(width = w * 0.08f, join = StrokeJoin.Round, cap = StrokeCap.Round))
-        drawPath(path, color = color, style = Fill)
+        drawPath(path, color = color, style = Stroke(width = sw, join = StrokeJoin.Round, cap = StrokeCap.Round))
+        drawCircle(Color(0xCCFF3B30), radius = sw * 0.65f, center = Offset(w * 0.78f, h * 0.50f))
     }
 }
 
@@ -46,11 +47,10 @@ fun PlayVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier
 fun PauseVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
         val w = this.size.width; val h = this.size.height
-        val barW = w * 0.16f; val barH = h * 0.56f
-        val top = (h - barH) / 2f
-        val r = CornerRadius(barW * 0.5f, barW * 0.5f)
-        drawRoundRect(color, Offset(w * 0.27f, top), Size(barW, barH), r)
-        drawRoundRect(color, Offset(w * 0.57f, top), Size(barW, barH), r)
+        val sw = (w * 0.095f).coerceAtLeast(2.2f)
+        drawLine(color, Offset(w * 0.34f, h * 0.24f), Offset(w * 0.34f, h * 0.76f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.66f, h * 0.24f), Offset(w * 0.66f, h * 0.76f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawCircle(Color(0xCCFF3B30), radius = sw * 0.60f, center = Offset(w * 0.66f, h * 0.76f))
     }
 }
 

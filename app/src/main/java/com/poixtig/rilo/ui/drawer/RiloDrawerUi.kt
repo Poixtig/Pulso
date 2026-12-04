@@ -279,7 +279,8 @@ fun RiloSettingsDrawer(
                     }
 
                     DrawerCategory.DIAGNOSTICS -> {
-                        DrawerRow("上报日志 / 扫码导出日志", if (screenState.showLogsQr) "已展开" else "点击获取", modifier = Modifier.focusRequester(subpageFirstFocus)) {
+                        DrawerRow("检查应用更新（国内镜像加速）", "v${BuildConfig.VERSION_NAME}", modifier = Modifier.focusRequester(subpageFirstFocus)) { val app = context.applicationContext as RiloApp; viewModel.checkForUpdates(app.httpClient, manual = true) }
+                                  DrawerRow("上报日志 / 扫码导出日志", if (screenState.showLogsQr) "已展开" else "点击获取") {
                             val app = context.applicationContext as RiloApp
                             viewModel.triggerLogUploadOrQr(context, app.httpClient)
                         }
