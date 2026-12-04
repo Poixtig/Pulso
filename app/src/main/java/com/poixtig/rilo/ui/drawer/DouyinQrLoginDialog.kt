@@ -105,7 +105,7 @@ fun DouyinQrLoginDialog(
         diagDetail = ""
         statusText = "步骤 1/2：正在准备访客参数并请求官方二维码..."
         val serviceUrl = DouyinEndpoints.baseOrigin()
-        val rootDomain = HttpUrl.parse(serviceUrl)?.host?.removePrefix("www.") ?: listOf("douyin", "com").joinToString(".")
+        val rootDomain = android.net.Uri.parse(serviceUrl).host?.removePrefix("www.") ?: listOf("douyin", "com").joinToString(".")
         val ssoHost = "sso.$rootDomain"
         val jar = SsoMemoryCookieJar(rootDomain)
         val ssoClient = app.httpClient.newBuilder()
