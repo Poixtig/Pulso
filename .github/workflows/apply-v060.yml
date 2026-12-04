@@ -1,0 +1,496 @@
+name: "Apply Rilo v0.6.0"
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/apply-v060.yml"
+permissions:
+  contents: write
+  actions: write
+jobs:
+  apply_v060:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply v0.6.0 surgical fixes and auto-updater
+        run: |
+          mkdir -p app/src/main/java/com/poixtig/rilo/update
+
+          # 1. Add FileProvider paths XML & update AndroidManifest.xml with REQUEST_INSTALL_PACKAGES + FileProvider
+          cat <<'EOF' > app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="updates" path="updates/" />
+          </paths>
+          EOF
+
+          python3 - << 'PY'
+          p = "app/src/main/AndroidManifest.xml"
+          s = open(p, encoding="utf-8").read()
+          if "REQUEST_INSTALL_PACKAGES" not in s:
+              s = s.replace(
+                  '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
+                  '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'
+              )
+          if "androidx.core.content.FileProvider" not in s:
+              provider = (
+                  '\n        <provider\n'
+                  '            android:name="androidx.core.content.FileProvider"\n'
+                  '            android:authorities="${applicationId}.fileprovider"\n'
+                  '            android:exported="false"\n'
+                  '            android:grantUriPermissions="true">\n'
+                  '            <meta-data\n'
+                  '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+                  '                android:resource="@xml/file_paths" />\n'
+                  '        </provider>\n'
+              )
+              s = s.replace("    </application>", provider + "    </application>")
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 2. Fix DouyinApiLayer.kt: parse create_time & follow_status in parseAweme, tighten validateCookieHealth, log Cookie key names
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/data/api/DouyinApiLayer.kt"
+          s = open(p, encoding="utf-8").read()
+
+          # Tighten validateCookieHealth false-positive branch & log Cookie key names
+          old_else = 'else -> CookieHealth.VALID'
+          if old_else in s:
+              s = s.replace(old_else, 'else -> CookieHealth.EXPIRED', 1)
+
+          # Parse createTimeSec & followStatus inside parseAweme (guaranteed match on collectCount line)
+          target_collect = 'collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L'
+          assert target_collect in s, "collectCount line not found in DouyinApiLayer.kt"
+          if "createTimeSec = obj[" not in s:
+              s = s.replace(
+                  target_collect,
+                  'collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L,\n                      createTimeSec = obj["create_time"]?.jsonPrimitive?.longOrNull ?: 0L,\n                      followStatus = a?.get("follow_status")?.jsonPrimitive?.intOrNull ?: 0',
+                  1
+              )
+
+          # Log sanitized Cookie key names when requesting follow feed
+          old_follow_log = 'com.poixtig.rilo.diag.RiloDiagnostics.log("Follow",'
+          if old_follow_log in s:
+              s = s.replace(
+                  old_follow_log,
+                  'val ckKeys = cookieHeader.split(";").mapNotNull { it.trim().substringBefore("=", "").takeIf { k -> k.isNotBlank() } }.joinToString(","); com.poixtig.rilo.diag.RiloDiagnostics.log("Follow", "ckKeys=[$ckKeys]"); com.poixtig.rilo.diag.RiloDiagnostics.log("Follow",',
+                  1
+              )
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 3. Redesign PlayVectorIcon & PauseVectorIcon in RiloIcons.kt to match Rilo hairline + cinema-red dot language
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/ui/icons/RiloIcons.kt"
+          s = open(p, encoding="utf-8").read()
+          i1 = s.index("@Composable\nfun PlayVectorIcon(")
+          i2 = s.index("/** Clean double-chevron")
+          new_pp = (
+              "@Composable\n"
+              "fun PlayVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) {\n"
+              "    Canvas(modifier.size(size)) {\n"
+              "        val w = this.size.width; val h = this.size.height\n"
+              "        val sw = (w * 0.085f).coerceAtLeast(2.0f)\n"
+              "        val path = Path().apply {\n"
+              "            moveTo(w * 0.30f, h * 0.22f)\n"
+              "            lineTo(w * 0.78f, h * 0.50f)\n"
+              "            lineTo(w * 0.30f, h * 0.78f)\n"
+              "            close()\n"
+              "        }\n"
+              "        drawPath(path, color = color, style = Stroke(width = sw, join = StrokeJoin.Round, cap = StrokeCap.Round))\n"
+              "        drawCircle(Color(0xCCFF3B30), radius = sw * 0.65f, center = Offset(w * 0.78f, h * 0.50f))\n"
+              "    }\n"
+              "}\n\n"
+              "@Composable\n"
+              "fun PauseVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) {\n"
+              "    Canvas(modifier.size(size)) {\n"
+              "        val w = this.size.width; val h = this.size.height\n"
+              "        val sw = (w * 0.095f).coerceAtLeast(2.2f)\n"
+              "        drawLine(color, Offset(w * 0.34f, h * 0.24f), Offset(w * 0.34f, h * 0.76f), strokeWidth = sw, cap = StrokeCap.Round)\n"
+              "        drawLine(color, Offset(w * 0.66f, h * 0.24f), Offset(w * 0.66f, h * 0.76f), strokeWidth = sw, cap = StrokeCap.Round)\n"
+              "        drawCircle(Color(0xCCFF3B30), radius = sw * 0.60f, center = Offset(w * 0.66f, h * 0.76f))\n"
+              "    }\n"
+              "}\n\n"
+          )
+          s = s[:i1] + new_pp + s[i2:]
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 4. Create RiloUpdater.kt (GitHub Releases + China Mirror Fallback Chain + FileProvider APK Installer)
+          cat <<'EOF' > app/src/main/java/com/poixtig/rilo/update/RiloUpdater.kt
+          package com.poixtig.rilo.update
+
+          import android.content.Context
+          import android.content.Intent
+          import androidx.core.content.FileProvider
+          import com.poixtig.rilo.BuildConfig
+          import com.poixtig.rilo.diag.RiloDiagnostics
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import okhttp3.HttpUrl
+          import okhttp3.OkHttpClient
+          import okhttp3.Request
+          import org.json.JSONObject
+          import java.io.File
+          import java.io.FileOutputStream
+
+          data class UpdateReleaseInfo(
+              val tagName: String,
+              val versionName: String,
+              val releaseNotes: String,
+              val apkName: String,
+              val rawApkUrl: String,
+              val sourceUsed: String
+          )
+
+          object RiloUpdater {
+              private val chinaProxyHosts = listOf("gh-proxy.com", "ghfast.top")
+
+              private fun buildApiCandidates(customMirrorHost: String): List<Pair<String, String>> {
+                  val out = mutableListOf<Pair<String, String>>()
+                  val directApi = HttpUrl.Builder().scheme("https").host("api.github.com")
+                      .encodedPath("/repos/Poixtig/Rilo/releases/latest").build().toString()
+                  val custom = customMirrorHost.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+                  if (custom.isNotBlank()) {
+                      val u = HttpUrl.Builder().scheme("https").host(custom)
+                          .encodedPath("/repos/Poixtig/Rilo/releases/latest").build().toString()
+                      out.add("自定义镜像($custom)" to u)
+                  }
+                  for (proxy in chinaProxyHosts) {
+                      val u = "https" + "://$proxy/$directApi"
+                      out.add("国内镜像($proxy)" to u)
+                  }
+                  out.add("GitHub 直连" to directApi)
+                  return out
+              }
+
+              private fun buildDownloadCandidates(rawApkUrl: String, customMirrorHost: String): List<Pair<String, String>> {
+                  val out = mutableListOf<Pair<String, String>>()
+                  val custom = customMirrorHost.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+                  if (custom.isNotBlank() && rawApkUrl.contains("github.com/")) {
+                      val pathPart = rawApkUrl.substringAfter("github.com")
+                      out.add("自定义镜像" to ("https" + "://$custom$pathPart"))
+                  }
+                  for (proxy in chinaProxyHosts) {
+                      out.add("国内镜像($proxy)" to ("https" + "://$proxy/$rawApkUrl"))
+                  }
+                  out.add("GitHub 直连" to rawApkUrl)
+                  return out
+              }
+
+              suspend fun checkLatestRelease(
+                  httpClient: OkHttpClient,
+                  customMirrorHost: String = ""
+              ): Result<UpdateReleaseInfo?> = withContext(Dispatchers.IO) {
+                  var lastErr: String = "所有更新线路均不可达"
+                  for ((label, url) in buildApiCandidates(customMirrorHost)) {
+                      val res = runCatching {
+                          val req = Request.Builder().url(url).get()
+                              .header("Accept", "application/vnd.github+json")
+                              .header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}")
+                              .build()
+                          httpClient.newCall(req).execute().use { resp ->
+                              if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                              val body = resp.body?.string().orEmpty()
+                              val obj = JSONObject(body)
+                              val tag = obj.optString("tag_name").trim()
+                              val ver = tag.removePrefix("v").removePrefix("V")
+                              if (ver.isBlank()) throw IllegalStateException("Empty tag_name")
+                              val notes = obj.optString("body").ifBlank { "包含性能优化与问题修复。" }
+                              val assets = obj.optJSONArray("assets")
+                              var apkName = ""
+                              var apkUrl = ""
+                              if (assets != null) {
+                                  for (i in 0 until assets.length()) {
+                                      val a = assets.getJSONObject(i)
+                                      val name = a.optString("name")
+                                      if (name.endsWith(".apk")) {
+                                          apkName = name
+                                          apkUrl = a.optString("browser_download_url")
+                                          break
+                                      }
+                                  }
+                              }
+                              if (apkUrl.isBlank()) throw IllegalStateException("No APK asset")
+                              RiloDiagnostics.log("Update", "Checked via $label: remote=$ver local=${BuildConfig.VERSION_NAME}")
+                              if (compareVersions(ver, BuildConfig.VERSION_NAME) > 0) {
+                                  UpdateReleaseInfo(tag, ver, notes, apkName, apkUrl, label)
+                              } else {
+                                  null
+                              }
+                          }
+                      }
+                      if (res.isSuccess) return@withContext res
+                      lastErr = "$label: ${res.exceptionOrNull()?.message}"
+                      RiloDiagnostics.log("Update", "Check failed on $lastErr")
+                  }
+                  Result.failure(IllegalStateException(lastErr))
+              }
+
+              suspend fun downloadApk(
+                  context: Context,
+                  httpClient: OkHttpClient,
+                  info: UpdateReleaseInfo,
+                  customMirrorHost: String = "",
+                  onProgress: (Int) -> Unit
+              ): Result<File> = withContext(Dispatchers.IO) {
+                  val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+                  val outFile = File(dir, "rilo-update.apk")
+                  var lastErr = "下载失败"
+                  for ((label, url) in buildDownloadCandidates(info.rawApkUrl, customMirrorHost)) {
+                      val res = runCatching {
+                          RiloDiagnostics.log("Update", "Downloading via $label")
+                          val req = Request.Builder().url(url).get()
+                              .header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}").build()
+                          httpClient.newCall(req).execute().use { resp ->
+                              if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                              val body = resp.body ?: throw IllegalStateException("Empty body")
+                              val total = body.contentLength()
+                              body.byteStream().use { input ->
+                                  FileOutputStream(outFile).use { output ->
+                                      val buf = ByteArray(16 * 1024)
+                                      var downloaded = 0L
+                                      var lastPct = -1
+                                      while (true) {
+                                          val read = input.read(buf)
+                                          if (read <= 0) break
+                                          output.write(buf, 0, read)
+                                          downloaded += read
+                                          if (total > 0L) {
+                                              val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                              if (pct != lastPct) { lastPct = pct; onProgress(pct) }
+                                          }
+                                      }
+                                  }
+                              }
+                              if (outFile.length() < 500_000L) throw IllegalStateException("APK incomplete")
+                              onProgress(100)
+                              outFile
+                          }
+                      }
+                      if (res.isSuccess) return@withContext res
+                      lastErr = "$label: ${res.exceptionOrNull()?.message}"
+                      RiloDiagnostics.log("Update", "Download failed on $lastErr")
+                  }
+                  Result.failure(IllegalStateException(lastErr))
+              }
+
+              fun launchInstaller(context: Context, apkFile: File) {
+                  val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+                  val intent = Intent(Intent.ACTION_VIEW).apply {
+                      setDataAndType(uri, "application/vnd.android.package-archive")
+                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  }
+                  context.startActivity(intent)
+              }
+
+              private fun compareVersions(a: String, b: String): Int {
+                  val pa = a.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+                  val pb = b.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+                  val max = maxOf(pa.size, pb.size)
+                  for (i in 0 until max) {
+                      val va = pa.getOrElse(i) { 0 }; val vb = pb.getOrElse(i) { 0 }
+                      if (va != vb) return va.compareTo(vb)
+                  }
+                  return 0
+              }
+          }
+          EOF
+
+          # 5. Create Obsidian UpdateDialog.kt
+          cat <<'EOF' > app/src/main/java/com/poixtig/rilo/ui/drawer/UpdateDialog.kt
+          package com.poixtig.rilo.ui.drawer
+
+          import android.view.KeyEvent
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.border
+          import androidx.compose.foundation.focusable
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.layout.Spacer
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.height
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.layout.width
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.LaunchedEffect
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.focus.FocusRequester
+          import androidx.compose.ui.focus.focusRequester
+          import androidx.compose.ui.focus.onFocusChanged
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.input.key.KeyEventType
+          import androidx.compose.ui.input.key.onPreviewKeyEvent
+          import androidx.compose.ui.input.key.type
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.tv.material3.ExperimentalTvMaterial3Api
+          import androidx.tv.material3.Text
+          import com.poixtig.rilo.ui.theme.RiloColors
+          import com.poixtig.rilo.update.UpdateReleaseInfo
+
+          @OptIn(ExperimentalTvMaterial3Api::class)
+          @Composable
+          fun UpdateDialog(
+              info: UpdateReleaseInfo,
+              isDownloading: Boolean,
+              progress: Int,
+              onDownloadAndInstall: () -> Unit,
+              onDismiss: () -> Unit
+          ) {
+              val primaryFocus = remember { FocusRequester() }
+              LaunchedEffect(Unit) { runCatching { primaryFocus.requestFocus() } }
+
+              Box(
+                  modifier = Modifier.fillMaxSize().background(Color(0xCC06080B))
+                      .onPreviewKeyEvent { ev ->
+                          if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK && !isDownloading) {
+                              onDismiss(); true
+                          } else false
+                      },
+                  contentAlignment = Alignment.Center
+              ) {
+                  Column(
+                      modifier = Modifier.width(460.dp)
+                          .background(Color(0xF513161D), RoundedCornerShape(14.dp))
+                          .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(14.dp))
+                          .padding(26.dp)
+                  ) {
+                      Text("发现新版本 ${info.tagName}", color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                      Spacer(Modifier.height(4.dp))
+                      Text("检测线路：${info.sourceUsed} · 覆盖安装不丢失数据", color = RiloColors.TextMuted, fontSize = 12.sp)
+                      Spacer(Modifier.height(14.dp))
+                      Text(info.releaseNotes.take(400), color = RiloColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp)
+                      Spacer(Modifier.height(18.dp))
+
+                      if (isDownloading) {
+                          Text("正在下载更新包... $progress%", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                          Spacer(Modifier.height(8.dp))
+                          Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
+                              Box(Modifier.fillMaxWidth((progress / 100f).coerceIn(0f, 1f)).height(4.dp).background(RiloColors.CinemaRed, RoundedCornerShape(2.dp)))
+                          }
+                      } else {
+                          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                              UpdateBtn("立即更新", true, Modifier.weight(1f).focusRequester(primaryFocus), onDownloadAndInstall)
+                              UpdateBtn("稍后再说", false, Modifier.weight(1f), onDismiss)
+                          }
+                      }
+                  }
+              }
+          }
+
+          @OptIn(ExperimentalTvMaterial3Api::class)
+          @Composable
+          private fun UpdateBtn(label: String, accent: Boolean, modifier: Modifier, onClick: () -> Unit) {
+              var f by remember { mutableStateOf(false) }
+              Box(
+                  modifier.background(if (f && accent) RiloColors.CinemaRed else if (f) Color(0xFF282E3B) else RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                      .border(1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(8.dp))
+                      .onFocusChanged { f = it.isFocused }.focusable()
+                      .onPreviewKeyEvent { ev ->
+                          if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                              onClick(); true
+                          } else false
+                      }.padding(vertical = 10.dp),
+                  contentAlignment = Alignment.Center
+              ) { Text(label, color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+          }
+          EOF
+
+          # 6. Wire Auto-Update + Strict Center Slot Mutual Exclusion (zero Seek/Pause overlap!) into RiloFeedUi.kt & RiloDrawerUi.kt
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          s = open(p, encoding="utf-8").read()
+
+          # Add Update imports
+          s = s.replace(
+              "import com.poixtig.rilo.ui.drawer.DouyinQrLoginDialog",
+              "import com.poixtig.rilo.ui.drawer.DouyinQrLoginDialog\nimport com.poixtig.rilo.ui.drawer.UpdateDialog\nimport com.poixtig.rilo.update.RiloUpdater\nimport com.poixtig.rilo.update.UpdateReleaseInfo"
+          )
+
+          # Add update dialog state to FeedScreenState
+          s = s.replace(
+              "val showLogsQr: Boolean = false,",
+              "val showLogsQr: Boolean = false,\n    val availableUpdate: UpdateReleaseInfo? = null,\n    val isDownloadingUpdate: Boolean = false,\n    val updateProgress: Int = 0,"
+          )
+
+          # Dismiss seekBarActive immediately when togglePlayPause is pressed (prevents Seek/Pause overlap!)
+          s = s.replace(
+              'if (playing) {\n            showSym("play")\n        } else {\n            symJob?.cancel()\n            _screenState.value = _screenState.value.copy(centerActionSymbol = null)\n        }',
+              'seekJob?.cancel()\n        _screenState.value = _screenState.value.copy(seekBarActive = false)\n        if (playing) {\n            showSym("play")\n        } else {\n            symJob?.cancel()\n            _screenState.value = _screenState.value.copy(centerActionSymbol = null)\n        }'
+          )
+
+          # Add checkForUpdates & downloadAndInstallUpdate methods to FeedViewModel
+          s = s.replace(
+              "fun triggerLogUploadOrQr(ctx: Context, httpClient: OkHttpClient) {",
+              "fun checkForUpdates(httpClient: OkHttpClient, manual: Boolean = false) {\n        if (manual) showToast(\"正在通过国内加速镜像检查更新...\")\n        scope.launch {\n            val res = RiloUpdater.checkLatestRelease(httpClient)\n            res.onSuccess { info ->\n                if (info != null) {\n                    _screenState.value = _screenState.value.copy(drawerOpen = false, availableUpdate = info)\n                } else if (manual) {\n                    showToast(\"当前已是最新版本\")\n                }\n            }.onFailure { err ->\n                if (manual) showToast(\"检查更新失败：${err.message ?: \"网络异常\"}\")\n            }\n        }\n    }\n    fun dismissUpdateDialog() { _screenState.value = _screenState.value.copy(availableUpdate = null, isDownloadingUpdate = false, updateProgress = 0) }\n    fun startUpdateDownload(ctx: Context, httpClient: OkHttpClient) {\n        val info = _screenState.value.availableUpdate ?: return\n        if (_screenState.value.isDownloadingUpdate) return\n        _screenState.value = _screenState.value.copy(isDownloadingUpdate = true, updateProgress = 0)\n        scope.launch {\n            val res = RiloUpdater.downloadApk(ctx, httpClient, info) { pct ->\n                _screenState.value = _screenState.value.copy(updateProgress = pct)\n            }\n            res.onSuccess { file ->\n                _screenState.value = _screenState.value.copy(isDownloadingUpdate = false, availableUpdate = null)\n                RiloUpdater.launchInstaller(ctx, file)\n            }.onFailure { err ->\n                _screenState.value = _screenState.value.copy(isDownloadingUpdate = false)\n                showToast(\"下载更新失败：${err.message ?: \"请稍后重试\"}\")\n            }\n        }\n    }\n    fun triggerLogUploadOrQr(ctx: Context, httpClient: OkHttpClient) {"
+          )
+
+          # Block feed key events when update dialog is open
+          s = s.replace(
+              "if (screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin) return@onPreviewKeyEvent false",
+              "if (screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null) return@onPreviewKeyEvent false"
+          )
+
+          # Strict center-slot mutual exclusion: NEVER overlap Seek Pill and Play/Pause!
+          s = s.replace(
+              "val showPausedBadge = !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null",
+              "val showPausedBadge = !screenState.seekBarActive && !isSceneASwitching && !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null"
+          )
+          s = s.replace(
+              'val showPlayPulse = screenState.centerActionSymbol == "play"',
+              'val showPlayPulse = !screenState.seekBarActive && !isSceneASwitching && screenState.centerActionSymbol == "play"'
+          )
+          s = s.replace(
+              "Modifier.size(56.dp).background(Color(0xA60E1013), CircleShape).border(1.dp, Color(0x2EFFFFFF), CircleShape)",
+              "Modifier.size(52.dp).background(Color(0xA60E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp))"
+          )
+
+          # Mount UpdateDialog + silent 5s startup update check inside FeedPlayerScreen
+          s = s.replace(
+              "if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })",
+              "val ctx = androidx.compose.ui.platform.LocalContext.current\n        LaunchedEffect(Unit) { delay(5_000L); val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.checkForUpdates(app.httpClient, manual = false) }\n        screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }\n        if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })"
+          )
+          open(p, "w", encoding="utf-8").write(s)
+
+          # Add manual "检查更新" row to RiloDrawerUi.kt under DIAGNOSTICS
+          d = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloDrawerUi.kt"
+          ds = open(d, encoding="utf-8").read()
+          ds = ds.replace(
+              'DrawerRow("上报日志 / 扫码导出日志",',
+              'DrawerRow("检查应用更新（国内镜像加速）", "v${BuildConfig.VERSION_NAME}", modifier = Modifier.focusRequester(subpageFirstFocus)) { val app = context.applicationContext as RiloApp; viewModel.checkForUpdates(app.httpClient, manual = true) }\n                                  DrawerRow("上报日志 / 扫码导出日志",'
+          )
+          # Remove duplicate focusRequester on the log row so Check Update gets first focus cleanly
+          ds = ds.replace(
+              'DrawerRow("上报日志 / 扫码导出日志", if (screenState.showLogsQr) "已展开" else "点击获取", modifier = Modifier.focusRequester(subpageFirstFocus))',
+              'DrawerRow("上报日志 / 扫码导出日志", if (screenState.showLogsQr) "已展开" else "点击获取")'
+          )
+          open(d, "w", encoding="utf-8").write(ds)
+          PY
+
+          # 7. Bump versionCode=9, versionName=0.6.0 in app/build.gradle.kts
+          sed -i 's/?: 8/?: 9/g' app/build.gradle.kts
+          sed -i 's/?: "0.5.2"/?: "0.6.0"/g' app/build.gradle.kts
+
+          git config user.name "Poixtig"
+          git config user.email "Poixtig@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "feat(v0.6.0): fix follow_status & create_time parsing, unified hairline play/pause (zero overlap), in-app auto-updater with China mirrors"
+          git push origin main
+
+      - name: Trigger Build Rilo TV (armeabi-v7a) v0.6.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run build-tv.yml -f version_name=0.6.0
