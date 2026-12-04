@@ -106,6 +106,7 @@ data class FeedScreenState(
     val seekBarActive: Boolean = false,
     val seekForward: Boolean = true,
     val seekSpeedLevel: Int = 1,
+    val seekStepSec: Float = 1.0f,
     val drawerOpen: Boolean = false,
     val showExitDialog: Boolean = false,
     val showQrLogin: Boolean = false,
@@ -296,13 +297,18 @@ class FeedViewModel(
     }
 
     fun seekStep(forward: Boolean, repeat: Int) {
-        val lvl = when { repeat >= 8 -> 3; repeat >= 3 -> 2; else -> 1 }
-        val step = when (lvl) { 3 -> 25_000L; 2 -> 12_000L; else -> 5_000L }
+        val rawDurMs = playerHost.uiState.value.durationMs.takeIf { it > 0L } ?: (_screenState.value.currentItem?.durationMs ?: 60_000L)
+        val durSec = (rawDurMs / 1000f).coerceAtLeast(10f)
+        val maxStepSec = (durSec * 0.04f).coerceIn(3.0f, 60.0f)
+        val slope = ((maxStepSec - 1.0f) / 14f).coerceAtLeast(0.35f)
+        val stepSec = (1.0f + repeat * slope).coerceIn(1.0f, maxStepSec)
+        val step = (stepSec * 1000f).toLong()
+        val lvl = when { stepSec >= maxStepSec * 0.65f -> 3; stepSec >= 2.2f -> 2; else -> 1 }
         lastSeekKeyMs = System.currentTimeMillis()
         seekEnteredBuffering = false
         playerHost.seekBy(if (forward) step else -step)
         hudJob?.cancel()
-        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, seekSpeedLevel = lvl, hudVisible = false)
+        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, seekSpeedLevel = lvl, seekStepSec = stepSec, hudVisible = false)
         seekJob?.cancel()
         seekJob = scope.launch {
             delay(2_200L)
@@ -589,14 +595,24 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val isBlockingFeedLoad = screenState.isLoadingFeed && (screenState.items.isEmpty() || !playerState.firstFrameRendered)
         val isSceneASwitching = !(playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered) && (isBlockingFeedLoad || (!playerState.firstFrameRendered && playerState.isBuffering))
         val isSceneBPlayingBuffer = !isSceneASwitching && playerState.firstFrameRendered && playerState.isBuffering
-        if (isSceneASwitching) {
+        var showDelayedSwitchLoader by remember { mutableStateOf(false) }
+        LaunchedEffect(isSceneASwitching) {
+            if (isSceneASwitching) { delay(450L); showDelayedSwitchLoader = true } else showDelayedSwitchLoader = false
+        }
+        var showDelayedBufLoader by remember { mutableStateOf(false) }
+        LaunchedEffect(isSceneBPlayingBuffer, screenState.seekBarActive) {
+            if (showDelayedBufLoader) { delay(450L); showDelayedBufLoader = true } else showDelayedBufLoader = false
+        }
+        if (showDelayedSwitchLoader) {
             Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 38.dp) }
         }
         AnimatedVisibility(visible = !isSceneASwitching && screenState.seekBarActive && playerState.isBuffering, enter = fadeIn(tween(120)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.Center)) {
             Row(Modifier.background(Color(0xA60E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val sMult = when (screenState.seekSpeedLevel) { 3 -> 3.0f; 2 -> 1.85f; else -> 1.0f }
-                val sTag = (if (screenState.seekForward) "+" else "-") + when (screenState.seekSpeedLevel) { 3 -> "25s"; 2 -> "12s"; else -> "5s" }
-                RiloTimelineLoader(forward = screenState.seekForward, width = 42.dp, height = 19.dp, speedMultiplier = sMult)
+                val sMult = (1.0f + (screenState.seekStepSec - 1.0f) * 0.16f).coerceIn(1.0f, 3.6f)
+                val tenths = (screenState.seekStepSec * 10f).toInt()
+                val numStr = if (tenths >= 100 || tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+                val sTag = (if (screenState.seekForward) "+" else "-") + "${numStr}s"
+                RiloTimelineLoader(forward = screenState.seekForward, width = 38.dp, height = 18.dp, speedMultiplier = sMult)
                 Text(sTag, color = RiloColors.CinemaRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
                 Text("${formatMs(playerState.positionMs)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
