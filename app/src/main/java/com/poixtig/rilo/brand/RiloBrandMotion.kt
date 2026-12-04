@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -130,30 +135,71 @@ fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 36.dp) {
  * Used strictly for mid-playback buffering, fast-forward/rewind, and dialog QR waiting.
  */
 @Composable
-fun RiloTimelineLoader(forward: Boolean = true, modifier: Modifier = Modifier, width: Dp = 44.dp, height: Dp = 20.dp) {
-    val transition = rememberInfiniteTransition(label = "rilo_scene_b_horizontal")
-    val phase by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(720, easing = LinearEasing), RepeatMode.Restart),
-        label = "horizontal_sprocket"
-    )
+fun RiloTimelineLoader(
+    forward: Boolean = true,
+    modifier: Modifier = Modifier,
+    width: Dp = 44.dp,
+    height: Dp = 20.dp,
+    speedMultiplier: Float = 1.0f
+) {
+    var phase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(speedMultiplier) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos > 0L) {
+                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    phase = (phase + dt * 1.45f * speedMultiplier.coerceIn(0.6f, 5.0f)) % 1f
+                }
+                lastNanos = now
+            }
+        }
+    }
     Canvas(modifier.size(width = width, height = height)) {
         val w = this.size.width; val h = this.size.height
-        val stripW = w * 0.86f; val stripH = h * 0.64f
+        val stripW = w * 0.88f; val stripH = h * 0.66f
         val left = (w - stripW) / 2f; val top = (h - stripH) / 2f
         val strokeW = (h * 0.085f).coerceAtLeast(1.6f)
         val radius = CornerRadius(stripH * 0.34f, stripH * 0.34f)
-        drawRoundRect(RiloColors.TextPrimary.copy(alpha = 0.50f), Offset(left, top), Size(stripW, stripH), radius, style = Stroke(width = strokeW))
-        drawLine(RiloColors.CinemaRed.copy(alpha = 0.78f), Offset(left + stripW * 0.26f, top + stripH + strokeW * 1.4f), Offset(left + stripW * 0.74f, top + stripH + strokeW * 1.4f), strokeW, StrokeCap.Round)
+        drawRoundRect(RiloColors.TextPrimary.copy(alpha = 0.48f), Offset(left, top), Size(stripW, stripH), radius, style = Stroke(width = strokeW))
+        val accentAlpha = (0.72f + (speedMultiplier - 1f) * 0.12f).coerceIn(0.72f, 1.0f)
+        drawLine(RiloColors.CinemaRed.copy(alpha = accentAlpha), Offset(left + stripW * 0.22f, top + stripH + strokeW * 1.35f), Offset(left + stripW * 0.78f, top + stripH + strokeW * 1.35f), strokeW, StrokeCap.Round)
         clipRect(left + strokeW, top + strokeW, left + stripW - strokeW, top + stripH - strokeW) {
-            val pitch = stripW / 3f; val tickW = strokeW * 1.25f; val tickH = stripH * 0.44f
+            val pitch = stripW / 3f; val tickW = strokeW * 1.3f; val tickH = stripH * 0.46f
             val tickTop = top + (stripH - tickH) / 2f; val tickCr = CornerRadius(tickW / 2f, tickW / 2f)
             for (idx in -1..3) {
                 val x = if (forward) left + (idx + phase) * pitch else left + (idx - phase + 1f) * pitch
                 val norm = ((x - left) / stripW).coerceIn(0f, 1f)
-                val fade = (1f - abs(norm - 0.5f) * 2f).coerceIn(0.18f, 0.78f)
-                drawRoundRect(RiloColors.TextPrimary.copy(alpha = fade), Offset(x, tickTop), Size(tickW, tickH), tickCr)
+                val fade = (1f - abs(norm - 0.5f) * 2f).coerceIn(0.18f, 0.92f)
+                val c = if (speedMultiplier >= 2.5f && fade > 0.65f) RiloColors.CinemaRed.copy(alpha = fade) else RiloColors.TextPrimary.copy(alpha = fade)
+                drawRoundRect(c, Offset(x, tickTop), Size(tickW, tickH), tickCr)
             }
         }
+    }
+}
+
+@Composable
+fun RiloNetworkBufferLoader(modifier: Modifier = Modifier, size: Dp = 22.dp) {
+    var deg by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos > 0L) {
+                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    deg = (deg + dt * 360f) % 360f
+                }
+                lastNanos = now
+            }
+        }
+    }
+    Canvas(modifier.size(size)) {
+        val stroke = (this.size.minDimension * 0.115f).coerceAtLeast(2.2f)
+        val inset = stroke / 2f
+        val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
+        val tl = Offset(inset, inset)
+        drawArc(RiloColors.TextPrimary.copy(alpha = 0.18f), 0f, 360f, false, tl, arcSize, style = Stroke(width = stroke))
+        drawArc(RiloColors.CinemaRed, deg, 108f, false, tl, arcSize, style = Stroke(width = stroke, cap = StrokeCap.Round))
+        drawArc(RiloColors.TextPrimary.copy(alpha = 0.65f), (deg + 195f) % 360f, 54f, false, tl, arcSize, style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round))
     }
 }

@@ -4,12 +4,12 @@ import android.annotation.SuppressLint
 import android.view.KeyEvent
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -31,8 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,7 +54,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.poixtig.rilo.RiloApp
-import com.poixtig.rilo.brand.RiloTimelineLoader
+import com.poixtig.rilo.brand.RiloNetworkBufferLoader
 import com.poixtig.rilo.data.api.DouyinEndpoints
 import com.poixtig.rilo.data.api.DouyinSessionManager
 import com.poixtig.rilo.diag.RiloDiagnostics
@@ -67,22 +65,48 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val AUTO_SELECT_QR_TAB_JS = """
+private const val QR_PAGE_FIT_AND_HOOK_JS = """
 (function(){
   try{
-    if(window.__riloQrTabClicked) return "done";
-    var nodes=document.querySelectorAll("div,span,li,button,a");
-    for(var i=0;i<nodes.length;i++){
-      var el=nodes[i];
-      var t=(el.innerText||"").trim();
-      if(t==="扫码登录" || t==="二维码登录"){
-        el.click();
-        window.__riloQrTabClicked=true;
-        return "clicked:"+t;
+    if(!window.__riloNetHooked){
+      window.__riloNetHooked=true;
+      var oOpen=XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open=function(m,u){this.__rUrl=String(u||"");return oOpen.apply(this,arguments);};
+      var oSend=XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send=function(){
+        var self=this;
+        this.addEventListener("load",function(){
+          if(self.__rUrl && self.__rUrl.indexOf("get_qrcode")>=0 && window.RiloQrDiag){
+            try{window.RiloQrDiag.onApiStatus("XHR "+self.status+": "+String(self.responseText||"").slice(0,90));}catch(e){}
+          }
+        });
+        return oSend.apply(this,arguments);
+      };
+      if(window.fetch){
+        var oFetch=window.fetch;
+        window.fetch=function(input,init){
+          var u=typeof input==="string"?input:(input&&input.url?input.url:"");
+          return oFetch.apply(this,arguments).then(function(resp){
+            if(u.indexOf("get_qrcode")>=0 && window.RiloQrDiag){
+              resp.clone().text().then(function(tx){try{window.RiloQrDiag.onApiStatus("FETCH "+resp.status+": "+tx.slice(0,90));}catch(e){}}).catch(function(){});
+            }
+            return resp;
+          });
+        };
       }
     }
-    return "none";
-  }catch(e){return "err:"+e.message;}
+    if(!document.getElementById("__rilo_qr_css")){
+      var st=document.createElement("style");st.id="__rilo_qr_css";
+      st.textContent="html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#fff!important;}body{zoom:0.78!important;}";
+      (document.head||document.documentElement).appendChild(st);
+    }
+    window.scrollTo(0,0);
+    var nodes=document.querySelectorAll("div,span,li,button,a");
+    for(var i=0;i<nodes.length;i++){
+      var t=(nodes[i].innerText||"").trim();
+      if((t==="扫码登录"||t==="二维码登录") && !window.__riloTabDone){nodes[i].click();window.__riloTabDone=true;}
+    }
+  }catch(e){}
 })();
 """
 
@@ -103,8 +127,8 @@ fun DouyinQrLoginDialog(
     val uiScope = rememberCoroutineScope()
     var pageReady by remember { mutableStateOf(false) }
     var loginCompleted by remember { mutableStateOf(false) }
-    var retryTick by remember { mutableIntStateOf(0) }
     var statusText by remember { mutableStateOf("正在加载抖音官方登录页，请稍候...") }
+    var apiDiag by remember { mutableStateOf("") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val closeFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
@@ -112,10 +136,18 @@ fun DouyinQrLoginDialog(
     var closeFocused by remember { mutableStateOf(false) }
 
     val origin = remember { DouyinEndpoints.baseOrigin() }
+    val rootDomain = remember { android.net.Uri.parse(origin).host?.removePrefix("www.") ?: listOf("douyin", "com").joinToString(".") }
     val serviceTarget = remember { DouyinEndpoints.apiUrl("/robots.txt").build().toString() }
     val loginPageUrl = remember { DouyinEndpoints.apiUrl("/login_page").addQueryParameter("service", serviceTarget).build().toString() }
 
     LaunchedEffect(Unit) { delay(80); runCatching { closeFocus.requestFocus() } }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { webViewRef?.stopLoading(); webViewRef?.destroy() }
+            webViewRef = null
+        }
+    }
 
     fun finishLogin(reason: String) {
         if (loginCompleted) return
@@ -130,7 +162,7 @@ fun DouyinQrLoginDialog(
         }
     }
 
-    LaunchedEffect(webViewRef, retryTick) {
+    LaunchedEffect(webViewRef) {
         val wv = webViewRef ?: return@LaunchedEffect
         while (isActive && !loginCompleted) {
             delay(1_500L)
@@ -139,9 +171,7 @@ fun DouyinQrLoginDialog(
                 finishLogin("auth_cookie")
                 break
             }
-            if (pageReady) {
-                wv.evaluateJavascript(AUTO_SELECT_QR_TAB_JS, null)
-            }
+            if (pageReady) wv.evaluateJavascript(QR_PAGE_FIT_AND_HOOK_JS, null)
         }
     }
 
@@ -156,16 +186,16 @@ fun DouyinQrLoginDialog(
         contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.width(740.dp).height(470.dp)
+            modifier = Modifier.width(760.dp).height(480.dp)
                 .background(Color(0xF5141821), RoundedCornerShape(18.dp))
                 .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
-                .padding(horizontal = 22.dp, vertical = 18.dp)
+                .padding(horizontal = 22.dp, vertical = 16.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("抖音 App 扫码登录", color = RiloColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(3.dp))
-                    Text(statusText, color = RiloColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (apiDiag.isNotBlank()) "$statusText｜$apiDiag" else statusText, color = RiloColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
@@ -176,7 +206,11 @@ fun DouyinQrLoginDialog(
                             .border(1.2.dp, if (retryFocused) Color.White else Color(0x28FFFFFF), RoundedCornerShape(9.dp))
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                    retryTick++; true
+                                    pageReady = false
+                                    apiDiag = ""
+                                    statusText = "正在重新加载官方登录页..."
+                                    webViewRef?.loadUrl(loginPageUrl)
+                                    true
                                 } else false
                             }
                             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -200,94 +234,93 @@ fun DouyinQrLoginDialog(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.White),
                 contentAlignment = Alignment.Center
             ) {
-                key(retryTick) {
-                    DisposableEffect(retryTick) {
-                        onDispose {
-                            runCatching { webViewRef?.stopLoading(); webViewRef?.destroy() }
-                            webViewRef = null
-                        }
-                    }
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { c ->
-                            val wv = WebView(c).apply {
-                                isFocusable = false
-                                isFocusableInTouchMode = false
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.databaseEnabled = true
-                                settings.useWideViewPort = true
-                                settings.loadWithOverviewMode = true
-                                settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                                settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
-                                        if (cm?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                                            RiloDiagnostics.log("QRLogin", "JS err: ${cm.message()?.take(100)}")
-                                        }
-                                        return true
-                                    }
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { c ->
+                        val wv = WebView(c).apply {
+                            isFocusable = false
+                            isFocusableInTouchMode = false
+                            setInitialScale(85)
+                            addJavascriptInterface(object {
+                                @JavascriptInterface
+                                fun onApiStatus(msg: String) {
+                                    RiloDiagnostics.log("QRLogin", "QR API: $msg")
+                                    uiScope.launch { apiDiag = msg.take(70) }
                                 }
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
-                                        val u = r?.url?.toString().orEmpty()
-                                        if (u.contains("/robots.txt")) { finishLogin("shouldOverride_robots"); return true }
-                                        return false
+                            }, "RiloQrDiag")
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.databaseEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            settings.cacheMode = WebSettings.LOAD_DEFAULT
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
+                                    if (cm?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                        RiloDiagnostics.log("QRLogin", "JS err: ${cm.message()?.take(100)}")
                                     }
-                                    override fun onPageStarted(v: WebView?, u: String?, f: android.graphics.Bitmap?) {
-                                        if (u?.contains("/robots.txt") == true) { finishLogin("pageStarted_robots"); return }
-                                    }
-                                    override fun onPageFinished(v: WebView?, u: String?) {
-                                        if (u?.contains("/robots.txt") == true) { finishLogin("pageFinished_robots"); return }
+                                    return true
+                                }
+                            }
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
+                                    val u = r?.url?.toString().orEmpty()
+                                    if (u.contains("/robots.txt")) { finishLogin("shouldOverride_robots"); return true }
+                                    return false
+                                }
+                                override fun onPageStarted(v: WebView?, u: String?, f: android.graphics.Bitmap?) {
+                                    if (u?.contains("/robots.txt") == true) { finishLogin("pageStarted_robots"); return }
+                                    v?.evaluateJavascript(QR_PAGE_FIT_AND_HOOK_JS, null)
+                                }
+                                override fun onPageFinished(v: WebView?, u: String?) {
+                                    if (u?.contains("/robots.txt") == true) { finishLogin("pageFinished_robots"); return }
+                                    pageReady = true
+                                    if (!loginCompleted) statusText = "请用手机「抖音 App」扫描下方官方二维码"
+                                    v?.evaluateJavascript(QR_PAGE_FIT_AND_HOOK_JS, null)
+                                }
+                                override fun onReceivedError(v: WebView?, r: WebResourceRequest?, e: WebResourceError?) {
+                                    if (r?.isForMainFrame == true && !loginCompleted) {
                                         pageReady = true
-                                        if (!loginCompleted) statusText = "请直接用手机「抖音 App」扫描下方官方二维码确认登录"
-                                        v?.evaluateJavascript(AUTO_SELECT_QR_TAB_JS, null)
+                                        statusText = "登录页加载失败（${e?.errorCode}），请按「刷新页面」"
+                                        RiloDiagnostics.log("QRLogin", "MainFrameErr ${e?.errorCode}:${e?.description}")
                                     }
-                                    override fun onReceivedError(v: WebView?, r: WebResourceRequest?, e: WebResourceError?) {
-                                        if (r?.isForMainFrame == true && !loginCompleted) {
-                                            statusText = "登录页加载失败（${e?.errorCode}），请按「刷新页面」"
-                                            RiloDiagnostics.log("QRLogin", "MainFrameErr ${e?.errorCode}:${e?.description}")
-                                        }
-                                    }
-                                    override fun onReceivedHttpError(v: WebView?, r: WebResourceRequest?, resp: WebResourceResponse?) {
-                                        if (r?.isForMainFrame == true && !loginCompleted) {
-                                            RiloDiagnostics.log("QRLogin", "MainFrameHttpErr HTTP_${resp?.statusCode}")
-                                        }
+                                }
+                                override fun onReceivedHttpError(v: WebView?, r: WebResourceRequest?, resp: WebResourceResponse?) {
+                                    if (r?.isForMainFrame == true && !loginCompleted) {
+                                        RiloDiagnostics.log("QRLogin", "MainFrameHttpErr HTTP_${resp?.statusCode}")
                                     }
                                 }
                             }
-                            webViewRef = wv
-                            pageReady = false
-                            loginCompleted = false
-                            statusText = "正在加载抖音官方登录页，请稍候..."
-                            val cm = CookieManager.getInstance()
-                            cm.setAcceptCookie(true)
-                            cm.setAcceptThirdPartyCookies(wv, true)
-                            cm.removeAllCookies {
-                                cm.flush()
-                                runCatching { WebStorage.getInstance().deleteAllData() }
-                                uiScope.launch {
-                                    val tw = withContext(Dispatchers.IO) { runCatching { app.sessionManager.ensureTtwid() }.getOrDefault("") }
-                                    if (tw.isNotBlank()) {
-                                        cm.setCookie(origin, "ttwid=$tw; Path=/; Secure")
-                                        cm.flush()
-                                    }
-                                    wv.loadUrl(loginPageUrl)
-                                }
-                            }
-                            wv
                         }
-                    )
-                }
+                        webViewRef = wv
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setAcceptThirdPartyCookies(wv, true)
+                        uiScope.launch {
+                            val tw = withContext(Dispatchers.IO) { runCatching { app.sessionManager.ensureTtwid() }.getOrDefault("") }
+                            if (tw.isNotBlank()) {
+                                val cStr = "ttwid=$tw; Domain=.$rootDomain; Path=/; Secure; SameSite=None"
+                                cm.setCookie(origin, cStr)
+                                cm.setCookie(okhttp3.HttpUrl.Builder().scheme("https").host("sso.$rootDomain").build().toString(), cStr)
+                                cm.flush()
+                            }
+                            wv.loadUrl(loginPageUrl)
+                        }
+                        wv
+                    }
+                )
                 if (!pageReady) {
-                    RiloTimelineLoader(width = 56.dp, height = 24.dp)
+                    RiloNetworkBufferLoader(size = 28.dp)
                 }
             }
             Spacer(Modifier.height(8.dp))

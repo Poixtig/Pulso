@@ -47,7 +47,8 @@ data class RiloSettings(
     val activeChannel: FeedChannel = FeedChannel.RECOMMEND,
     val danmakuEnabled: Boolean = false,
     val danmakuOpacity: Float = 0.7f,
-    val danmakuAreaRatio: Float = 0.35f
+    val danmakuAreaRatio: Float = 0.35f,
+    val showDetailsOnSwitch: Boolean = false
 ) {
     val hasUserCookie: Boolean get() = cookie.isNotBlank()
 }
@@ -88,7 +89,8 @@ class RiloPreferences(context: Context) {
             activeChannel = ch,
             danmakuEnabled = prefs.getBoolean("danmaku_enabled", false),
             danmakuOpacity = prefs.getFloat("danmaku_opacity", 0.7f).coerceIn(0.3f, 1.0f),
-            danmakuAreaRatio = prefs.getFloat("danmaku_area", 0.35f).coerceIn(0.25f, 0.5f)
+            danmakuAreaRatio = prefs.getFloat("danmaku_area", 0.35f).coerceIn(0.25f, 0.5f),
+            showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false)
         )
     }
 
@@ -107,7 +109,7 @@ class RiloPreferences(context: Context) {
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
             .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
-            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio)
+            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putBoolean("show_details_on_switch", u.showDetailsOnSwitch)
             .apply()
     }
 }

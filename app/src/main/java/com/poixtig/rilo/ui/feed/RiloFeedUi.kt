@@ -53,6 +53,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.poixtig.rilo.brand.RiloMiniLoader
+import com.poixtig.rilo.brand.RiloNetworkBufferLoader
 import com.poixtig.rilo.brand.RiloTimelineLoader
 import com.poixtig.rilo.data.api.CookieHealth
 import com.poixtig.rilo.data.api.FeedApiError
@@ -104,6 +105,7 @@ data class FeedScreenState(
     val isUserPaused: Boolean = false,
     val seekBarActive: Boolean = false,
     val seekForward: Boolean = true,
+    val seekSpeedLevel: Int = 1,
     val drawerOpen: Boolean = false,
     val showExitDialog: Boolean = false,
     val showQrLogin: Boolean = false,
@@ -271,6 +273,7 @@ class FeedViewModel(
             val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> list.getOrNull(index + off)?.videoUrl }
             playerHost.prebufferManager.prebufferQueue(nextUrls)
         }
+        if (preferences.settings.value.showDetailsOnSwitch) revealHud()
     }
 
     fun togglePlayPause() {
@@ -293,12 +296,13 @@ class FeedViewModel(
     }
 
     fun seekStep(forward: Boolean, repeat: Int) {
-        val step = when { repeat >= 8 -> 25_000L; repeat >= 3 -> 12_000L; else -> 5_000L }
+        val lvl = when { repeat >= 8 -> 3; repeat >= 3 -> 2; else -> 1 }
+        val step = when (lvl) { 3 -> 25_000L; 2 -> 12_000L; else -> 5_000L }
         lastSeekKeyMs = System.currentTimeMillis()
         seekEnteredBuffering = false
         playerHost.seekBy(if (forward) step else -step)
         hudJob?.cancel()
-        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = false)
+        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, seekSpeedLevel = lvl, hudVisible = false)
         seekJob?.cancel()
         seekJob = scope.launch {
             delay(2_200L)
@@ -320,6 +324,7 @@ class FeedViewModel(
             loadMore(resetQueue = true)
         }
     }
+    fun toggleShowDetailsOnSwitch() { preferences.update { it.copy(showDetailsOnSwitch = !it.showDetailsOnSwitch) } }
     fun toggleDanmaku() { preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) } }
     fun cycleDanmakuOpacity() { val cur = preferences.settings.value.danmakuOpacity; val nxt = when { cur < 0.55f -> 0.7f; cur < 0.85f -> 1.0f; else -> 0.4f }; preferences.update { it.copy(danmakuOpacity = nxt) } }
     fun toggleDanmakuArea() { val cur = preferences.settings.value.danmakuAreaRatio; preferences.update { it.copy(danmakuAreaRatio = if (cur <= 0.3f) 0.5f else 0.25f) } }
@@ -589,14 +594,18 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
         AnimatedVisibility(visible = !isSceneASwitching && screenState.seekBarActive && playerState.isBuffering, enter = fadeIn(tween(120)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.Center)) {
             Row(Modifier.background(Color(0xA60E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RiloTimelineLoader(forward = screenState.seekForward, width = 40.dp, height = 18.dp)
+                val sMult = when (screenState.seekSpeedLevel) { 3 -> 3.0f; 2 -> 1.85f; else -> 1.0f }
+                val sTag = (if (screenState.seekForward) "+" else "-") + when (screenState.seekSpeedLevel) { 3 -> "25s"; 2 -> "12s"; else -> "5s" }
+                RiloTimelineLoader(forward = screenState.seekForward, width = 42.dp, height = 19.dp, speedMultiplier = sMult)
+                Text(sTag, color = RiloColors.CinemaRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
                 Text("${formatMs(playerState.positionMs)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
         if (isSceneBPlayingBuffer && !screenState.seekBarActive) {
-            Box(Modifier.align(Alignment.Center).background(Color(0xA60E1013), RoundedCornerShape(20.dp)).border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                RiloTimelineLoader(forward = true, width = 46.dp, height = 20.dp)
+            Row(Modifier.align(Alignment.Center).background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RiloNetworkBufferLoader(size = 20.dp)
+                Text("缓冲中", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
 

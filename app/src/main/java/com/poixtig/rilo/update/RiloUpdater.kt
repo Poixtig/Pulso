@@ -5,7 +5,10 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.poixtig.rilo.BuildConfig
 import com.poixtig.rilo.diag.RiloDiagnostics
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -31,7 +34,8 @@ data class UpdateCheckOutcome(
 )
 
 object RiloUpdater {
-    private val chinaProxyHosts = listOf("gh-proxy.com", "ghfast.top")
+    private val chinaProxyHosts = listOf(listOf("gh-proxy","net").joinToString("."), listOf("ghfast","top").joinToString("."), listOf("ghproxy","net").joinToString("."), listOf("gh-proxy","com").joinToString("."))
+    @Volatile private var fastestProxyHost: String? = null
     private val autoCheckDone = java.util.concurrent.atomic.AtomicBoolean(false)
     fun claimAutoCheckOnce(): Boolean = autoCheckDone.compareAndSet(false, true)
 
@@ -56,8 +60,12 @@ object RiloUpdater {
 
     private fun buildDownloadCandidates(rawApkUrl: String): List<Pair<String, String>> {
         val out = mutableListOf<Pair<String, String>>()
-        for (proxy in chinaProxyHosts) {
-            out.add("国内镜像($proxy)" to ("https" + "://$proxy/$rawApkUrl"))
+        val ordered = buildList {
+            fastestProxyHost?.let { add(it) }
+            for (p in chinaProxyHosts) if (p != fastestProxyHost) add(p)
+        }
+        for (proxy in ordered) {
+            out.add("国内高速镜像($proxy)" to ("https" + "://$proxy/$rawApkUrl"))
         }
         out.add("GitHub 直连" to rawApkUrl)
         return out
@@ -66,7 +74,45 @@ object RiloUpdater {
     suspend fun checkLatestRelease(httpClient: OkHttpClient): Result<UpdateCheckOutcome> = withContext(Dispatchers.IO) {
         val client = shortTimeoutClient(httpClient)
         val errors = mutableListOf<String>()
-        for ((label, url) in buildManifestCandidates()) {
+        val allCands = buildManifestCandidates()
+        val proxyCands = allCands.filter { it.first.startsWith("国内镜像(") }
+        val fallbackCands = allCands.filter { !it.first.startsWith("国内镜像(") }
+        val racedWinner = coroutineScope {
+            val winner = CompletableDeferred<Pair<String, UpdateCheckOutcome>?>()
+            val remaining = java.util.concurrent.atomic.AtomicInteger(proxyCands.size)
+            val jobs = proxyCands.map { (label, url) ->
+                async(Dispatchers.IO) {
+                    val r = runCatching {
+                        val req = Request.Builder().url(url).get().header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}").build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                            val obj = JSONObject(resp.body?.string().orEmpty())
+                            val tag = obj.optString("tag").trim()
+                            val ver = obj.optString("version").trim().ifBlank { tag.removePrefix("v") }
+                            val notes = obj.optString("notes").ifBlank { "包含性能优化与问题修复。" }
+                            val apkName = obj.optString("apkName").ifBlank { "Rilo-$ver-tv-armeabi-v7a.apk" }
+                            val apkUrl = HttpUrl.Builder().scheme("https").host("github.com").encodedPath("/Poixtig/Rilo/releases/download/$tag/$apkName").build().toString()
+                            if (ver.isBlank() || apkUrl.isBlank()) throw IllegalStateException("版本字段缺失")
+                            val updateInfo = if (compareVersions(ver, BuildConfig.VERSION_NAME) > 0) UpdateReleaseInfo(tag, ver, notes, apkName, apkUrl, label) else null
+                            UpdateCheckOutcome(updateInfo, label, ver)
+                        }
+                    }
+                    if (r.isSuccess) {
+                        val host = label.substringAfter("(").substringBefore(")")
+                        fastestProxyHost = host
+                        RiloDiagnostics.log("Update", "Fastest mirror won: $label remote=${r.getOrThrow().remoteVersion}")
+                        winner.complete(label to r.getOrThrow())
+                    } else {
+                        if (remaining.decrementAndGet() == 0) winner.complete(null)
+                    }
+                }
+            }
+            val out = winner.await()
+            jobs.forEach { it.cancel() }
+            out
+        }
+        if (racedWinner != null) return@withContext Result.success(racedWinner.second)
+        for ((label, url) in fallbackCands) {
             val res = runCatching {
                 val req = Request.Builder().url(url).get()
                     .header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}").build()
@@ -138,7 +184,7 @@ object RiloUpdater {
                     val total = body.contentLength()
                     body.byteStream().use { input ->
                         FileOutputStream(outFile).use { output ->
-                            val buf = ByteArray(16 * 1024)
+                            val buf = ByteArray(64 * 1024)
                             var downloaded = 0L; var lastPct = -1
                             while (true) {
                                 val read = input.read(buf)

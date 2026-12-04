@@ -266,6 +266,7 @@ fun RiloSettingsDrawer(
                         DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleConfirmOnExit() }
                         DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
                         DrawerRow("极简无过渡动画", if (settings.minimalTransitions) "开启" else "关闭") { viewModel.toggleMinimalTransitions() }
+                    DrawerRow("切视频前 3 秒显示详情", if (settings.showDetailsOnSwitch) "开启" else "关闭") { viewModel.toggleShowDetailsOnSwitch() }
                     SubSectionTitle("轻量化弹幕（Canvas 60fps）")
                     DrawerRow("视频弹幕开关", if (settings.danmakuEnabled) "已开启" else "关闭") { viewModel.toggleDanmaku() }
                     if (settings.danmakuEnabled) {
