@@ -89,7 +89,8 @@ fun RiloDanmakuOverlay(
             lastNanos = now
             if (isPlaying) {
                 spawnTimer += dt
-                if (spawnTimer >= 1.05f && active.size < 16) {
+                val spawnInterval = when { pool.size <= 3 -> 2.4f; pool.size <= 6 -> 1.6f; else -> 1.05f }
+                if (spawnTimer >= spawnInterval && active.size < 16) {
                     spawnTimer = 0f
                     val txt = pool[nextIdx % pool.size]
                     nextIdx++
@@ -109,6 +110,7 @@ fun RiloDanmakuOverlay(
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        if (!isPlaying) return@Canvas
         val _t = frameTick
         val maxH = (size.height * areaRatio.coerceIn(0.25f, 0.5f)).coerceAtLeast(140f)
         val lanes = if (areaRatio <= 0.3f) 4 else 6

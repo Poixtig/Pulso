@@ -65,6 +65,8 @@ import com.poixtig.rilo.ui.icons.CategoryVectorIcon
 import com.poixtig.rilo.ui.icons.ChevronRightVectorIcon
 import com.poixtig.rilo.ui.theme.RiloColors
 
+private var lastDrawerCategory: DrawerCategory = DrawerCategory.PLAYBACK
+
 enum class DrawerCategory(val id: String, val title: String) {
     ACCOUNT("account", "账号与登录"),
     PLAYBACK("playback", "播放与画质"),
@@ -94,7 +96,7 @@ fun RiloSettingsDrawer(
     settings: RiloSettings, diagnostic: FeedFetchDiagnostic, modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var activeCategory by remember { mutableStateOf(DrawerCategory.PLAYBACK) }
+    var activeCategory by remember { mutableStateOf(lastDrawerCategory) }
     var inSubpage by remember { mutableStateOf(false) }
     val catFocusRequesters = remember { DrawerCategory.entries.associateWith { FocusRequester() } }
     val subpageFirstFocus = remember { FocusRequester() }
@@ -151,10 +153,10 @@ fun RiloSettingsDrawer(
                     CategoryNavItem(
                         category = cat, subtitle = subtitle, selected = activeCategory == cat,
                         modifier = Modifier.focusRequester(catFocusRequesters[cat]!!)
-                            .onFocusChanged { if (it.isFocused) { activeCategory = cat; inSubpage = false } }
+                            .onFocusChanged { if (it.isFocused) { activeCategory = cat; lastDrawerCategory = cat; inSubpage = false } }
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                    activeCategory = cat; inSubpage = true; true
+                                    activeCategory = cat; lastDrawerCategory = cat; inSubpage = true; true
                                 } else false
                             }
                     )

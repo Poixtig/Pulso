@@ -82,14 +82,14 @@ fun RiloExploreDrawer(
 ) {
     BackHandler(enabled = true) { onDismiss() }
     var focusedIdx by remember(title) { mutableIntStateOf(0) }
-    val cardFocusRequesters = remember(title, items.size) { List(items.size) { FocusRequester() } }
+    val cardFocusMap = remember(title) { mutableMapOf<Int, FocusRequester>() }
     val emptyFocus = remember { FocusRequester() }
 
     LaunchedEffect(items.isEmpty(), isLoading, error) {
         delay(70)
         if (!isLoading && items.isNotEmpty()) {
             val target = focusedIdx.coerceIn(0, items.lastIndex)
-            runCatching { cardFocusRequesters.getOrNull(target)?.requestFocus() }
+            runCatching { cardFocusMap[target]?.requestFocus() }
         } else {
             runCatching { emptyFocus.requestFocus() }
         }
@@ -97,7 +97,7 @@ fun RiloExploreDrawer(
 
     Box(
         modifier = Modifier.fillMaxSize()
-            .focusRequester(emptyFocus).focusable()
+            .focusRequester(emptyFocus).focusable(enabled = isLoading || items.isEmpty())
             .background(Brush.verticalGradient(listOf(Color(0x660B0D12), Color(0xEA0B0D12))))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -174,7 +174,7 @@ fun RiloExploreDrawer(
                                 .shadow(if (focused) 14.dp else 0.dp, RoundedCornerShape(16.dp))
                                 .background(cardBg, RoundedCornerShape(16.dp))
                                 .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else if (isCur) RiloColors.CinemaRed else Color(0x22FFFFFF), RoundedCornerShape(16.dp))
-                                .focusRequester(cardFocusRequesters[idx])
+                                .focusRequester(cardFocusMap.getOrPut(idx) { FocusRequester() })
                                 .onFocusChanged { focused = it.isFocused; if (it.isFocused) focusedIdx = idx }
                                 .focusable()
                                 .onPreviewKeyEvent { ev ->

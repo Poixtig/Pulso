@@ -592,6 +592,7 @@ class FeedViewModel(
     fun handleBackPress(): Boolean {
         val s = _screenState.value
         if (s.infoDialogTitle != null) { dismissInfoDialog(); return true }
+        if (s.availableUpdate != null) { dismissUpdateDialog(); return true }
         if (s.showQrLogin) { closeQrLogin(); return true }
         if (s.showExitDialog) { _screenState.value = s.copy(showExitDialog = false); return true }
         if (s.drawerOpen) { closeDrawer(); return true }
