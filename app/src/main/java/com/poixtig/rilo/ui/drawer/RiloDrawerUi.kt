@@ -1,5 +1,6 @@
 package com.poixtig.rilo.ui.drawer
 
+import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -48,12 +50,23 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.poixtig.rilo.BuildConfig
+import com.poixtig.rilo.RiloApp
 import com.poixtig.rilo.data.api.FeedChannel
 import com.poixtig.rilo.data.api.FeedFetchDiagnostic
 import com.poixtig.rilo.data.prefs.RiloSettings
 import com.poixtig.rilo.ui.feed.FeedScreenState
 import com.poixtig.rilo.ui.feed.FeedViewModel
+import com.poixtig.rilo.ui.icons.CategoryVectorIcon
+import com.poixtig.rilo.ui.icons.ChevronRightVectorIcon
 import com.poixtig.rilo.ui.theme.RiloColors
+
+enum class DrawerCategory(val id: String, val title: String) {
+    ACCOUNT("account", "账号与登录"),
+    PLAYBACK("playback", "播放与画质"),
+    DISPLAY("display", "界面与交互"),
+    STORAGE("storage", "缓存与去重"),
+    DIAGNOSTICS("diag", "诊断与关于")
+}
 
 @Composable
 fun QrCodeCanvas(content: String, size: Dp = 104.dp, modifier: Modifier = Modifier) {
@@ -69,6 +82,12 @@ fun QrCodeCanvas(content: String, size: Dp = 104.dp, modifier: Modifier = Modifi
     }
 }
 
+/**
+ * Tier-2 Category Rail + Tier-3 Detail Subpage Overlay:
+ * - Left column (250dp): Channel selector + 5 clean categories (Tier 2).
+ * - Right column (410dp): Focused detail subpage (Tier 3).
+ * - D-Pad Right / OK enters Tier 3; D-Pad Left / Back returns cleanly to Tier 2, then Tier 1.
+ */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun RiloSettingsDrawer(
@@ -76,131 +95,293 @@ fun RiloSettingsDrawer(
     settings: RiloSettings, diagnostic: FeedFetchDiagnostic, modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { firstFocus.requestFocus() }
+    var activeCategory by remember { mutableStateOf(DrawerCategory.ACCOUNT) }
+    var inSubpage by remember { mutableStateOf(false) }
 
-    Box(modifier.fillMaxSize().background(Color(0x88000000))) {
-        Column(
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp)
-                .background(Color(0xF20E1013)).border(1.dp, RiloColors.BorderHairline)
-                .verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("Rilo 控制面板", color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("${diagnostic.cookieHealth.label} · ${diagnostic.statusMessage}", color = RiloColors.TextSecondary, fontSize = 12.sp)
+    val catFocusRequesters = remember { DrawerCategory.entries.associateWith { FocusRequester() } }
+    val subpageFirstFocus = remember { FocusRequester() }
 
-            DrawerLabel("频道与推荐池")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FeedChannel.entries.forEachIndexed { idx, ch ->
-                    DrawerRow(ch.label, if (settings.activeChannel == ch) "当前" else "", settings.activeChannel == ch,
-                        Modifier.weight(1f).then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier)) { viewModel.switchChannel(ch) }
-                }
-            }
-            DrawerRow("立即刷新推荐池", "页码 #${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
+    LaunchedEffect(Unit) {
+        catFocusRequesters[activeCategory]?.requestFocus()
+    }
+    LaunchedEffect(inSubpage, activeCategory) {
+        if (inSubpage) {
+            runCatching { subpageFirstFocus.requestFocus() }
+        } else {
+            runCatching { catFocusRequesters[activeCategory]?.requestFocus() }
+        }
+    }
 
-            DrawerLabel("账号登录（推荐扫码）")
-            DrawerRow("抖音 App 扫码登录", if (settings.hasUserCookie) "已登录 · 重新扫码" else "打开登录二维码", highlighted = !settings.hasUserCookie) { viewModel.openQrLogin() }
-            DrawerLabel("备用：局域网推送 Cookie")
-            Row(
-                Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
-                    .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val url = screenState.pairingUrl
-                if (url != null) {
-                    QrCodeCanvas(url, 100.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("手机/电脑同局域网打开：", color = RiloColors.TextSecondary, fontSize = 12.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(url, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        Text("粘贴抖音 Cookie 后实时校验登录态", color = RiloColors.TextMuted, fontSize = 11.sp)
-                    }
-                } else {
-                    Text("未检测到有效局域网 IPv4", color = RiloColors.TextSecondary, fontSize = 12.sp)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DrawerRow("校验登录态", diagnostic.cookieHealth.label, modifier = Modifier.weight(1f)) { viewModel.validateCookieNow() }
-                DrawerRow("切访客态", if (settings.hasUserCookie) "清除" else "当前", modifier = Modifier.weight(1f)) { viewModel.clearCookieToGuest() }
-            }
-            DrawerRow("从本地 cookie.txt 导入", "Download/rilo_cookie.txt") { viewModel.importCookieFromLocalFile(context) }
-
-            DrawerLabel("本地持久化去重池")
-            DrawerRow("去重保留周期", "${settings.dedupRetentionDays} 天 · 已记录 ${screenState.watchedRecordCount} 条") { viewModel.toggleRetentionDays() }
-            DrawerRow("清空去重记录", "上次重复率 ${diagnostic.lastDuplicateRatePercent}%") { viewModel.clearDedupHistory() }
-
-            DrawerLabel("播放与 MT9653 兼容调优")
-            DrawerRow("提前加载后续视频", if (settings.preloadEnabled) "开启（预加载 ${settings.preloadCount} 条）" else "关闭") { viewModel.togglePreloadEnabled() }
-            if (settings.preloadEnabled) DrawerRow("预加载视频数量", "${settings.preloadCount} 条（磁盘缓存）") { viewModel.togglePreloadCount() }
-            DrawerRow("播放倍速", "${settings.playbackSpeed}x") { viewModel.cyclePlaybackSpeed() }
-            DrawerRow("播完自动连播", if (settings.autoAdvanceNext) "自动切下一条" else "单条循环") { viewModel.toggleAutoAdvance() }
-            DrawerRow("1080P 画质上限", if (settings.prefer1080pCap) "开启" else "关闭") { viewModel.togglePrefer1080pCap() }
-            DrawerRow("优先 H.264 编码", if (settings.preferH264) "开启" else "自动") { viewModel.togglePreferH264() }
-            DrawerRow("MTK Surface 绿带修复", if (settings.enableMtkSurfaceWorkaround) "开启" else "关闭") { viewModel.toggleMtkWorkaround() }
-            DrawerRow("渲染视图模式", if (settings.useTextureViewFallback) "TextureView" else "SurfaceView") { viewModel.toggleTextureViewFallback() }
-            DrawerRow("退出防误触确认", if (settings.confirmOnExit) "弹窗确认" else "双击返回") { viewModel.toggleConfirmOnExit() }
-            DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
-
-                                  DrawerLabel("运行诊断与日志上报")
-            DrawerRow("上报日志 / 扫码获取崩溃与运行日志", if (screenState.showLogsQr) "二维码已展开" else "点击获取") {
-                val app = context.applicationContext as com.poixtig.rilo.RiloApp
-                viewModel.triggerLogUploadOrQr(context, app.httpClient)
-            }
-            if (screenState.showLogsQr) {
-                Row(
-                    Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
-                        .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val lUrl = screenState.logsUrl
-                    if (lUrl != null) {
-                        QrCodeCanvas(lUrl, 100.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("手机扫码获取运行/崩溃日志：", color = RiloColors.TextSecondary, fontSize = 12.sp)
-                            Spacer(Modifier.height(4.dp))
-                            Text(lUrl, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(6.dp))
-                            Text("支持一键复制、下载 .txt 或带日志直达 GitHub Issue", color = RiloColors.TextMuted, fontSize = 11.sp)
-                        }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0x9906080B))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (inSubpage) {
+                        inSubpage = false
+                        true
                     } else {
-                        Text("未检测到局域网 IPv4，无法生成日志二维码", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                        viewModel.closeDrawer()
+                        true
                     }
+                } else false
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(660.dp)
+                .background(Color(0xF50E1013))
+                .border(1.dp, RiloColors.BorderHairline)
+        ) {
+            // TIER 2: Category Navigation Rail
+            Column(
+                modifier = Modifier
+                    .width(250.dp)
+                    .fillMaxHeight()
+                    .background(Color(0xFF12151C))
+                    .padding(horizontal = 18.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Rilo 菜单", color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(diagnostic.cookieHealth.label, color = RiloColors.TextSecondary, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+
+                // Quick Channel Switcher Row
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FeedChannel.entries.forEach { ch ->
+                        ChannelPill(
+                            label = ch.label,
+                            selected = settings.activeChannel == ch,
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewModel.switchChannel(ch) }
+                        )
+                    }
+                }
+                DrawerRow("刷新推荐池", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
+
+                Spacer(Modifier.height(8.dp))
+                DrawerCategory.entries.forEach { cat ->
+                    val subtitle = when (cat) {
+                        DrawerCategory.ACCOUNT -> if (settings.hasUserCookie) "已登录" else "访客态"
+                        DrawerCategory.PLAYBACK -> "${settings.playbackSpeed}x · 预载${if (settings.preloadEnabled) settings.preloadCount else 0}"
+                        DrawerCategory.DISPLAY -> if (settings.confirmOnExit) "退出确认" else "双击退出"
+                        DrawerCategory.STORAGE -> "已看 ${screenState.watchedRecordCount} 条"
+                        DrawerCategory.DIAGNOSTICS -> "v${BuildConfig.VERSION_NAME}"
+                    }
+                    CategoryNavItem(
+                        category = cat,
+                        subtitle = subtitle,
+                        selected = activeCategory == cat,
+                        modifier = Modifier
+                            .focusRequester(catFocusRequesters[cat]!!)
+                            .onFocusChanged { if (it.isFocused) { activeCategory = cat; inSubpage = false } }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown &&
+                                    (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                                        ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                                        ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                                ) {
+                                    activeCategory = cat
+                                    inSubpage = true
+                                    true
+                                } else false
+                            }
+                    )
                 }
             }
 
-            DrawerLabel("关于")
-            Text("Rilo v${BuildConfig.VERSION_NAME} (com.poixtig.rilo) · 32位 armeabi-v7a 专版", color = RiloColors.TextMuted, fontSize = 11.sp)
-            Spacer(Modifier.height(16.dp))
+            // Vertical Hairline Divider
+            Box(Modifier.width(1.dp).fillMaxHeight().background(RiloColors.BorderHairline))
+
+            // TIER 3: Detail Subpage Panel
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                            inSubpage = false
+                            true
+                        } else false
+                    },
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(activeCategory.title, color = RiloColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("按左键或返回键回到左侧分类", color = RiloColors.TextMuted, fontSize = 11.sp)
+                Spacer(Modifier.height(4.dp))
+
+                when (activeCategory) {
+                    DrawerCategory.ACCOUNT -> {
+                        DrawerRow(
+                            title = "抖音 App 扫码登录",
+                            value = if (settings.hasUserCookie) "重新扫码" else "推荐",
+                            highlighted = !settings.hasUserCookie,
+                            modifier = Modifier.focusRequester(subpageFirstFocus)
+                        ) { viewModel.openQrLogin() }
+                        DrawerRow("校验当前登录态", diagnostic.cookieHealth.label) { viewModel.validateCookieNow() }
+                        DrawerRow("切换回访客态", if (settings.hasUserCookie) "清除 Cookie" else "当前") { viewModel.clearCookieToGuest() }
+                        SubSectionTitle("备用：局域网扫码推送 Cookie")
+                        Row(
+                            Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                                .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val url = screenState.pairingUrl
+                            if (url != null) {
+                                QrCodeCanvas(url, 96.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("手机浏览器打开：", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(url, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                Text("未检测到有效局域网 IPv4", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                            }
+                        }
+                        DrawerRow("从本地 cookie.txt 导入", "Download/rilo_cookie.txt") { viewModel.importCookieFromLocalFile(context) }
+                    }
+
+                    DrawerCategory.PLAYBACK -> {
+                        DrawerRow("播放倍速", "${settings.playbackSpeed}x", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.cyclePlaybackSpeed() }
+                        DrawerRow("播完自动连播", if (settings.autoAdvanceNext) "开启（切下一条）" else "单条循环") { viewModel.toggleAutoAdvance() }
+                        DrawerRow("提前加载后续视频", if (settings.preloadEnabled) "开启" else "关闭") { viewModel.togglePreloadEnabled() }
+                        if (settings.preloadEnabled) {
+                            DrawerRow("预加载数量", "${settings.preloadCount} 条（磁盘缓存）") { viewModel.togglePreloadCount() }
+                        }
+                        SubSectionTitle("小米电视 MT9653 解码兼容")
+                        DrawerRow("1080P 画质上限", if (settings.prefer1080pCap) "开启" else "关闭") { viewModel.togglePrefer1080pCap() }
+                        DrawerRow("优先 H.264 编码", if (settings.preferH264) "开启" else "自动") { viewModel.togglePreferH264() }
+                        DrawerRow("MTK Surface 绿带修复", if (settings.enableMtkSurfaceWorkaround) "开启" else "关闭") { viewModel.toggleMtkWorkaround() }
+                        DrawerRow("渲染视图模式", if (settings.useTextureViewFallback) "TextureView" else "SurfaceView") { viewModel.toggleTextureViewFallback() }
+                    }
+
+                    DrawerCategory.DISPLAY -> {
+                        DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleConfirmOnExit() }
+                        DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
+                        DrawerRow("极简无过渡动画", if (settings.minimalTransitions) "开启" else "关闭") { viewModel.toggleMinimalTransitions() }
+                    }
+
+                    DrawerCategory.STORAGE -> {
+                        DrawerRow("本地去重保留周期", "${settings.dedupRetentionDays} 天", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleRetentionDays() }
+                        DrawerRow("清空本地去重记录", "当前 ${screenState.watchedRecordCount} 条") { viewModel.clearDedupHistory() }
+                        SubSectionTitle("最近一次拉流去重统计")
+                        Text(
+                            text = "${diagnostic.statusMessage}\n上次重复率：${diagnostic.lastDuplicateRatePercent}% · 磁盘缓存上限：${settings.diskCacheMb} MB",
+                            color = RiloColors.TextSecondary, fontSize = 12.sp, lineHeight = 18.sp
+                        )
+                    }
+
+                    DrawerCategory.DIAGNOSTICS -> {
+                        DrawerRow("上报日志 / 扫码导出日志", if (screenState.showLogsQr) "已展开" else "点击获取", modifier = Modifier.focusRequester(subpageFirstFocus)) {
+                            val app = context.applicationContext as RiloApp
+                            viewModel.triggerLogUploadOrQr(context, app.httpClient)
+                        }
+                        if (screenState.showLogsQr) {
+                            Row(
+                                Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                                    .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val lUrl = screenState.logsUrl
+                                if (lUrl != null) {
+                                    QrCodeCanvas(lUrl, 96.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("手机扫码获取运行与崩溃日志：", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(lUrl, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                } else {
+                                    Text("未检测到局域网 IPv4", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        SubSectionTitle("关于 Rilo")
+                        Text(
+                            text = "Rilo v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n包名：com.poixtig.rilo · 32 位 armeabi-v7a 专版\n固定签名支持后续版本直接覆盖升级并保留全部数据。",
+                            color = RiloColors.TextMuted, fontSize = 12.sp, lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun DrawerLabel(text: String) {
-    Spacer(Modifier.height(4.dp))
+private fun SubSectionTitle(text: String) {
+    Spacer(Modifier.height(6.dp))
     Text(text, color = RiloColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .background(if (focused) Color(0xFF282E3B) else if (selected) Color(0xFF1F2430) else RiloColors.SurfaceElevated, RoundedCornerShape(7.dp))
+            .border(if (focused) 1.5.dp else 1.dp, if (focused) RiloColors.BorderFocused else if (selected) RiloColors.CinemaRed else RiloColors.BorderHairline, RoundedCornerShape(7.dp))
+            .onFocusChanged { focused = it.isFocused }.focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }.padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, color = RiloColors.TextPrimary, fontSize = 12.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal) }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected: Boolean, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .graphicsLayer(scaleX = if (focused) 1.02f else 1f, scaleY = if (focused) 1.02f else 1f)
+            .background(if (focused) Color(0xFF222836) else if (selected) Color(0xFF1A1E28) else Color.Transparent, RoundedCornerShape(9.dp))
+            .border(if (focused) 1.5.dp else if (selected) 1.dp else 0.dp, if (focused) RiloColors.BorderFocused else if (selected) Color(0x44FFFFFF) else Color.Transparent, RoundedCornerShape(9.dp))
+            .onFocusChanged { focused = it.isFocused }.focusable()
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (selected) {
+            Box(Modifier.size(5.dp).background(RiloColors.CinemaRed, CircleShape))
+            Spacer(Modifier.width(8.dp))
+        }
+        CategoryVectorIcon(category.id, if (focused || selected) RiloColors.TextPrimary else RiloColors.TextSecondary, 18.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(category.title, color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(subtitle, color = RiloColors.TextMuted, fontSize = 11.sp)
+        }
+        ChevronRightVectorIcon(if (focused) RiloColors.TextPrimary else RiloColors.TextMuted, 14.dp)
+    }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun DrawerRow(title: String, value: String, highlighted: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val scale = if (focused) 1.03f else 1.0f
+    val scale = if (focused) 1.02f else 1.0f
     val border = when { focused -> RiloColors.BorderFocused; highlighted -> RiloColors.CinemaRed; else -> RiloColors.BorderHairline }
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
-            .background(if (focused) Color(0xFF202530) else RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+            .background(if (focused) Color(0xFF222836) else RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
             .border(if (focused) 1.5.dp else 1.dp, border, RoundedCornerShape(8.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ENTER)) {
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                     onClick(); true
                 } else false
-            }.padding(horizontal = 14.dp, vertical = 10.dp),
+            }.padding(horizontal = 14.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal)

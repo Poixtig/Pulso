@@ -7,6 +7,14 @@ import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import com.poixtig.rilo.ui.icons.HeartVectorIcon
+import com.poixtig.rilo.ui.icons.MenuVectorIcon
+import com.poixtig.rilo.ui.icons.PauseVectorIcon
+import com.poixtig.rilo.ui.icons.PlayVectorIcon
+import com.poixtig.rilo.ui.icons.PlayerBufferingSpinner
+import com.poixtig.rilo.ui.icons.SeekDirectionVectorIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -82,6 +90,7 @@ data class FeedScreenState(
     val items: List<ShortVideoItem> = emptyList(), val currentIndex: Int = 0,
     val isLoadingFeed: Boolean = false, val feedError: String? = null,
     val hudVisible: Boolean = true, val seekBarActive: Boolean = false,
+    val seekForward: Boolean = true,
     val drawerOpen: Boolean = false, val showExitDialog: Boolean = false,
     val toastMessage: String? = null, val centerActionSymbol: String? = null,
     val pairingUrl: String? = null, val logsUrl: String? = null, val showLogsQr: Boolean = false, val showQrLogin: Boolean = false, val watchedRecordCount: Int = 0, val sleepRemainingMinutes: Int = 0
@@ -184,11 +193,11 @@ fun nextVideo() {
         _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false)
         playerHost.playItem(item); revealHud()
     }
-    fun togglePlayPause() { if (_screenState.value.feedError != null) { loadMore(resetQueue = _screenState.value.items.isEmpty(), advanceOnReady = _screenState.value.items.isNotEmpty()); return }; val p = playerHost.togglePlayPause(); showSym(if (p) "▶" else "⏸"); revealHud() }
+    fun togglePlayPause() { if (_screenState.value.feedError != null) { loadMore(resetQueue = _screenState.value.items.isEmpty(), advanceOnReady = _screenState.value.items.isNotEmpty()); return }; val p = playerHost.togglePlayPause(); if (p) showSym("play") else { symJob?.cancel(); _screenState.value = _screenState.value.copy(centerActionSymbol = null) }; revealHud() }
     fun seekStep(forward: Boolean, repeat: Int) {
         val step = when { repeat >= 8 -> 25_000L; repeat >= 3 -> 12_000L; else -> 5_000L }
         playerHost.seekBy(if (forward) step else -step)
-        _screenState.value = _screenState.value.copy(seekBarActive = true, hudVisible = true)
+        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = true)
         seekJob?.cancel(); seekJob = scope.launch { delay(3_000L); _screenState.value = _screenState.value.copy(seekBarActive = false) }
         revealHud()
     }
@@ -233,6 +242,7 @@ fun nextVideo() {
     fun togglePreferH264() { preferences.update { it.copy(preferH264 = !it.preferH264) } }
     fun toggleMtkWorkaround() { preferences.update { it.copy(enableMtkSurfaceWorkaround = !it.enableMtkSurfaceWorkaround) } }
     fun toggleTextureViewFallback() { preferences.update { it.copy(useTextureViewFallback = !it.useTextureViewFallback) } }
+    fun toggleMinimalTransitions() { preferences.update { it.copy(minimalTransitions = !it.minimalTransitions) } }
     fun toggleConfirmOnExit() { preferences.update { it.copy(confirmOnExit = !it.confirmOnExit) } }
     fun toggleRetentionDays() { preferences.update { it.copy(dedupRetentionDays = if (it.dedupRetentionDays == 30) 14 else 30) } }
     fun clearDedupHistory() { scope.launch(Dispatchers.IO) { val n = dedupEngine.clearAllHistory(); showToast("已清空 $n 条去重记录") } }
@@ -311,13 +321,70 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        if (playerState.isBuffering || screenState.isLoadingFeed) {
-            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 42.dp) }
-        }
-        screenState.centerActionSymbol?.let { sym ->
-            Box(Modifier.align(Alignment.Center).size(64.dp).background(Color(0xB30E1013), CircleShape).border(1.dp, RiloColors.BorderHairline, CircleShape), contentAlignment = Alignment.Center) {
-                Text(sym, color = RiloColors.TextPrimary, fontSize = 24.sp)
-            }
+         1) 视频流切换/拉取加载：原样保留 RiloMiniLoader
+ (screenState.isLoadingFeed) {
+  Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 42.dp) }
+
+ 2) 播放器内部快进/缓冲加载：独立拆分，使用纤细环形缓冲 Spinner + 矢量 >>/<< 与时间预览
+l showPlayerBuffering = !screenState.isLoadingFeed && playerState.isBuffering
+imatedVisibility(
+  visible = showPlayerBuffering || screenState.seekBarActive,
+  enter = fadeIn() + scaleIn(initialScale = 0.90f),
+  exit = fadeOut() + scaleOut(targetScale = 0.94f),
+  modifier = Modifier.align(Alignment.Center)
+{
+  if (screenState.seekBarActive) {
+      Row(
+          modifier = Modifier
+              .background(Color(0xC20E1013), RoundedCornerShape(24.dp))
+              .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp))
+              .padding(horizontal = 16.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+          if (showPlayerBuffering) {
+              PlayerBufferingSpinner(color = RiloColors.TextPrimary.copy(alpha = 0.92f), size = 18.dp)
+          } else {
+              SeekDirectionVectorIcon(forward = screenState.seekForward, color = RiloColors.TextPrimary.copy(alpha = 0.94f), size = 18.dp)
+          }
+          Text(
+              text = "${formatMs(playerState.positionMs)} / ${formatMs(playerState.durationMs)}",
+              color = RiloColors.TextPrimary,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Medium
+          )
+      }
+  } else if (showPlayerBuffering) {
+      Box(
+          Modifier.size(64.dp)
+              .background(Color(0xA60E1013), CircleShape)
+              .border(1.dp, Color(0x28FFFFFF), CircleShape),
+          contentAlignment = Alignment.Center
+      ) {
+          PlayerBufferingSpinner(color = RiloColors.TextPrimary.copy(alpha = 0.90f), size = 30.dp)
+      }
+  }
+
+        l showPausedBadge = !playerState.isPlaying && !playerState.isBuffering && !screenState.seekBarActive && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
+l showPlayPulse = screenState.centerActionSymbol == "play"
+imatedVisibility(
+  visible = showPausedBadge || showPlayPulse,
+  enter = fadeIn() + scaleIn(initialScale = 0.86f),
+  exit = fadeOut() + scaleOut(targetScale = 0.92f),
+  modifier = Modifier.align(Alignment.Center)
+{
+  Box(
+      Modifier.size(68.dp)
+          .background(Color(0xB80E1013), CircleShape)
+          .border(1.dp, Color(0x2EFFFFFF), CircleShape),
+      contentAlignment = Alignment.Center
+  ) {
+      if (showPlayPulse) {
+          PlayVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.94f), 28.dp)
+      } else {
+          PauseVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.86f), 28.dp)
+      }
+  }
         }
 
         AnimatedVisibility(visible = screenState.hudVisible && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
@@ -340,8 +407,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     }
                 }
                 Column(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 36.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ObsidianCapsule("♡ ${formatCount(v.likeCount)}")
-                    Text("菜单键 · 设置 / 扫码", color = RiloColors.TextMuted, fontSize = 12.sp)
+                    Row(Modifier.background(RiloColors.SurfaceCapsule, RoundedCornerShape(6.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else RiloColors.TextPrimary, filled = v.isLiked, size = 14.dp); Spacer(Modifier.width(6.dp)); Text(formatCount(v.likeCount), color = RiloColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { MenuVectorIcon(RiloColors.TextMuted, 13.dp); Spacer(Modifier.width(5.dp)); Text("菜单 · 分类设置", color = RiloColors.TextMuted, fontSize = 12.sp) }
                 }
             }
         }

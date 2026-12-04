@@ -235,6 +235,7 @@ class DouyinWebBridge(private val appContext: Context) {
     /** Uses XMLHttpRequest so Douyin's bdms.js / sdk-glue.js prototype hook auto-signs a_bogus. */
     suspend fun signedFetch(relativeUrl: String, method: String, jsonBody: String?, cookieHeader: String): String? {
         if (!ensureWarmedUp(cookieHeader)) return null
+        kotlinx.coroutines.delay(1_200L)
         val id = seq.getAndIncrement()
         val def = CompletableDeferred<String>()
         pending[id] = def
@@ -352,8 +353,8 @@ class DouyinFeedApi(
             else -> root["aweme_list"]?.jsonArray ?: JsonArray(emptyList())
         }
         val items = arr.mapNotNull { elem ->
-            val o = elem.jsonObject
-            val aweme = if (channel == FeedChannel.FOLLOW && o.containsKey("aweme")) o["aweme"]?.jsonObject ?: o else o
+            val o = elem as? JsonObject ?: return@mapNotNull null
+            val aweme = if (channel == FeedChannel.FOLLOW && o.containsKey("aweme")) (o["aweme"] as? JsonObject) ?: o else o
             parseAweme(aweme, preferH264, prefer1080pCap)
         }
         RawFeedPage(items, root["cursor"]?.jsonPrimitive?.longOrNull, (root["has_more"]?.jsonPrimitive?.intOrNull ?: 1) != 0, usedBridge)
@@ -361,10 +362,10 @@ class DouyinFeedApi(
 
     private fun parseAweme(obj: JsonObject, preferH264: Boolean, prefer1080pCap: Boolean): ShortVideoItem? {
         val id = obj["aweme_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
-        val v = obj["video"]?.jsonObject ?: return null
+        val v = obj["video"] as? JsonObject ?: return null
         val sel = selectStream(v, preferH264, prefer1080pCap) ?: return null
-        val a = obj["author"]?.jsonObject
-        val st = obj["statistics"]?.jsonObject
+        val a = obj["author"] as? JsonObject
+        val st = obj["statistics"] as? JsonObject
         val cover = v["cover"]?.jsonObject?.get("url_list")?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
         return ShortVideoItem(
             awemeId = id, desc = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
@@ -384,14 +385,14 @@ class DouyinFeedApi(
     private fun selectStream(v: JsonObject, preferH264: Boolean, cap1080: Boolean): Cand? {
         val list = mutableListOf<Cand>()
         for (e in v["bit_rate"]?.jsonArray.orEmpty()) {
-            val bo = e.jsonObject
-            val pa = bo["play_addr"]?.jsonObject ?: continue
+            val bo = e as? JsonObject ?: continue
+            val pa = bo["play_addr"] as? JsonObject ?: continue
             val urls = pa["url_list"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.startsWith("http") }.orEmpty()
             if (urls.isEmpty()) continue
             list.add(Cand(urls, pa["width"]?.jsonPrimitive?.intOrNull ?: 1080, pa["height"]?.jsonPrimitive?.intOrNull ?: 1920, (bo["is_h265"]?.jsonPrimitive?.intOrNull ?: 0) == 1, bo["bit_rate"]?.jsonPrimitive?.longOrNull ?: 0L))
         }
         if (list.isEmpty()) {
-            val pa = v["play_addr"]?.jsonObject ?: return null
+            val pa = v["play_addr"] as? JsonObject ?: return null
             val urls = pa["url_list"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.filter { it.startsWith("http") }.orEmpty()
             if (urls.isEmpty()) return null
             return Cand(urls, pa["width"]?.jsonPrimitive?.intOrNull ?: 1080, pa["height"]?.jsonPrimitive?.intOrNull ?: 1920, false, 0L)

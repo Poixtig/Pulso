@@ -12,6 +12,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.poixtig.rilo.data.api.ShortVideoItem
 import kotlinx.coroutines.flow.Flow
 
@@ -93,9 +95,16 @@ abstract class RiloDatabase : RoomDatabase() {
     abstract fun cachedFeedDao(): CachedFeedDao
     companion object {
         @Volatile private var instance: RiloDatabase? = null
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `cached_feed_queue` (`aweme_id` TEXT NOT NULL, `channel` TEXT NOT NULL, `cached_at` INTEGER NOT NULL, `desc` TEXT NOT NULL, `author_name` TEXT NOT NULL, `author_id` TEXT NOT NULL, `video_url` TEXT NOT NULL, `cover_url` TEXT NOT NULL, `duration_ms` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `codec_label` TEXT NOT NULL, `resolution_label` TEXT NOT NULL, `like_count` INTEGER NOT NULL, `collect_count` INTEGER NOT NULL, PRIMARY KEY(`aweme_id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_feed_queue_channel_cached_at` ON `cached_feed_queue` (`channel`, `cached_at`)")
+            }
+        }
+
         fun getInstance(context: Context): RiloDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, RiloDatabase::class.java, "rilo_dedup.db")
-                .fallbackToDestructiveMigration().build().also { instance = it }
+                .addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }
