@@ -32,6 +32,8 @@ data class UpdateCheckOutcome(
 
 object RiloUpdater {
     private val chinaProxyHosts = listOf("gh-proxy.com", "ghfast.top")
+    private val autoCheckDone = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun claimAutoCheckOnce(): Boolean = autoCheckDone.compareAndSet(false, true)
 
     private fun shortTimeoutClient(base: OkHttpClient): OkHttpClient =
         base.newBuilder().connectTimeout(7, TimeUnit.SECONDS).readTimeout(9, TimeUnit.SECONDS).build()
@@ -44,10 +46,10 @@ object RiloUpdater {
         val apiGh = HttpUrl.Builder().scheme("https").host("api.github.com")
             .encodedPath("/repos/Poixtig/Rilo/releases/latest").build().toString()
         val list = mutableListOf<Pair<String, String>>()
-        list.add("jsDelivr 国内直连" to jsDelivr)
         for (proxy in chinaProxyHosts) {
             list.add("国内镜像($proxy)" to ("https" + "://$proxy/$rawGh"))
         }
+        list.add("jsDelivr 国内直连" to jsDelivr)
         list.add("GitHub API 直连" to apiGh)
         return list
     }

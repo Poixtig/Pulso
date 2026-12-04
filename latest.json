@@ -1,7 +1,7 @@
 {
-  "tag": "v0.7.0",
-  "version": "0.7.0",
-  "versionCode": 13,
-  "apkName": "Rilo-0.7.0-tv-armeabi-v7a.apk",
-  "notes": "1. 重构抖音扫码登录：1280x720桌面宽屏视口+访客ttwid预注入+XHR/fetch拦截get_qrcode与DOM双路抓码，透传真实失败诊断信息，重试彻底重建WebView；\n2. 修复退出清空后未登录下滑卡顿：自动重建访客ttwid并注入播放器请求头，新批次即刻预缓冲且切视频不误杀目标N+1预缓冲，起播缓冲阈值降至500ms；\n3. 新增轻量化 Compose Canvas 实时弹幕（支持开关/透明度/显示区域）；\n4. 新增当前作者作品列表与合集剧集侧边抽屉，支持遥控器一键进入连播。"
+  "tag": "v0.7.1",
+  "version": "0.7.1",
+  "versionCode": 14,
+  "apkName": "Rilo-0.7.1-tv-armeabi-v7a.apk",
+  "notes": "1. 重构抖音扫码登录为官方 SSO 扫码接口直连，告别 15s WebView 白屏超时并透传真实接口诊断码；\n2. 修复预加载失效与慢起播：播放器与预缓冲统一 customCacheKey，预缓冲调优至 1MB 并输出 Preload 诊断日志，冷启动自动注入访客 ttwid 请求头；\n3. 解码失败自动降级切同视频 H.264 备用流，HTTP 异常优先轮询备用 CDN 节点并记录真实状态码；\n4. 限制自动更新检查为冷启动单次且优先走国内加速镜像，不再后台反复重试；\n5. 为作者与合集抽屉补充全局 BackHandler 与空态兜底焦点，修复返回键卡死。"
 }

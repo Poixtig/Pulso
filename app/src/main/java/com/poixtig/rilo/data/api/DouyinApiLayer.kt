@@ -57,7 +57,7 @@ data class ShortVideoItem(
     val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L,
     val isLiked: Boolean = false, val isCollected: Boolean = false,
     val createTimeSec: Long = 0L, val followStatus: Int = 0,
-    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0
+    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0, val h264FallbackUrl: String = ""
 )
 
 data class FeedFetchDiagnostic(
@@ -502,11 +502,16 @@ class DouyinFeedApi(
         val a = obj["author"] as? JsonObject
         val st = obj["statistics"] as? JsonObject
         val cover = (v["cover"] as? JsonObject)?.get("url_list")?.let { it as? JsonArray }?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+        val h264Urls = ((v["play_addr_h264"] as? JsonObject)?.get("url_list") as? JsonArray)
+            ?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf { u -> u.startsWith("http") } }
+            .orEmpty()
+        val h264Fallback = h264Urls.firstOrNull { it != sel.urls.first() }.orEmpty()
+        val allBackups = (sel.urls.drop(1) + h264Urls).distinct().filter { it != sel.urls.first() }
         return ShortVideoItem(
             awemeId = id, desc = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             authorName = a?.get("nickname")?.jsonPrimitive?.contentOrNull ?: "抖音创作者",
             authorId = a?.get("sec_uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
-            videoUrl = sel.urls.first(), backupUrls = sel.urls.drop(1), coverUrl = cover,
+            videoUrl = sel.urls.first(), backupUrls = allBackups, coverUrl = cover,
             durationMs = v["duration"]?.jsonPrimitive?.longOrNull ?: 0L,
             width = sel.w, height = sel.h, codecLabel = sel.codecLabel,
             resolutionLabel = when {
@@ -524,7 +529,8 @@ class DouyinFeedApi(
             mixId = (obj["mix_info"] as? JsonObject)?.get("mix_id")?.jsonPrimitive?.contentOrNull.orEmpty(),
             mixName = (obj["mix_info"] as? JsonObject)?.get("mix_name")?.jsonPrimitive?.contentOrNull.orEmpty(),
             mixCurrentEpisode = ((obj["mix_info"] as? JsonObject)?.get("statis") as? JsonObject)?.get("current_episode")?.jsonPrimitive?.intOrNull ?: 0,
-            mixTotalEpisodes = ((obj["mix_info"] as? JsonObject)?.get("statis") as? JsonObject)?.get("updated_to_episode")?.jsonPrimitive?.intOrNull ?: 0
+            mixTotalEpisodes = ((obj["mix_info"] as? JsonObject)?.get("statis") as? JsonObject)?.get("updated_to_episode")?.jsonPrimitive?.intOrNull ?: 0,
+            h264FallbackUrl = h264Fallback
         )
     }
 

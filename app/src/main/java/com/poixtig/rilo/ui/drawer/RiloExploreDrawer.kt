@@ -1,6 +1,7 @@
 package com.poixtig.rilo.ui.drawer
 
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -54,12 +55,16 @@ fun RiloExploreDrawer(
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
+    BackHandler(enabled = true) { onDismiss() }
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(items.size, isLoading) {
-        if (!isLoading && items.isNotEmpty()) { delay(60); runCatching { firstFocus.requestFocus() } }
+    val emptyFocus = remember { FocusRequester() }
+    LaunchedEffect(items.size, isLoading, error) {
+        delay(60)
+        if (!isLoading && items.isNotEmpty()) runCatching { firstFocus.requestFocus() }
+        else runCatching { emptyFocus.requestFocus() }
     }
     Box(
-        modifier = Modifier.fillMaxSize().background(Color(0x990A0C0F))
+        modifier = Modifier.fillMaxSize().focusRequester(emptyFocus).focusable().background(Color(0x990A0C0F))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
                     onDismiss(); true

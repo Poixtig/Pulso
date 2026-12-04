@@ -370,6 +370,7 @@ class FeedViewModel(
     }
 
     fun checkForUpdates(httpClient: OkHttpClient, manual: Boolean = false) {
+        if (!manual && !RiloUpdater.claimAutoCheckOnce()) return
         if (_screenState.value.isCheckingUpdate) return
         _screenState.value = _screenState.value.copy(isCheckingUpdate = true)
         if (manual) showToast("正在通过国内加速线路检查更新...")

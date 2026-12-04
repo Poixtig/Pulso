@@ -94,43 +94,60 @@ class FeedPrebufferManager(
     private val cacheDataSourceFactory: CacheDataSource.Factory,
     private val scope: CoroutineScope
 ) {
+    companion object {
+        fun cacheKeyFor(url: String): String = runCatching {
+            val u = Uri.parse(url)
+            val vid = u.getQueryParameter("video_id")
+            if (!vid.isNullOrBlank()) "dy_$vid" else (u.path?.takeIf { it.length > 8 } ?: url)
+        }.getOrDefault(url)
+    }
     private var activeJob: Job? = null
     private var activeWriter: CacheWriter? = null
-    private var activeUrl: String? = null
-    private var lastUrl: String? = null
-    private val cachedUrls = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
-    fun isCached(url: String?): Boolean = !url.isNullOrBlank() && cachedUrls.contains(url)
+    private var activeKey: String? = null
+    private var lastBatchKey: String? = null
+    private val cachedKeys = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    fun isCached(url: String?): Boolean = !url.isNullOrBlank() && cachedKeys.contains(cacheKeyFor(url))
     fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }
     fun prebufferQueue(urls: List<String>) {
-        val clean = urls.filter { it.isNotBlank() && !cachedUrls.contains(it) }.take(2)
+        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) }.take(2)
         if (clean.isEmpty()) return
-        val key = clean.joinToString("|")
-        if (key == lastUrl && activeJob?.isActive == true) return
+        val batchKey = clean.joinToString("|") { cacheKeyFor(it) }
+        if (batchKey == lastBatchKey && activeJob?.isActive == true) return
         cancel()
-        lastUrl = key
+        lastBatchKey = batchKey
         activeJob = scope.launch(Dispatchers.IO) {
             for (u in clean) {
-                activeUrl = u
-                val ok = runCatching {
+                val k = cacheKeyFor(u)
+                activeKey = k
+                val t0 = System.currentTimeMillis()
+                val res = runCatching {
                     val ds = cacheDataSourceFactory.createDataSourceForDownloading()
-                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setPosition(0L).setLength(2L * 1024 * 1024).build()
+                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(1024L * 1024L).build()
                     val w = CacheWriter(ds, spec, null, null)
-                    activeWriter = w; w.cache()
-                }.isSuccess
-                if (ok) {
-                    if (cachedUrls.size > 40) cachedUrls.clear()
-                    cachedUrls.add(u)
+                    activeWriter = w
+                    w.cache()
+                }
+                val dt = System.currentTimeMillis() - t0
+                if (res.isSuccess) {
+                    if (cachedKeys.size > 60) cachedKeys.clear()
+                    cachedKeys.add(k)
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("Preload", "OK ${dt}ms key=${k.take(28)}")
+                } else {
+                    val ex = res.exceptionOrNull()
+                    if (ex !is kotlinx.coroutines.CancellationException) {
+                        com.poixtig.rilo.diag.RiloDiagnostics.log("Preload", "FAIL ${dt}ms ${ex?.javaClass?.simpleName}: ${ex?.message?.take(80)}")
+                    }
                 }
                 activeWriter = null
-                activeUrl = null
+                activeKey = null
             }
         }
     }
     fun cancelExcept(keepUrl: String?) {
-        if (!keepUrl.isNullOrBlank() && activeUrl == keepUrl) return
+        if (!keepUrl.isNullOrBlank() && activeKey == cacheKeyFor(keepUrl)) return
         cancel()
     }
-    fun cancel() { runCatching { activeWriter?.cancel() }; activeWriter = null; activeUrl = null; activeJob?.cancel(); activeJob = null }
+    fun cancel() { runCatching { activeWriter?.cancel() }; activeWriter = null; activeKey = null; activeJob?.cancel(); activeJob = null }
 }
 
 data class PlayerUiState(
@@ -173,6 +190,8 @@ class SinglePlayerHost(
     private var currentItem: ShortVideoItem? = null
     private var playStartMs: Long = 0L
     private var backupUrlIndex = 0
+    private var usedH264Fallback = false
+    private var lastLoadedUrl = ""
     private var onVideoEndedCb: (() -> Unit)? = null
     private var onFirstFrameCb: ((ShortVideoItem) -> Unit)? = null
               private var onHttpExpiredCb: (() -> Unit)? = null
@@ -196,14 +215,24 @@ class SinglePlayerHost(
             }
             override fun onPlayerError(error: PlaybackException) {
                 val item = currentItem
+                val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                if (item != null && isDecodeErr && !usedH264Fallback && item.h264FallbackUrl.isNotBlank() && item.h264FallbackUrl != lastLoadedUrl) {
+                    usedH264Fallback = true
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Decode err (${error.errorCodeName}), auto-fallback to H.264")
+                    loadUrl(item.h264FallbackUrl)
+                    return
+                }
                 if (item != null && backupUrlIndex < item.backupUrls.size) {
-                    loadUrl(item.backupUrls[backupUrlIndex++])
+                    val nextUrl = item.backupUrls[backupUrlIndex++]
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Retry backup#$backupUrlIndex after ${error.errorCodeName}")
+                    loadUrl(nextUrl)
                 } else {
+                    val httpCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: -1
                     val isHttpExpired = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
-                com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Error ${error.errorCodeName} httpExpired=$isHttpExpired")
-                _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false, isHttpStatusError = isHttpExpired,
-                    errorMessage = if (isHttpExpired) "视频链接已过期（${error.errorCodeName}），按确认键刷新内容池" else "视频播放失败（${error.errorCodeName}），按确认键重试或下键切下一条")
-                if (isHttpExpired) onHttpExpiredCb?.invoke()
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Error ${error.errorCodeName} httpCode=$httpCode httpExpired=$isHttpExpired")
+                    _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false, isHttpStatusError = isHttpExpired,
+                        errorMessage = if (isHttpExpired) "视频链接不可用 (HTTP $httpCode)，按确认键刷新内容池" else "视频播放失败 (${error.errorCodeName})，按确认键重试或下键切下一条")
+                    if (isHttpExpired) onHttpExpiredCb?.invoke()
                 }
             }
         })
@@ -225,7 +254,7 @@ class SinglePlayerHost(
         okHttpFactory.setDefaultRequestProperties(props)
     }
     fun playItem(item: ShortVideoItem) {
-        currentItem = item; backupUrlIndex = 0; playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(item.videoUrl)
+        currentItem = item; backupUrlIndex = 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(item.videoUrl)
         val s = preferences.settings.value
         exoPlayer.repeatMode = if (s.autoAdvanceNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
         exoPlayer.playbackParameters = PlaybackParameters(s.playbackSpeed)
@@ -233,7 +262,7 @@ class SinglePlayerHost(
         loadUrl(item.videoUrl)
     }
     fun retryCurrent() { currentItem?.let { playItem(it) } }
-    private fun loadUrl(url: String) { exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(url))); exoPlayer.prepare(); exoPlayer.playWhenReady = true }
+    private fun loadUrl(url: String) { lastLoadedUrl = url; val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build(); exoPlayer.setMediaItem(mi); exoPlayer.prepare(); exoPlayer.playWhenReady = true }
     fun togglePlayPause(): Boolean {
         if (_uiState.value.errorMessage != null) { retryCurrent(); return true }
         val next = !exoPlayer.isPlaying; exoPlayer.playWhenReady = next; return next
