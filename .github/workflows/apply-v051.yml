@@ -720,61 +720,13 @@ jobs:
           # Replace legacy togglePrefer1080pCap/togglePreferH264 with cycleQualityPref, cycleCodecPref, toggleLandscapeOnly
           s = s.replace(
               "fun togglePrefer1080pCap() { preferences.update { it.copy(prefer1080pCap = !it.prefer1080pCap) } }\n    fun togglePreferH264() { preferences.update { it.copy(preferH264 = !it.preferH264) } }",
-              """fun cycleQualityPref() {
-        val list = VideoQualityPref.entries
-        val cur = preferences.settings.value.qualityPref
-        val next = list[(list.indexOf(cur) + 1) % list.size]
-        preferences.update { it.copy(qualityPref = next) }
-        showToast("画质偏好：${next.label}")
-    }
-    fun cycleCodecPref() {
-        val list = VideoCodecPref.entries
-        val cur = preferences.settings.value.codecPref
-        val next = list[(list.indexOf(cur) + 1) % list.size]
-        preferences.update { it.copy(codecPref = next) }
-        showToast("视频编码：${next.label}")
-    }
-    fun toggleLandscapeOnly() {
-        val next = !preferences.settings.value.landscapeOnly
-        preferences.update { it.copy(landscapeOnly = next) }
-        showToast(if (next) "已开启「仅看横屏视频」，将在下一批生效" else "已关闭竖屏屏蔽")
-    }"""
+              "fun cycleQualityPref() { val list = VideoQualityPref.entries; val cur = preferences.settings.value.qualityPref; val next = list[(list.indexOf(cur) + 1) % list.size]; preferences.update { it.copy(qualityPref = next) }; showToast(\"画质偏好：${next.label}\") }\n    fun cycleCodecPref() { val list = VideoCodecPref.entries; val cur = preferences.settings.value.codecPref; val next = list[(list.indexOf(cur) + 1) % list.size]; preferences.update { it.copy(codecPref = next) }; showToast(\"视频编码：${next.label}\") }\n    fun toggleLandscapeOnly() { val next = !preferences.settings.value.landscapeOnly; preferences.update { it.copy(landscapeOnly = next) }; showToast(if (next) \"已开启「仅看横屏视频」，将在下一批生效\" else \"已关闭竖屏屏蔽\") }"
           )
 
           # STRICT DECOUPLING: Feed switching uses RiloMiniLoader; Player buffering uses PlayerBufferingSpinner; Seek uses SeekDirectionVectorIcon pill!
-          old_buf = """if (playerState.isBuffering || screenState.isLoadingFeed) {
-            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 34.dp) }
-        }"""
-          new_buf = """// 1) Feed/batch switching loader ONLY (never used for in-player buffering or seeking)
-        if (screenState.isLoadingFeed) {
-            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 34.dp) }
-        }
-        // 2) In-player seek overlay pill (vector >> / << or buffering spinner + timestamp)
-        if (!screenState.isLoadingFeed && screenState.seekBarActive) {
-            Row(
-                Modifier.align(Alignment.Center)
-                    .background(Color(0xC20E1013), RoundedCornerShape(24.dp))
-                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp))
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (playerState.isBuffering) PlayerBufferingSpinner(size = 18.dp)
-                else SeekDirectionVectorIcon(forward = screenState.seekForward, size = 18.dp)
-                Text("${formatMs(playerState.positionMs)} / ${formatMs(playerState.durationMs)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-        // 3) Standalone in-player buffering spinner (strictly decoupled from RiloMiniLoader)
-        if (!screenState.isLoadingFeed && !screenState.seekBarActive && playerState.isBuffering) {
-            Box(
-                Modifier.align(Alignment.Center).size(56.dp)
-                    .background(Color(0xA60E1013), CircleShape)
-                    .border(1.dp, Color(0x26FFFFFF), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                PlayerBufferingSpinner(size = 26.dp)
-            }
-        }"""
+          old_buf = "if (playerState.isBuffering || screenState.isLoadingFeed) {\n            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 34.dp) }\n        }"
+          new_buf = "if (screenState.isLoadingFeed) {\n            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 34.dp) }\n        }\n        if (!screenState.isLoadingFeed && screenState.seekBarActive) {\n            Row(Modifier.align(Alignment.Center).background(Color(0xC20E1013), RoundedCornerShape(24.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {\n                if (playerState.isBuffering) PlayerBufferingSpinner(size = 18.dp) else SeekDirectionVectorIcon(forward = screenState.seekForward, size = 18.dp)\n                Text(\"${formatMs(playerState.positionMs)} / ${formatMs(playerState.durationMs)}\", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)\n            }\n        }\n        if (!screenState.isLoadingFeed && !screenState.seekBarActive && playerState.isBuffering) {\n            Box(Modifier.align(Alignment.Center).size(56.dp).background(Color(0xA60E1013), CircleShape).border(1.dp, Color(0x26FFFFFF), CircleShape), contentAlignment = Alignment.Center) {\n                PlayerBufferingSpinner(size = 26.dp)\n            }\n        }"
+
           assert old_buf in s, "old_buf not found"
           s = s.replace(old_buf, new_buf, 1)
 
