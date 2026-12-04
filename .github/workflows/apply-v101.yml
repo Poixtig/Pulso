@@ -1,0 +1,133 @@
+name: Apply v1.0.1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply v1.0.1 self-audit polish fixes
+        shell: python3 {0}
+        run: |
+          import json, os
+
+          def rd(p):
+              with open(p, "r", encoding="utf-8") as f:
+                  return f.read()
+
+          def wr(p, s):
+              if os.path.dirname(p):
+                  os.makedirs(os.path.dirname(p), exist_ok=True)
+              with open(p, "w", encoding="utf-8") as f:
+                  f.write(s)
+
+          # 1. Patch RiloExploreDrawer.kt: prevent Up/Down focus escape + preserve FocusRequesters across pagination
+          ed_p = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloExploreDrawer.kt"
+          ed = rd(ed_p)
+          old_fr = '    val cardFocusRequesters = remember(title, items.size) { List(items.size) { FocusRequester() } }'
+          new_fr = '    val cardFocusMap = remember(title) { mutableMapOf<Int, FocusRequester>() }'
+          assert old_fr in ed, "cardFocusRequesters line not found"
+          ed = ed.replace(old_fr, new_fr, 1)
+          ed = ed.replace(
+              'runCatching { cardFocusRequesters.getOrNull(target)?.requestFocus() }',
+              'runCatching { cardFocusMap[target]?.requestFocus() }',
+              1,
+          )
+          ed = ed.replace(
+              '.focusRequester(emptyFocus).focusable()',
+              '.focusRequester(emptyFocus).focusable(enabled = isLoading || items.isEmpty())',
+              1,
+          )
+          ed = ed.replace(
+              '.focusRequester(cardFocusRequesters[idx])',
+              '.focusRequester(cardFocusMap.getOrPut(idx) { FocusRequester() })',
+              1,
+          )
+          wr(ed_p, ed)
+          print("OK: Patched RiloExploreDrawer.kt")
+
+          # 2. Patch RiloDrawerUi.kt: persist lastDrawerCategory across menu close/reopen
+          dr_p = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloDrawerUi.kt"
+          dr = rd(dr_p)
+          if "private var lastDrawerCategory" not in dr:
+              dr = dr.replace(
+                  'enum class DrawerCategory(',
+                  'private var lastDrawerCategory: DrawerCategory = DrawerCategory.PLAYBACK\n\nenum class DrawerCategory(',
+                  1,
+              )
+          dr = dr.replace(
+              'var activeCategory by remember { mutableStateOf(DrawerCategory.PLAYBACK) }',
+              'var activeCategory by remember { mutableStateOf(lastDrawerCategory) }',
+              1,
+          )
+          dr = dr.replace(
+              'activeCategory = cat; inSubpage = false',
+              'activeCategory = cat; lastDrawerCategory = cat; inSubpage = false',
+              1,
+          )
+          dr = dr.replace(
+              'activeCategory = cat; inSubpage = true',
+              'activeCategory = cat; lastDrawerCategory = cat; inSubpage = true',
+              1,
+          )
+          wr(dr_p, dr)
+          print("OK: Patched RiloDrawerUi.kt")
+
+          # 3. Patch RiloFeedUi.kt: handleBackPress prioritizes dismissing availableUpdate dialog
+          feed_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          feed = rd(feed_p)
+          old_hb = '        if (s.infoDialogTitle != null) { dismissInfoDialog(); return true }'
+          new_hb = '        if (s.infoDialogTitle != null) { dismissInfoDialog(); return true }\n        if (s.availableUpdate != null) { dismissUpdateDialog(); return true }'
+          assert old_hb in feed, "handleBackPress anchor not found"
+          if "s.availableUpdate != null" not in feed.split("fun handleBackPress")[1][:500]:
+              feed = feed.replace(old_hb, new_hb, 1)
+          wr(feed_p, feed)
+          print("OK: Patched RiloFeedUi.kt")
+
+          # 4. Patch RiloDanmakuOverlay.kt: hide danmaku when paused + adaptive interval for low-comment videos
+          dm_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloDanmakuOverlay.kt"
+          dm = rd(dm_p)
+          old_sp = '                if (spawnTimer >= 1.05f && active.size < 16) {'
+          new_sp = '                val spawnInterval = when { pool.size <= 3 -> 2.4f; pool.size <= 6 -> 1.6f; else -> 1.05f }\n                if (spawnTimer >= spawnInterval && active.size < 16) {'
+          assert old_sp in dm, "spawnTimer line not found in RiloDanmakuOverlay.kt"
+          dm = dm.replace(old_sp, new_sp, 1)
+          old_draw = '    Canvas(modifier = modifier.fillMaxSize()) {\n        val _t = frameTick'
+          new_draw = '    Canvas(modifier = modifier.fillMaxSize()) {\n        if (!isPlaying) return@Canvas\n        val _t = frameTick'
+          assert old_draw in dm, "Canvas draw start not found in RiloDanmakuOverlay.kt"
+          dm = dm.replace(old_draw, new_draw, 1)
+          wr(dm_p, dm)
+          print("OK: Patched RiloDanmakuOverlay.kt")
+
+          # 5. Bump version 1.0.1 (versionCode 23) + clean latest.json
+          gr = rd("app/build.gradle.kts").replace('?: "1.0.0"', '?: "1.0.1"').replace('?: 22', '?: 23')
+          wr("app/build.gradle.kts", gr)
+          latest = {
+              "tag": "v1.0.1",
+              "version": "1.0.1",
+              "versionCode": 23,
+              "apkName": "Rilo-1.0.1-tv-armeabi-v7a.apk",
+              "notes": "1. 强化作者主页与合集横向货架焦点锁：修复按上下键焦点误逃至背景的问题，并保持「加载更多」分页时已有卡片焦点稳定不丢；\n2. 完善主菜单跨开关焦点记忆：重新打开菜单自动回到上次停留的分类；\n3. 更新弹窗接入全局返回键优先关闭逻辑；\n4. 优化弹幕观感：暂停时自动隐去弹幕避免压住顶部悬浮快捷栏，少评论视频自动拉宽发射间隔不刷屏。"
+          }
+          wr("latest.json", json.dumps(latest, ensure_ascii=False, indent=2) + "\n")
+          print("OK: Bumped to v1.0.1 (code 23)")
+
+      - name: Commit and push v1.0.1
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "v1.0.1: shelf focus lock & pagination focus stability, persistent menu focus memory, update-dialog back handling & paused danmaku hide"
+          git push origin main
+
+      - name: Trigger Build TV APK v1.0.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run "Build Rilo TV (armeabi-v7a)" --ref main -f version_name="1.0.1"
