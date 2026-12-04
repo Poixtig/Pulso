@@ -523,8 +523,10 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val diagnostic by viewModel.diagnostic.collectAsState()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val focusReq = remember { FocusRequester() }
-    LaunchedEffect(screenState.drawerOpen, screenState.showExitDialog, screenState.showQrLogin) {
-        if (!screenState.drawerOpen && !screenState.showExitDialog && !screenState.showQrLogin) {
+    val hasModalOverlay = screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null
+    val isPausedQuickBar = !hasModalOverlay && !screenState.seekBarActive && !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
+    LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
+        if (!hasModalOverlay && !isPausedQuickBar) {
             runCatching { focusReq.requestFocus() }
         }
     }
@@ -537,9 +539,20 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = ev.nativeKeyEvent.keyCode
-                if (code == KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent viewModel.handleBackPress()
+                if (code == KeyEvent.KEYCODE_BACK) {
+                    if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
+                    if (isPausedQuickBar) { viewModel.togglePlayPause(); return@onPreviewKeyEvent true }
+                    return@onPreviewKeyEvent viewModel.handleBackPress()
+                }
                 if (code == KeyEvent.KEYCODE_MENU) { if (screenState.drawerOpen) viewModel.closeDrawer() else viewModel.openDrawer(); return@onPreviewKeyEvent true }
-                if (screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null) return@onPreviewKeyEvent false
+                if (hasModalOverlay) return@onPreviewKeyEvent false
+                if (isPausedQuickBar) {
+                    return@onPreviewKeyEvent when (code) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> { viewModel.nextVideo(); true }
+                        KeyEvent.KEYCODE_DPAD_UP -> { viewModel.previousVideo(); true }
+                        else -> false
+                    }
+                }
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> { viewModel.nextVideo(); true }
                     KeyEvent.KEYCODE_DPAD_UP -> { viewModel.previousVideo(); true }
@@ -662,7 +675,19 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-                if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
+                if (isPausedQuickBar && cur != null) {
+            QuickPauseActionBar(
+                item = cur,
+                danmakuEnabled = settings.danmakuEnabled,
+                onResume = { viewModel.togglePlayPause() },
+                onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
+                onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
+                onToggleDanmaku = { viewModel.toggleDanmaku() },
+                onSettings = { viewModel.openDrawer() },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp)
+            )
+        }
+        if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
         if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { ck -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.onQrLoginSuccess(ck, app.webBridge) }, onDismiss = { viewModel.closeQrLogin() })
         LaunchedEffect(Unit) { delay(5_000L); val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.checkForUpdates(app.httpClient, manual = false) }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
@@ -749,5 +774,55 @@ private fun InfoResultDialog(title: String, body: String, onDismiss: () -> Unit)
             Spacer(Modifier.height(20.dp))
             DialogBtn("知道了", false, Modifier.fillMaxWidth().focusRequester(okFocus), onDismiss)
         }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun QuickPauseActionBar(
+    item: ShortVideoItem,
+    danmakuEnabled: Boolean,
+    onResume: () -> Unit,
+    onAuthor: () -> Unit,
+    onMix: () -> Unit,
+    onToggleDanmaku: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val resumeFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(50); runCatching { resumeFocus.requestFocus() } }
+    Row(
+        modifier = modifier
+            .background(Color(0xEB11141B), RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        QuickBarChip("继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
+        if (item.authorId.isNotBlank()) QuickBarChip("作者作品", primary = false, modifier = Modifier, onClick = onAuthor)
+        if (item.mixId.isNotBlank()) QuickBarChip("合集剧集", primary = false, modifier = Modifier, onClick = onMix)
+        QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
+        QuickBarChip("更多设置", primary = false, modifier = Modifier, onClick = onSettings)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .onFocusChanged { f = it.isFocused }
+            .focusable()
+            .background(when { f && primary -> RiloColors.CinemaRed; f -> Color(0xFF2B3242); primary -> Color(0xFF232834); else -> Color(0xFF181C24) }, RoundedCornerShape(10.dp))
+            .border(1.2.dp, if (f) Color.White else Color(0x26FFFFFF), RoundedCornerShape(10.dp))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
+            }
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = if (f || primary) FontWeight.SemiBold else FontWeight.Normal)
     }
 }

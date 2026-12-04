@@ -122,7 +122,7 @@ class FeedPrebufferManager(
                 val t0 = System.currentTimeMillis()
                 val res = runCatching {
                     val ds = cacheDataSourceFactory.createDataSourceForDownloading()
-                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(1024L * 1024L).build()
+                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(512L * 1024L).build()
                     val w = CacheWriter(ds, spec, null, null)
                     activeWriter = w
                     w.cache()

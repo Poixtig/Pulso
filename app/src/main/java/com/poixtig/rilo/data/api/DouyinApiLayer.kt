@@ -505,13 +505,24 @@ class DouyinFeedApi(
         val h264Urls = ((v["play_addr_h264"] as? JsonObject)?.get("url_list") as? JsonArray)
             ?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf { u -> u.startsWith("http") } }
             .orEmpty()
-        val h264Fallback = h264Urls.firstOrNull { it != sel.urls.first() }.orEmpty()
-        val allBackups = (sel.urls.drop(1) + h264Urls).distinct().filter { it != sel.urls.first() }
+        val videoUri = (v["play_addr"] as? JsonObject)?.get("uri")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: (v["play_addr_h264"] as? JsonObject)?.get("uri")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val playRedirectUrl = videoUri?.let {
+            DouyinEndpoints.apiUrl("/aweme/v1/play/")
+                .addQueryParameter("video_id", it)
+                .addQueryParameter("ratio", "1080p")
+                .addQueryParameter("line", "0")
+                .build().toString()
+        }.orEmpty()
+        val nonPrimeUrls = (sel.urls + h264Urls).filter { !it.contains("v3-web-prime") }.distinct()
+        val primaryUrl = playRedirectUrl.ifBlank { nonPrimeUrls.firstOrNull() ?: sel.urls.first() }
+        val h264Fallback = playRedirectUrl.ifBlank { h264Urls.firstOrNull { it != primaryUrl }.orEmpty() }
+        val allBackups = (nonPrimeUrls + sel.urls + h264Urls).distinct().filter { it != primaryUrl }
         return ShortVideoItem(
             awemeId = id, desc = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             authorName = a?.get("nickname")?.jsonPrimitive?.contentOrNull ?: "抖音创作者",
             authorId = a?.get("sec_uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
-            videoUrl = sel.urls.first(), backupUrls = allBackups, coverUrl = cover,
+            videoUrl = primaryUrl, backupUrls = allBackups, coverUrl = cover,
             durationMs = v["duration"]?.jsonPrimitive?.longOrNull ?: 0L,
             width = sel.w, height = sel.h, codecLabel = sel.codecLabel,
             resolutionLabel = when {
