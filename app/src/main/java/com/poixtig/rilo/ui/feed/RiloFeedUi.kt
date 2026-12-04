@@ -107,6 +107,8 @@ data class FeedScreenState(
     val seekForward: Boolean = true,
     val seekSpeedLevel: Int = 1,
     val seekStepSec: Float = 1.0f,
+    val seekPreviewMs: Long = -1L,
+    val seekCapsuleVisible: Boolean = false,
     val drawerOpen: Boolean = false,
     val showExitDialog: Boolean = false,
     val showQrLogin: Boolean = false,
@@ -227,6 +229,9 @@ class FeedViewModel(
                             val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
                             playerHost.prebufferManager.prebufferQueue(nextUrls)
                         }
+                        if (merged.size - targetIdx <= 8) {
+                            scope.launch { delay(900L); if (!_screenState.value.isLoadingFeed && _screenState.value.items.size - _screenState.value.currentIndex <= 8) loadMore(resetQueue = false) }
+                        }
                     } else if (preferences.settings.value.preloadEnabled) {
                         val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
                         playerHost.prebufferManager.prebufferQueue(nextUrls)
@@ -252,7 +257,7 @@ class FeedViewModel(
         val n = s.currentIndex + 1
         if (n < s.items.size) {
             playAt(n, s.items[n])
-            if (s.items.size - n <= 3) loadMore(resetQueue = false)
+            if (s.items.size - n <= 8) loadMore(resetQueue = false)
         } else {
             showToast("正在拉取下一批未看视频...")
             loadMore(resetQueue = false, advanceOnReady = true)
@@ -267,7 +272,8 @@ class FeedViewModel(
 
     private fun playAt(index: Int, item: ShortVideoItem) {
         hudJob?.cancel()
-        _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, hudVisible = false, isUserPaused = false)
+        pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()
+        _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false)
         playerHost.playItem(item)
         if (preferences.settings.value.preloadEnabled) {
             val list = _screenState.value.items
@@ -285,17 +291,20 @@ class FeedViewModel(
             return
         }
         val playing = playerHost.togglePlayPause()
-        seekJob?.cancel()
+        pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()
         hudJob?.cancel()
         if (playing) {
-            _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false, isUserPaused = false)
+            _screenState.value = _screenState.value.copy(seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false)
             showSym("play")
         } else {
             symJob?.cancel()
-            _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = true, isUserPaused = true, centerActionSymbol = null)
+            _screenState.value = _screenState.value.copy(seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = true, isUserPaused = true, centerActionSymbol = null)
         }
     }
 
+    private var pendingSeekTargetMs: Long = -1L
+    private var lastSeekCommitMs: Long = 0L
+    private var seekCommitJob: Job? = null
     fun seekStep(forward: Boolean, repeat: Int) {
         val rawDurMs = playerHost.uiState.value.durationMs.takeIf { it > 0L } ?: (_screenState.value.currentItem?.durationMs ?: 60_000L)
         val durSec = (rawDurMs / 1000f).coerceAtLeast(10f)
@@ -304,16 +313,50 @@ class FeedViewModel(
         val stepSec = (1.0f + repeat * slope).coerceIn(1.0f, maxStepSec)
         val step = (stepSec * 1000f).toLong()
         val lvl = when { stepSec >= maxStepSec * 0.65f -> 3; stepSec >= 2.2f -> 2; else -> 1 }
-        lastSeekKeyMs = System.currentTimeMillis()
-        seekEnteredBuffering = false
-        playerHost.seekBy(if (forward) step else -step)
+        val now = System.currentTimeMillis()
+        lastSeekKeyMs = now
+        val baseMs = if (pendingSeekTargetMs >= 0L) pendingSeekTargetMs else playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
+        val targetMs = (baseMs + if (forward) step else -step).coerceIn(0L, rawDurMs)
+        pendingSeekTargetMs = targetMs
         hudJob?.cancel()
-        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, seekSpeedLevel = lvl, seekStepSec = stepSec, hudVisible = false)
+        _screenState.value = _screenState.value.copy(
+            seekBarActive = true, seekCapsuleVisible = true, seekForward = forward,
+            seekSpeedLevel = lvl, seekStepSec = stepSec, seekPreviewMs = targetMs, hudVisible = false
+        )
+        if (repeat == 0 || (now - lastSeekCommitMs) >= 180L) {
+            lastSeekCommitMs = now
+            playerHost.exoPlayer.seekTo(targetMs)
+        }
+        seekCommitJob?.cancel()
+        seekCommitJob = scope.launch {
+            delay(150L)
+            val finalTarget = pendingSeekTargetMs
+            if (finalTarget >= 0L) {
+                lastSeekCommitMs = System.currentTimeMillis()
+                playerHost.exoPlayer.seekTo(finalTarget)
+            }
+            val waitStart = System.currentTimeMillis()
+            var stableTicks = 0
+            while (System.currentTimeMillis() - waitStart < 4_000L) {
+                delay(120L)
+                if (System.currentTimeMillis() - lastSeekKeyMs < 160L) return@launch
+                if (!playerHost.uiState.value.isBuffering) {
+                    stableTicks++
+                    if (stableTicks >= 2) break
+                } else {
+                    stableTicks = 0
+                }
+            }
+            if (System.currentTimeMillis() - lastSeekKeyMs >= 160L) {
+                pendingSeekTargetMs = -1L
+                _screenState.value = _screenState.value.copy(seekCapsuleVisible = false, seekPreviewMs = -1L)
+            }
+        }
         seekJob?.cancel()
         seekJob = scope.launch {
-            delay(2_200L)
-            if ((System.currentTimeMillis() - lastSeekKeyMs) >= 2_000L) {
-                _screenState.value = _screenState.value.copy(seekBarActive = false)
+            delay(2_000L)
+            if (System.currentTimeMillis() - lastSeekKeyMs >= 1_800L && !_screenState.value.seekCapsuleVisible) {
+                _screenState.value = _screenState.value.copy(seekBarActive = false, seekPreviewMs = -1L)
             }
         }
     }
@@ -601,12 +644,19 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
         var showDelayedBufLoader by remember { mutableStateOf(false) }
         LaunchedEffect(isSceneBPlayingBuffer, screenState.seekBarActive) {
-            if (showDelayedBufLoader) { delay(450L); showDelayedBufLoader = true } else showDelayedBufLoader = false
+            AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
+            Row(Modifier.background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RiloNetworkBufferLoader(size = 20.dp)
+                Text("缓冲中", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        } else showDelayedBufLoader = false
         }
-        if (showDelayedSwitchLoader) {
-            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 38.dp) }
+        AnimatedVisibility(visible = showDelayedSwitchLoader, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
+            Box(Modifier.background(Color(0x9E0E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                RiloMiniLoader(size = 34.dp)
+            }
         }
-        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekBarActive && playerState.isBuffering, enter = fadeIn(tween(120)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.Center)) {
+        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekCapsuleVisible, enter = fadeIn(tween(140)), exit = fadeOut(tween(200)), modifier = Modifier.align(Alignment.Center)) {
             Row(Modifier.background(Color(0xA60E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val sMult = (1.0f + (screenState.seekStepSec - 1.0f) * 0.16f).coerceIn(1.0f, 3.6f)
                 val tenths = (screenState.seekStepSec * 10f).toInt()
@@ -615,7 +665,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 RiloTimelineLoader(forward = screenState.seekForward, width = 38.dp, height = 18.dp, speedMultiplier = sMult)
                 Text(sTag, color = RiloColors.CinemaRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-                Text("${formatMs(playerState.positionMs)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerState.positionMs
+                Text("${formatMs(dispPos)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
         if (isSceneBPlayingBuffer && !screenState.seekBarActive) {
@@ -679,13 +730,14 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
 
         val rawDur = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
         val dur = rawDur.coerceAtLeast(1L)
-        val frac = (playerState.positionMs.toFloat() / dur).coerceIn(0f, 1f)
+        val livePosMs = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerState.positionMs
+        val frac = (livePosMs.toFloat() / dur).coerceIn(0f, 1f)
         val showBottomProgress = screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer
         AnimatedVisibility(visible = showBottomProgress && cur != null, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.BottomCenter)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 10.dp)) {
                 if (rawDur > 0L) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.End) {
-                        Text("${formatMs(playerState.positionMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(if (screenState.seekBarActive) 4.dp else 2.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {

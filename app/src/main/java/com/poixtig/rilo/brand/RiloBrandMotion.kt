@@ -113,7 +113,7 @@ fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 38.dp) {
                 val diff = now - lastNanos
                 if (diff >= 16_000_000L) {
                     val dt = (diff / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    phase = (phase + dt * 1.35f) % 1f
+                    phase = (phase + dt * 0.95f) % 1f
                     lastNanos = now
                 }
             }
@@ -126,8 +126,8 @@ fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 38.dp) {
         val startX = this.size.width / 2f - gap
         for (i in 0..2) {
             val wave = ((sin((phase * 2.0 * PI) - i * 0.85) + 1.0) * 0.5).toFloat()
-            val r = baseR * (0.78f + 0.36f * wave)
-            val alpha = 0.28f + 0.72f * wave
+            val r = baseR * (0.82f + 0.28f * wave)
+            val alpha = 0.34f + 0.66f * wave
             val color = if (i == 1 && wave > 0.55f) RiloColors.CinemaRed.copy(alpha = alpha) else RiloColors.TextPrimary.copy(alpha = alpha)
             drawCircle(color = color, radius = r, center = Offset(startX + i * gap, cy))
         }
@@ -210,8 +210,8 @@ fun RiloNetworkBufferLoader(modifier: Modifier = Modifier, size: Dp = 22.dp) {
         val inset = stroke / 2f
         val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
         val tl = Offset(inset, inset)
-        val startDeg = (t * 290f) % 360f
-        val sweepDeg = 68f + 56f * ((sin(t * 3.6) + 1.0) * 0.5).toFloat()
+        val startDeg = (t * 215f) % 360f
+        val sweepDeg = 64f + 52f * ((sin(t * 2.6) + 1.0) * 0.5).toFloat()
         drawArc(RiloColors.TextPrimary.copy(alpha = 0.16f), 0f, 360f, false, tl, arcSize, style = Stroke(width = stroke))
         drawArc(RiloColors.CinemaRed, startDeg, sweepDeg, false, tl, arcSize, style = Stroke(width = stroke, cap = StrokeCap.Round))
     }
