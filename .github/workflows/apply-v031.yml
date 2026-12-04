@@ -1,0 +1,710 @@
+name: Apply Rilo v0.3.1 (Stage 1)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/apply-v031.yml"
+permissions:
+  contents: write
+  actions: write
+jobs:
+  apply_v031:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply v0.3.1 icon, loader, pagination fix, and diagnostics
+        run: |
+          mkdir -p app/src/main/java/com/poixtig/rilo/diag
+
+          # 1. Option 3 Film-Strip Upward-Swipe R Adaptive Icon & TV Banner
+          cat <<'EOF' > app/src/main/res/drawable/ic_launcher_foreground.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <group android:translateX="2.8" android:translateY="2.2">
+                  <path android:fillColor="#00000000"
+                      android:pathData="M34,76 C37,62 42,56 54,54 C67,52 72,46 72,39 C72,32 66,28 56,28 L38,28"
+                      android:strokeColor="#FF3B30" android:strokeLineCap="round"
+                      android:strokeLineJoin="round" android:strokeWidth="12" />
+                  <path android:fillColor="#00000000"
+                      android:pathData="M53,55 L68,76"
+                      android:strokeColor="#FF3B30" android:strokeLineCap="round"
+                      android:strokeWidth="11.5" />
+              </group>
+              <path android:fillColor="#00000000"
+                  android:pathData="M34,76 C37,62 42,56 54,54 C67,52 72,46 72,39 C72,32 66,28 56,28 L38,28"
+                  android:strokeColor="#F5F7FA" android:strokeLineCap="round"
+                  android:strokeLineJoin="round" android:strokeWidth="12" />
+              <path android:fillColor="#00000000"
+                  android:pathData="M53,55 L68,76"
+                  android:strokeColor="#F5F7FA" android:strokeLineCap="round"
+                  android:strokeWidth="11.5" />
+              <path android:fillColor="#0E1013" android:pathData="M41,26 h4 a1,1 0 0 1 1,1 v2 a1,1 0 0 1 -1,1 h-4 a1,1 0 0 1 -1,-1 v-2 a1,1 0 0 1 1,-1 z" />
+              <path android:fillColor="#0E1013" android:pathData="M49,26 h4 a1,1 0 0 1 1,1 v2 a1,1 0 0 1 -1,1 h-4 a1,1 0 0 1 -1,-1 v-2 a1,1 0 0 1 1,-1 z" />
+              <path android:fillColor="#0E1013" android:pathData="M57,26 h4 a1,1 0 0 1 1,1 v2 a1,1 0 0 1 -1,1 h-4 a1,1 0 0 1 -1,-1 v-2 a1,1 0 0 1 1,-1 z" />
+              <path android:fillColor="#0E1013" android:pathData="M34.5,67.5 h3.2 a1,1 0 0 1 1,1 v3.2 a1,1 0 0 1 -1,1 h-3.2 a1,1 0 0 1 -1,-1 v-3.2 a1,1 0 0 1 1,-1 z" />
+              <path android:fillColor="#0E1013" android:pathData="M39.5,58.5 h3.2 a1,1 0 0 1 1,1 v3.2 a1,1 0 0 1 -1,1 h-3.2 a1,1 0 0 1 -1,-1 v-3.2 a1,1 0 0 1 1,-1 z" />
+          </vector>
+          EOF
+
+          cat <<'EOF' > app/src/main/res/drawable/tv_banner.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="320dp" android:height="180dp"
+              android:viewportWidth="320" android:viewportHeight="180">
+              <path android:fillColor="#0E1013" android:pathData="M0,0h320v180h-320z" />
+              <path android:fillColor="#00000000" android:pathData="M1,1h318v178h-318z"
+                  android:strokeColor="#2A2F3A" android:strokeWidth="1.5" />
+              <group android:pivotX="54" android:pivotY="54" android:scaleX="1.62" android:scaleY="1.62" android:translateX="106" android:translateY="36">
+                  <group android:translateX="2.8" android:translateY="2.2">
+                      <path android:fillColor="#00000000"
+                          android:pathData="M34,76 C37,62 42,56 54,54 C67,52 72,46 72,39 C72,32 66,28 56,28 L38,28"
+                          android:strokeColor="#FF3B30" android:strokeLineCap="round"
+                          android:strokeLineJoin="round" android:strokeWidth="12" />
+                      <path android:fillColor="#00000000"
+                          android:pathData="M53,55 L68,76"
+                          android:strokeColor="#FF3B30" android:strokeLineCap="round"
+                          android:strokeWidth="11.5" />
+                  </group>
+                  <path android:fillColor="#00000000"
+                      android:pathData="M34,76 C37,62 42,56 54,54 C67,52 72,46 72,39 C72,32 66,28 56,28 L38,28"
+                      android:strokeColor="#F5F7FA" android:strokeLineCap="round"
+                      android:strokeLineJoin="round" android:strokeWidth="12" />
+                  <path android:fillColor="#00000000"
+                      android:pathData="M53,55 L68,76"
+                      android:strokeColor="#F5F7FA" android:strokeLineCap="round"
+                      android:strokeWidth="11.5" />
+                  <path android:fillColor="#0E1013" android:pathData="M41,26 h4 a1,1 0 0 1 1,1 v2 a1,1 0 0 1 -1,1 h-4 a1,1 0 0 1 -1,-1 v-2 a1,1 0 0 1 1,-1 z" />
+                  <path android:fillColor="#0E1013" android:pathData="M49,26 h4 a1,1 0 0 1 1,1 v2 a1,1 0 0 1 -1,1 h-4 a1,1 0 0 1 -1,-1 v-2 a1,1 0 0 1 1,-1 z" />
+                  <path android:fillColor="#0E1013" android:pathData="M57,26 h4 a1,1 0 0 1 1,1 v2 a1,1 0 0 1 -1,1 h-4 a1,1 0 0 1 -1,-1 v-2 a1,1 0 0 1 1,-1 z" />
+                  <path android:fillColor="#0E1013" android:pathData="M34.5,67.5 h3.2 a1,1 0 0 1 1,1 v3.2 a1,1 0 0 1 -1,1 h-3.2 a1,1 0 0 1 -1,-1 v-3.2 a1,1 0 0 1 1,-1 z" />
+                  <path android:fillColor="#0E1013" android:pathData="M39.5,58.5 h3.2 a1,1 0 0 1 1,1 v3.2 a1,1 0 0 1 -1,1 h-3.2 a1,1 0 0 1 -1,-1 v-3.2 a1,1 0 0 1 1,-1 z" />
+              </group>
+          </vector>
+          EOF
+
+          # 2. Matching Film-Strip Upward-Swipe Splash & Sprocket Scroll Loader
+          cat <<'EOF' > app/src/main/java/com/poixtig/rilo/brand/RiloBrandMotion.kt
+          package com.poixtig.rilo.brand
+
+          import androidx.compose.animation.core.Animatable
+          import androidx.compose.animation.core.FastOutSlowInEasing
+          import androidx.compose.animation.core.LinearEasing
+          import androidx.compose.animation.core.RepeatMode
+          import androidx.compose.animation.core.animateFloat
+          import androidx.compose.animation.core.infiniteRepeatable
+          import androidx.compose.animation.core.rememberInfiniteTransition
+          import androidx.compose.animation.core.tween
+          import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.LaunchedEffect
+          import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.remember
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.geometry.CornerRadius
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.geometry.Size
+          import androidx.compose.ui.graphics.Path
+          import androidx.compose.ui.graphics.PathMeasure
+          import androidx.compose.ui.graphics.StrokeCap
+          import androidx.compose.ui.graphics.StrokeJoin
+          import androidx.compose.ui.graphics.drawscope.Stroke
+          import androidx.compose.ui.graphics.drawscope.clipRect
+          import androidx.compose.ui.unit.Dp
+          import androidx.compose.ui.unit.dp
+          import com.poixtig.rilo.ui.theme.RiloColors
+          import kotlinx.coroutines.delay
+          import kotlinx.coroutines.launch
+
+          @Composable
+          fun RiloSplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
+              val ribbonProgress = remember { Animatable(0f) }
+              val legProgress = remember { Animatable(0f) }
+              val sprocketAlpha = remember { Animatable(0f) }
+              val fadeOut = remember { Animatable(1f) }
+
+              LaunchedEffect(Unit) {
+                  launch { ribbonProgress.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
+                  delay(180)
+                  launch { legProgress.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
+                  delay(160)
+                  sprocketAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+                  delay(160)
+                  fadeOut.animateTo(0f, tween(150, easing = FastOutSlowInEasing))
+                  onFinished()
+              }
+
+              Box(modifier.fillMaxSize().background(RiloColors.Obsidian), contentAlignment = Alignment.Center) {
+                  val fullRibbon = remember { Path() }
+                  val trimRibbon = remember { Path() }
+                  val measure = remember { PathMeasure() }
+
+                  Canvas(Modifier.size(120.dp)) {
+                      val s = this.size.minDimension / 108f
+                      val a = fadeOut.value
+
+                      fullRibbon.reset()
+                      fullRibbon.moveTo(34f * s, 76f * s)
+                      fullRibbon.cubicTo(37f * s, 62f * s, 42f * s, 56f * s, 54f * s, 54f * s)
+                      fullRibbon.cubicTo(67f * s, 52f * s, 72f * s, 46f * s, 72f * s, 39f * s)
+                      fullRibbon.cubicTo(72f * s, 32f * s, 66f * s, 28f * s, 56f * s, 28f * s)
+                      fullRibbon.lineTo(38f * s, 28f * s)
+
+                      trimRibbon.reset()
+                      measure.setPath(fullRibbon, false)
+                      measure.getSegment(0f, measure.length * ribbonProgress.value.coerceIn(0f, 1f), trimRibbon, true)
+
+                      val stMain = Stroke(12f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                      val legEnd = Offset((53f + 15f * legProgress.value) * s, (55f + 21f * legProgress.value) * s)
+
+                      // Coral-red offset shadow
+                      drawContext.canvas.save()
+                      drawContext.canvas.translate(2.8f * s, 2.2f * s)
+                      drawPath(trimRibbon, RiloColors.CinemaRed.copy(alpha = a), style = stMain)
+                      if (legProgress.value > 0.01f) {
+                          drawLine(RiloColors.CinemaRed.copy(alpha = a), Offset(53f * s, 55f * s), legEnd, strokeWidth = 11.5f * s, cap = StrokeCap.Round)
+                      }
+                      drawContext.canvas.restore()
+
+                      // Pure white upward-sweeping film ribbon
+                      drawPath(trimRibbon, RiloColors.TextPrimary.copy(alpha = a), style = stMain)
+                      if (legProgress.value > 0.01f) {
+                          drawLine(RiloColors.TextPrimary.copy(alpha = a), Offset(53f * s, 55f * s), legEnd, strokeWidth = 11.5f * s, cap = StrokeCap.Round)
+                      }
+
+                      // Film-strip sprocket perforations
+                      val sa = sprocketAlpha.value * a
+                      if (sa > 0.02f) {
+                          val spColor = RiloColors.Obsidian.copy(alpha = sa)
+                          val cr = CornerRadius(1.2f * s, 1.2f * s)
+                          listOf(40.5f, 48.5f, 56.5f).forEach { x ->
+                              drawRoundRect(spColor, Offset(x * s, 26f * s), Size(5f * s, 4f * s), cr)
+                          }
+                          drawRoundRect(spColor, Offset(34.5f * s, 67.5f * s), Size(4.2f * s, 4.2f * s), cr)
+                          drawRoundRect(spColor, Offset(39.5f * s, 58.5f * s), Size(4.2f * s, 4.2f * s), cr)
+                      }
+                  }
+              }
+          }
+
+          /**
+           * Film-strip upward-scrolling sprocket loader matching Option 3 icon DNA.
+           * 60fps pure Canvas, zero per-frame allocations on Mali-G52.
+           */
+          @Composable
+          fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 38.dp) {
+              val transition = rememberInfiniteTransition(label = "rilo_film_loader")
+              val scrollPhase by transition.animateFloat(
+                  initialValue = 0f, targetValue = 1f,
+                  animationSpec = infiniteRepeatable(tween(680, easing = LinearEasing), RepeatMode.Restart),
+                  label = "sprocket_scroll"
+              )
+
+              Canvas(modifier.size(size)) {
+                  val w = this.size.width
+                  val h = this.size.height
+                  val stripW = w * 0.44f
+                  val stripH = h * 0.78f
+                  val left = (w - stripW) / 2f
+                  val top = (h - stripH) / 2f
+                  val radius = CornerRadius(stripW * 0.34f, stripW * 0.34f)
+
+                  // Coral-red offset film edge
+                  drawRoundRect(
+                      color = RiloColors.CinemaRed,
+                      topLeft = Offset(left + w * 0.07f, top + h * 0.04f),
+                      size = Size(stripW, stripH),
+                      cornerRadius = radius
+                  )
+                  // Pure white vertical film capsule
+                  drawRoundRect(
+                      color = RiloColors.TextPrimary,
+                      topLeft = Offset(left, top),
+                      size = Size(stripW, stripH),
+                      cornerRadius = radius
+                  )
+
+                  // Upward-scrolling dark sprocket perforations clipped inside capsule
+                  clipRect(left = left, top = top + stripH * 0.08f, right = left + stripW, bottom = top + stripH * 0.92f) {
+                      val pitch = stripH / 3f
+                      val holeW = stripW * 0.46f
+                      val holeH = pitch * 0.42f
+                      val holeLeft = left + (stripW - holeW) / 2f
+                      val holeCr = CornerRadius(holeW * 0.28f, holeW * 0.28f)
+                      for (i in 0..3) {
+                          val y = top + (i - scrollPhase) * pitch + pitch * 0.2f
+                          drawRoundRect(
+                              color = RiloColors.Obsidian,
+                              topLeft = Offset(holeLeft, y),
+                              size = Size(holeW, holeH),
+                              cornerRadius = holeCr
+                          )
+                      }
+                  }
+              }
+          }
+          EOF
+
+          # 3. Runtime & Crash Diagnostics + GitHub Issue Uploader (sanitized)
+          cat <<'EOF' > app/src/main/java/com/poixtig/rilo/diag/RiloDiagnostics.kt
+          package com.poixtig.rilo.diag
+
+          import android.app.ActivityManager
+          import android.content.Context
+          import android.os.Build
+          import com.poixtig.rilo.BuildConfig
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import okhttp3.HttpUrl
+          import okhttp3.MediaType.Companion.toMediaType
+          import okhttp3.OkHttpClient
+          import okhttp3.Request
+          import okhttp3.RequestBody.Companion.toRequestBody
+          import org.json.JSONObject
+          import java.io.File
+          import java.io.PrintWriter
+          import java.io.StringWriter
+          import java.text.SimpleDateFormat
+          import java.util.ArrayDeque
+          import java.util.Date
+          import java.util.Locale
+
+          object RiloDiagnostics {
+              private const val MAX_LINES = 300
+              private const val CRASH_FILE = "last_crash.log"
+              private val buffer = ArrayDeque<String>(MAX_LINES + 10)
+              private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+              @Volatile
+              var lastCrashSummary: String = ""
+                  private set
+
+              fun init(context: Context) {
+                  val appCtx = context.applicationContext
+                  val crashFile = File(appCtx.filesDir, CRASH_FILE)
+                  if (crashFile.exists()) {
+                      lastCrashSummary = runCatching { crashFile.readText(Charsets.UTF_8).take(4000) }.getOrDefault("")
+                  }
+                  val prev = Thread.getDefaultUncaughtExceptionHandler()
+                  Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                      runCatching {
+                          val sw = StringWriter()
+                          throwable.printStackTrace(PrintWriter(sw))
+                          val text = "Crash on thread=${thread.name} at ${Date()}:\n${sanitize(sw.toString())}"
+                          crashFile.writeText(text.take(8000), Charsets.UTF_8)
+                      }
+                      prev?.uncaughtException(thread, throwable)
+                  }
+                  log("App", "Rilo v${BuildConfig.VERSION_NAME} started on ${Build.MODEL} (${Build.SUPPORTED_ABIS.joinToString()})")
+              }
+
+              fun log(tag: String, message: String) {
+                  val line = "${timeFmt.format(Date())} [$tag] ${sanitize(message)}"
+                  synchronized(buffer) {
+                      if (buffer.size >= MAX_LINES) buffer.removeFirst()
+                      buffer.addLast(line)
+                  }
+              }
+
+              fun sanitize(raw: String): String {
+                  return raw
+                      .replace(Regex("(sessionid|sessionid_ss|passport_csrf_token|ttwid|odin_tt|cookie)=[^;\\s&\"']+", RegexOption.IGNORE_CASE), "$1=***")
+                      .replace(Regex("ghp_[A-Za-z0-9_]+"), "ghp_***")
+              }
+
+              fun buildReport(context: Context): String {
+                  val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                  val heapMb = am?.memoryClass ?: 0
+                  val logs = synchronized(buffer) { buffer.joinToString("\n") }
+                  return buildString {
+                      appendLine("### Rilo TV 运行与崩溃诊断日志（已脱敏）")
+                      appendLine("- 应用版本: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
+                      appendLine("- 设备型号: ${Build.MANUFACTURER} ${Build.MODEL} (board=${Build.BOARD}, hw=${Build.HARDWARE})")
+                      appendLine("- ABI / 系统: ${Build.SUPPORTED_ABIS.joinToString()} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                      appendLine("- Dalvik Heap 上限: ${heapMb} MB")
+                      appendLine()
+                      if (lastCrashSummary.isNotBlank()) {
+                          appendLine("#### 上次未捕获崩溃堆栈")
+                          appendLine("```text")
+                          appendLine(lastCrashSummary)
+                          appendLine("```")
+                          appendLine()
+                      } else {
+                          appendLine("#### 崩溃记录: 无未捕获崩溃")
+                          appendLine()
+                      }
+                      appendLine("#### 最近运行日志（最新 ${synchronized(buffer) { buffer.size }} 条）")
+                      appendLine("```text")
+                      appendLine(logs.ifBlank { "(暂无日志)" })
+                      appendLine("```")
+                  }
+              }
+
+              suspend fun uploadGithubIssue(
+                  httpClient: OkHttpClient,
+                  githubToken: String,
+                  reportMarkdown: String
+              ): Result<String> = withContext(Dispatchers.IO) {
+                  val token = githubToken.trim()
+                  if (token.isBlank()) {
+                      return@withContext Result.failure(IllegalStateException("未配置 GitHub Token，已切换局域网扫码导出"))
+                  }
+                  runCatching {
+                      val url = HttpUrl.Builder()
+                          .scheme("https")
+                          .host("api.github.com")
+                          .encodedPath("/repos/Poixtig/Rilo/issues")
+                          .build()
+                      val payload = JSONObject()
+                          .put("title", "[TV Log] Rilo v${BuildConfig.VERSION_NAME} on ${Build.MODEL}")
+                          .put("body", reportMarkdown.take(30_000))
+                          .toString()
+                      val req = Request.Builder()
+                          .url(url)
+                          .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                          .header("Accept", "application/vnd.github+json")
+                          .header("Authorization", "Bearer $token")
+                          .header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}")
+                          .build()
+                      httpClient.newCall(req).execute().use { resp ->
+                          val text = resp.body?.string().orEmpty()
+                          if (!resp.isSuccessful) {
+                              throw IllegalStateException("GitHub API HTTP ${resp.code}")
+                          }
+                          val htmlUrl = runCatching { JSONObject(text).optString("html_url") }.getOrDefault("")
+                          htmlUrl.ifBlank { "Poixtig/Rilo Issues" }
+                      }
+                  }
+              }
+          }
+          EOF
+
+          # 4. Update DouyinApiLayer.kt: mounted 1x1 WebView + XMLHttpRequest signing + diagnostics logging
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/data/api/DouyinApiLayer.kt"
+          s = open(p, encoding="utf-8").read()
+          old_bridge = '''          class DouyinWebBridge(private val appContext: Context) {'''
+          # Replace DouyinWebBridge class cleanly with mounted ViewGroup + XMLHttpRequest signing
+          start = s.index("class DouyinWebBridge(")
+          end = s.index("class DouyinFeedApi(")
+          new_bridge = """class DouyinWebBridge(private val appContext: Context) {
+              private var webView: WebView? = null
+              private var hostContainer: android.view.ViewGroup? = null
+              private var readyDeferred = CompletableDeferred<Boolean>()
+              private val pending = ConcurrentHashMap<Int, CompletableDeferred<String>>()
+              private val seq = AtomicInteger(1)
+              @Volatile var isWarmedUp: Boolean = false
+                  private set
+
+              fun attachHostContainer(container: android.view.ViewGroup) {
+                  hostContainer = container
+                  webView?.let { wv ->
+                      if (wv.parent == null) {
+                          container.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
+                      }
+                  }
+              }
+
+              @SuppressLint("SetJavaScriptEnabled")
+              suspend fun ensureWarmedUp(cookieHeader: String): Boolean = withContext(Dispatchers.Main) {
+                  if (isWarmedUp && webView != null) { syncCookies(cookieHeader); return@withContext true }
+                  if (webView == null) {
+                      readyDeferred = CompletableDeferred()
+                      syncCookies(cookieHeader)
+                      com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Initializing mounted 1x1 WebView signing bridge")
+                      val wv = WebView(hostContainer?.context ?: appContext).apply {
+                          alpha = 0f
+                          isFocusable = false
+                          isFocusableInTouchMode = false
+                          settings.javaScriptEnabled = true
+                          settings.domStorageEnabled = true
+                          settings.databaseEnabled = true
+                          settings.loadsImagesAutomatically = false
+                          settings.blockNetworkImage = true
+                          settings.cacheMode = WebSettings.LOAD_DEFAULT
+                          settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
+                          addJavascriptInterface(JsCallback(), "RiloBridge")
+                          webViewClient = object : WebViewClient() {
+                              override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?) = false
+                              override fun onPageFinished(v: WebView?, url: String?) {
+                                  if (!readyDeferred.isCompleted && url?.contains(DouyinEndpoints.HOST) == true) {
+                                      isWarmedUp = true
+                                      com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "WebView ready on douyin host")
+                                      readyDeferred.complete(true)
+                                  }
+                              }
+                          }
+                      }
+                      hostContainer?.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
+                      webView = wv
+                      wv.loadUrl(DouyinEndpoints.apiUrl("/").addQueryParameter("recommend", "1").build().toString())
+                  }
+                  val ok = withTimeoutOrNull(7_000L) { readyDeferred.await() } ?: false
+                  if (!ok) com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Warm-up timed out (7s), will fallback")
+                  ok
+              }
+
+              fun syncCookies(cookieHeader: String) {
+                  if (cookieHeader.isBlank()) return
+                  val cm = CookieManager.getInstance()
+                  cm.setAcceptCookie(true)
+                  val origin = DouyinEndpoints.baseOrigin()
+                  cookieHeader.split(";").forEach { part ->
+                      val t = part.trim()
+                      if (t.contains("=")) cm.setCookie(origin, "$t; Domain=.douyin.com; Path=/")
+                  }
+                  cm.flush()
+              }
+
+              /** Uses XMLHttpRequest so Douyin's bdms.js / sdk-glue.js prototype hook auto-signs a_bogus. */
+              suspend fun signedFetch(relativeUrl: String, method: String, jsonBody: String?, cookieHeader: String): String? {
+                  if (!ensureWarmedUp(cookieHeader)) return null
+                  val id = seq.getAndIncrement()
+                  val def = CompletableDeferred<String>()
+                  pending[id] = def
+                  val bodyArg = if (jsonBody != null) JSONObject.quote(jsonBody) else "null"
+                  val js = "(function(){try{var x=new XMLHttpRequest();x.open(${JSONObject.quote(method)},${JSONObject.quote(relativeUrl)},true);x.withCredentials=true;x.timeout=7000;x.setRequestHeader('Accept','application/json,text/plain,*/*');if($bodyArg!==null){x.setRequestHeader('Content-Type','application/json;charset=UTF-8');}x.onload=function(){window.RiloBridge.onResult($id,x.responseText||'');};x.onerror=function(){window.RiloBridge.onResult($id,'');};x.ontimeout=function(){window.RiloBridge.onResult($id,'');};x.send($bodyArg);}catch(e){window.RiloBridge.onResult($id,'');}})();"
+                  withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+                  val res = withTimeoutOrNull(7_500L) { def.await() }
+                  com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "XHR $method len=${res?.length ?: -1}")
+                  return res?.takeIf { it.isNotBlank() }
+              }
+
+              fun destroy() {
+                  pending.values.forEach { it.cancel() }; pending.clear()
+                  webView?.let { wv -> (wv.parent as? android.view.ViewGroup)?.removeView(wv); wv.destroy() }
+                  webView = null; hostContainer = null; isWarmedUp = false
+              }
+
+              inner class JsCallback {
+                  @JavascriptInterface
+                  fun onResult(callId: Int, body: String) { pending.remove(callId)?.complete(body) }
+              }
+          }
+
+          """
+          s = s[:start] + new_bridge + s[end:]
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 5. Update ThreeLayerDedupEngine.kt: 12s circuit breaker + diagnostic logs
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/data/dedup/ThreeLayerDedupEngine.kt"
+          s = open(p, encoding="utf-8").read()
+          s = s.replace(
+              "while (collected.size < 3 && attempts < 4) {",
+              "val startMs = System.currentTimeMillis()\n                  while (collected.size < 3 && attempts < 3 && (System.currentTimeMillis() - startMs) < 12_000L) {"
+          )
+          s = s.replace(
+              "return collected",
+              "com.poixtig.rilo.diag.RiloDiagnostics.log(\"Dedup\", \"ch=${channel.key} idx=$currentIndex raw=$totalRaw uniq=${collected.size} dup=$dupRate% tries=$attempts\")\n                  return collected"
+          )
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 6. Upgrade LanPairing.kt to serve /logs and /api/logs (runtime + crash log QR export + pre-filled GitHub Issue link)
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/data/pairing/LanPairing.kt"
+          s = open(p, encoding="utf-8").read()
+          s = s.replace(
+              "private val onCookieUpdated: (CookieHealth) -> Unit",
+              "private val appContext: Context,\n              private val onCookieUpdated: (CookieHealth) -> Unit"
+          )
+          s = s.replace(
+              "fun buildPairingUrl(): String? = LanIpResolver.resolveLanIpv4()?.let { ip -> \"http\" + \"://\$ip:\$activePort\" }",
+              "fun buildPairingUrl(): String? = LanIpResolver.resolveLanIpv4()?.let { ip -> \"http\" + \"://\$ip:\$activePort\" }\n              fun buildLogsUrl(): String? = buildPairingUrl()?.let { \"\$it/logs\" }"
+          )
+          s = s.replace(
+              'method == "GET" && path == "/" -> writeHttp(s, 200, "text/html; charset=utf-8", HTML)',
+              'method == "GET" && path == "/" -> writeHttp(s, 200, "text/html; charset=utf-8", HTML)\n                          method == "GET" && path == "/logs" -> writeHttp(s, 200, "text/html; charset=utf-8", LOGS_HTML)\n                          method == "GET" && path == "/api/logs" -> writeHttp(s, 200, "text/plain; charset=utf-8", com.poixtig.rilo.diag.RiloDiagnostics.buildReport(appContext))'
+          )
+          logs_html = '''                  private const val LOGS_HTML = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rilo TV 运行与崩溃日志</title><style>body{margin:0;background:#0E1013;color:#F5F7FA;font-family:sans-serif;padding:20px}.w{max-width:760px;margin:0 auto}pre{background:#161920;border:1px solid #2D3340;border-radius:10px;padding:14px;overflow:auto;max-height:60vh;font-size:12px;line-height:1.5;white-space:pre-wrap}.r{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}button{padding:11px 16px;border-radius:8px;border:none;font-weight:600;cursor:pointer}.p{background:#FF3B30;color:#FFF}.g{background:#1E222B;color:#F5F7FA;border:1px solid #353C4A}</style></head><body><div class="w"><h2>Rilo TV 运行与崩溃日志（已脱敏）</h2><div class="r"><button class="p" onclick="openGh()">一键提交到 GitHub Issue</button><button class="g" onclick="cp()">一键复制日志</button><button class="g" onclick="dl()">下载 .txt</button><button class="g" onclick="location.href='/'">返回 Cookie 配对</button></div><pre id="out">正在加载日志...</pre></div><script>let raw='';fetch('/api/logs').then(r=>r.text()).then(t=>{raw=t;out.textContent=t});function cp(){navigator.clipboard.writeText(raw).then(()=>alert('已复制全部脱敏日志'))}function dl(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([raw],{type:'text/plain'}));a.download='rilo-tv-logs.txt';a.click()}function openGh(){const u='https'+':/'+'/github.com/Poixtig/Rilo/issues/new?title='+encodeURIComponent('[TV Log] Rilo 诊断日志')+'&body='+encodeURIComponent(raw.slice(0,5500));window.open(u,'_blank')}</script></body></html>"""'''
+          s = s.replace("              companion object {", "              companion object {\n" + logs_html)
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 7. Fix FeedViewModel pagination stall (pendingAdvanceAfterLoad + try/finally unlock + empty-batch error + log upload/QR)
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          s = open(p, encoding="utf-8").read()
+
+          # Add logsQrUrl & logStatusMessage to FeedScreenState
+          s = s.replace(
+              "val pairingUrl: String? = null, val watchedRecordCount: Int = 0, val sleepRemainingMinutes: Int = 0",
+              "val pairingUrl: String? = null, val logsUrl: String? = null, val showLogsQr: Boolean = false, val watchedRecordCount: Int = 0, val sleepRemainingMinutes: Int = 0"
+          )
+
+          # Add pendingAdvanceAfterLoad & httpClient/context support in FeedViewModel
+          s = s.replace(
+              "private var lastBackMs = 0L",
+              "private var lastBackMs = 0L\n              private var pendingAdvanceAfterLoad = false"
+          )
+
+          old_load_more = """              fun loadMore(resetQueue: Boolean = false) {
+                  if (_screenState.value.isLoadingFeed) return
+                  val ch = preferences.settings.value.activeChannel
+                  _screenState.value = _screenState.value.copy(isLoadingFeed = true, feedError = null)
+                  scope.launch {
+                      try {
+                          val batch = dedupEngine.fetchNextUniqueBatch(ch)
+                          val merged = if (resetQueue) batch else _screenState.value.items + batch
+                          if (merged.isEmpty()) {
+                              _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, isLoadingFeed = false, feedError = dedupEngine.diagnostic.value.statusMessage)
+                          } else {
+                              val idx = if (resetQueue) 0 else _screenState.value.currentIndex
+                              _screenState.value = _screenState.value.copy(items = merged, currentIndex = idx, isLoadingFeed = false, feedError = null)
+                              if (resetQueue || merged.size == batch.size) merged.getOrNull(idx)?.let { playAt(idx, it) }
+                              else merged.getOrNull(idx + 1)?.let { playerHost.prebufferManager.prebufferNext(it.videoUrl) }
+                          }
+                      } catch (e: FeedApiError) {
+                          _screenState.value = _screenState.value.copy(isLoadingFeed = false, feedError = e.message)
+                      } catch (e: Exception) {
+                          _screenState.value = _screenState.value.copy(isLoadingFeed = false, feedError = "加载异常：${e.message ?: "请稍后重试"}")
+                      }
+                  }
+              }"""
+
+          new_load_more = """              fun loadMore(resetQueue: Boolean = false, advanceOnReady: Boolean = false) {
+                  if (advanceOnReady) pendingAdvanceAfterLoad = true
+                  if (_screenState.value.isLoadingFeed) return
+                  val ch = preferences.settings.value.activeChannel
+                  _screenState.value = _screenState.value.copy(isLoadingFeed = true, feedError = null)
+                  com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "loadMore reset=$resetQueue advance=$advanceOnReady ch=${ch.key}")
+                  scope.launch {
+                      try {
+                          val batch = dedupEngine.fetchNextUniqueBatch(ch)
+                          val prevItems = if (resetQueue) emptyList() else _screenState.value.items
+                          val merged = prevItems + batch
+                          if (batch.isEmpty()) {
+                              pendingAdvanceAfterLoad = false
+                              val reason = dedupEngine.diagnostic.value.statusMessage.ifBlank { "未拉取到新的未看视频，按确认键重试或按菜单键切换精选/更新 Cookie" }
+                              com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "Empty batch: $reason")
+                              _screenState.value = _screenState.value.copy(items = merged, feedError = reason)
+                          } else {
+                              val curIdx = if (resetQueue) 0 else _screenState.value.currentIndex
+                              val shouldAdvance = pendingAdvanceAfterLoad && !resetQueue && (curIdx + 1) < merged.size
+                              val targetIdx = if (shouldAdvance) curIdx + 1 else curIdx
+                              pendingAdvanceAfterLoad = false
+                              _screenState.value = _screenState.value.copy(items = merged, currentIndex = targetIdx, feedError = null)
+                              if (resetQueue || shouldAdvance || prevItems.isEmpty()) {
+                                  merged.getOrNull(targetIdx)?.let { playAt(targetIdx, it) }
+                              } else {
+                                  merged.getOrNull(targetIdx + 1)?.let { playerHost.prebufferManager.prebufferNext(it.videoUrl) }
+                              }
+                          }
+                      } catch (e: FeedApiError) {
+                          pendingAdvanceAfterLoad = false
+                          com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "FeedApiError: ${e.message}")
+                          _screenState.value = _screenState.value.copy(feedError = e.message ?: "接口请求受限，按确认键重试")
+                      } catch (e: Exception) {
+                          pendingAdvanceAfterLoad = false
+                          com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "Exception: ${e.message}")
+                          _screenState.value = _screenState.value.copy(feedError = "加载异常：${e.message ?: "请稍后重试"}")
+                      } finally {
+                          _screenState.value = _screenState.value.copy(isLoadingFeed = false)
+                      }
+                  }
+              }"""
+
+          assert old_load_more in s, "old_load_more not found"
+          s = s.replace(old_load_more, new_load_more, 1)
+
+          # Fix nextVideo to pass advanceOnReady = true when at tail of queue
+          s = s.replace(
+              'else { showToast("正在拉取下一批未看视频..."); loadMore(false) }',
+              'else { showToast("正在拉取下一批未看视频..."); loadMore(resetQueue = false, advanceOnReady = true) }'
+          )
+
+          # Fix togglePlayPause so OK button retries feedError when feed failed
+          s = s.replace(
+              'fun togglePlayPause() { val p = playerHost.togglePlayPause(); showSym(if (p) "▶" else "⏸"); revealHud() }',
+              'fun togglePlayPause() { if (_screenState.value.feedError != null) { loadMore(resetQueue = _screenState.value.items.isEmpty(), advanceOnReady = _screenState.value.items.isNotEmpty()); return }; val p = playerHost.togglePlayPause(); showSym(if (p) "▶" else "⏸"); revealHud() }'
+          )
+
+          # Add openLogsExport() to FeedViewModel (tries GitHub Issue first if token exists, falls back to LAN /logs QR)
+          s = s.replace(
+              'fun openDrawer() { _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = lanCookieServer.start(scope), hudVisible = true); hudJob?.cancel() }',
+              'fun openDrawer() { val u = lanCookieServer.start(scope); _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), hudVisible = true); hudJob?.cancel() }\n              fun triggerLogUploadOrQr(ctx: Context, httpClient: okhttp3.OkHttpClient) {\n                  val report = com.poixtig.rilo.diag.RiloDiagnostics.buildReport(ctx)\n                  val logsUrl = lanCookieServer.start(scope)?.let { lanCookieServer.buildLogsUrl() }\n                  _screenState.value = _screenState.value.copy(logsUrl = logsUrl, showLogsQr = true)\n                  scope.launch {\n                      val res = com.poixtig.rilo.diag.RiloDiagnostics.uploadGithubIssue(httpClient, "", report)\n                      res.onSuccess { showToast("日志已上传：$it") }\n                          .onFailure { showToast("已开启局域网扫码导出日志（手机扫码可一键提交 Issue）") }\n                  }\n              }'
+          )
+
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 8. Add Diagnostics & Log QR Export section to RiloSettingsDrawer
+          python3 - << 'PY'
+          p = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloDrawerUi.kt"
+          s = open(p, encoding="utf-8").read()
+          old_about = '                      DrawerLabel("关于")'
+          new_diag = '''                      DrawerLabel("运行诊断与日志上报")
+                      DrawerRow("上报日志 / 扫码获取崩溃与运行日志", if (screenState.showLogsQr) "二维码已展开" else "点击获取") {
+                          val app = context.applicationContext as com.poixtig.rilo.RiloApp
+                          viewModel.triggerLogUploadOrQr(context, app.httpClient)
+                      }
+                      if (screenState.showLogsQr) {
+                          Row(
+                              Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+                                  .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(8.dp)).padding(12.dp),
+                              verticalAlignment = Alignment.CenterVertically
+                          ) {
+                              val lUrl = screenState.logsUrl
+                              if (lUrl != null) {
+                                  QrCodeCanvas(lUrl, 100.dp)
+                                  Spacer(Modifier.width(12.dp))
+                                  Column(Modifier.weight(1f)) {
+                                      Text("手机扫码获取运行/崩溃日志：", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                                      Spacer(Modifier.height(4.dp))
+                                      Text(lUrl, color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                      Spacer(Modifier.height(6.dp))
+                                      Text("支持一键复制、下载 .txt 或带日志直达 GitHub Issue", color = RiloColors.TextMuted, fontSize = 11.sp)
+                                  }
+                              } else {
+                                  Text("未检测到局域网 IPv4，无法生成日志二维码", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                              }
+                          }
+                      }
+
+                      DrawerLabel("关于")'''
+          assert old_about in s, "old_about not found"
+          s = s.replace(old_about, new_diag, 1)
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+          # 9. Update RiloApp.kt & MainActivity.kt (init diagnostics + mount 1x1 WebView + pass appContext to LanCookieServer)
+          python3 - << 'PY'
+          # RiloApp.kt
+          p1 = "app/src/main/java/com/poixtig/rilo/RiloApp.kt"
+          s1 = open(p1, encoding="utf-8").read()
+          s1 = s1.replace("super.onCreate()", "super.onCreate()\n                  com.poixtig.rilo.diag.RiloDiagnostics.init(this)")
+          open(p1, "w", encoding="utf-8").write(s1)
+
+          # MainActivity.kt
+          p2 = "app/src/main/java/com/poixtig/rilo/MainActivity.kt"
+          s2 = open(p2, encoding="utf-8").read()
+          s2 = s2.replace(
+              "val lanServer = LanCookieServer(app.preferences, app.sessionManager)",
+              "val bridgeHost = android.widget.FrameLayout(this)\n                  addContentView(bridgeHost, android.view.ViewGroup.LayoutParams(1, 1))\n                  app.webBridge.attachHostContainer(bridgeHost)\n                  val lanServer = LanCookieServer(app.preferences, app.sessionManager, applicationContext)"
+          )
+          open(p2, "w", encoding="utf-8").write(s2)
+          PY
+
+          # 10. Bump versionCode to 4 in app/build.gradle.kts
+          sed -i 's/?: 3/?: 4/g' app/build.gradle.kts
+          sed -i 's/?: "0.3.0"/?: "0.3.1"/g' app/build.gradle.kts
+
+          git config user.name "Poixtig"
+          git config user.email "Poixtig@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "feat(v0.3.1): fix pagination stall, add diagnostics/QR logs, Option 3 film-strip icon & loader"
+          git push origin main
+
+      - name: Trigger Build Rilo TV (armeabi-v7a) v0.3.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run build-tv.yml -f version_name=0.3.1
