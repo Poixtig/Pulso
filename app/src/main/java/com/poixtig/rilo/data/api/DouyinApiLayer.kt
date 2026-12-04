@@ -116,7 +116,7 @@ class DouyinSessionManager(
             val req = Request.Builder().url(DouyinEndpoints.ttwidRegisterUrl())
                 .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .header("User-Agent", DESKTOP_USER_AGENT).build()
-            quickClient.newCall(req).execute().use { resp ->
+            httpClient.newCall(req).execute().use { resp ->
                 for (h in resp.headers("Set-Cookie")) {
                     val v = extractCookie(h, "ttwid")
                     if (!v.isNullOrBlank()) {
@@ -201,7 +201,7 @@ class DouyinSessionManager(
                         .header("User-Agent", DESKTOP_USER_AGENT)
                         .header("Referer", DouyinEndpoints.baseOrigin())
                         .header("Cookie", effectiveCookie).build()
-                    httpClient.newCall(req).execute().use { resp ->
+                    quickClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) lastReason = "$cleanPath HTTP ${resp.code}"
                         else body = resp.body?.string().orEmpty()
                     }
