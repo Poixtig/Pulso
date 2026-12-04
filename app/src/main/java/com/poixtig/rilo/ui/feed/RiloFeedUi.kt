@@ -266,6 +266,11 @@ class FeedViewModel(
         hudJob?.cancel()
         _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, hudVisible = false, isUserPaused = false)
         playerHost.playItem(item)
+        if (preferences.settings.value.preloadEnabled) {
+            val list = _screenState.value.items
+            val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> list.getOrNull(index + off)?.videoUrl }
+            playerHost.prebufferManager.prebufferQueue(nextUrls)
+        }
     }
 
     fun togglePlayPause() {
@@ -582,10 +587,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         if (isSceneASwitching) {
             Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 38.dp) }
         }
-        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekBarActive, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
+        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekBarActive && playerState.isBuffering, enter = fadeIn(tween(120)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.Center)) {
             Row(Modifier.background(Color(0xA60E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (playerState.isBuffering) RiloTimelineLoader(forward = screenState.seekForward, width = 40.dp, height = 18.dp)
-                else SeekDirectionVectorIcon(forward = screenState.seekForward, size = 20.dp)
+                RiloTimelineLoader(forward = screenState.seekForward, width = 40.dp, height = 18.dp)
                 val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
                 Text("${formatMs(playerState.positionMs)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
@@ -598,7 +602,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
 
         // Unified vector Play/Pause center indicator (zero Emoji)
         val showPausedBadge = false
-        val showPlayPulse = !screenState.seekBarActive && !isSceneASwitching && screenState.centerActionSymbol == "play"
+        val showPlayPulse = false
         AnimatedVisibility(
             visible = showPausedBadge || showPlayPulse,
             enter = fadeIn() + scaleIn(initialScale = 0.86f),

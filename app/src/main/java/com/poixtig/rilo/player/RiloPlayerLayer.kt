@@ -123,7 +123,7 @@ class FeedPrebufferManager(
                 val t0 = System.currentTimeMillis()
                 val res = runCatching {
                     val ds = cacheDataSourceFactory.createDataSourceForDownloading()
-                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(512L * 1024L).build()
+                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(1536L * 1024L).build()
                     val w = CacheWriter(ds, spec, null, null)
                     activeWriter = w
                     w.cache()
@@ -173,7 +173,7 @@ class SinglePlayerHost(
     val prebufferManager = FeedPrebufferManager(cacheDataSourceFactory, scope)
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(4_000, 15_000, 500, 1_200)
+        .setBufferDurationsMs(4_000, 15_000, 250, 800)
         .setTargetBufferBytes(24 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true).build()
     private val renderersFactory = MtkRenderersFactory(appContext) { preferences.settings.value.enableMtkSurfaceWorkaround }
