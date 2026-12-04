@@ -61,5 +61,5 @@ jobs:
           else
             gh release create "$TAG" "$APK_OUT" \
               --title "Rilo TV ${TAG}" \
-              --notes "Clean-room Android TV short-video client (32-bit armeabi-v7a) tuned for Xiaomi TV MT9653."
+              --notes "$(python3 -c 'import json; print(json.load(open("latest.json", encoding="utf-8")).get("notes", "Android TV client release."))')"
           fi
