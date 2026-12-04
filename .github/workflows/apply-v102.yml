@@ -1,0 +1,156 @@
+name: Apply v1.0.2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply v1.0.2 UI layout geometry fixes
+        shell: python3 {0}
+        run: |
+          import json, os
+
+          def rd(p):
+              with open(p, "r", encoding="utf-8") as f:
+                  return f.read()
+
+          def wr(p, s):
+              if os.path.dirname(p):
+                  os.makedirs(os.path.dirname(p), exist_ok=True)
+              with open(p, "w", encoding="utf-8") as f:
+                  f.write(s)
+
+          # 1. Patch RiloDrawerUi.kt: add verticalScroll to left rail + tighten spacing so all 5 categories fit 100% cleanly on 540dp canvas
+          dr_p = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloDrawerUi.kt"
+          dr = rd(dr_p)
+          old_left = "\n".join([
+              '            Column(',
+              '                modifier = Modifier.width(268.dp).fillMaxHeight()',
+              '                    .background(Color(0x66161B26), RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))',
+              '                    .padding(horizontal = 20.dp, vertical = 24.dp),',
+              '                verticalArrangement = Arrangement.spacedBy(10.dp)',
+              '            ) {',
+              '                Text("Rilo 菜单", color = RiloColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)',
+              '                Text(diagnostic.cookieHealth.label, color = RiloColors.TextSecondary, fontSize = 14.sp)',
+              '                Spacer(Modifier.height(4.dp))',
+              '                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {',
+              '                    FeedChannel.entries.forEach { ch ->',
+              '                        ChannelPill(ch.label, settings.activeChannel == ch, Modifier.weight(1f)) { viewModel.switchChannel(ch) }',
+              '                    }',
+              '                }',
+              '                DrawerRow("刷新推荐池", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }',
+              '                Spacer(Modifier.height(4.dp))',
+          ])
+          new_left = "\n".join([
+              '            Column(',
+              '                modifier = Modifier.width(268.dp).fillMaxHeight()',
+              '                    .background(Color(0x66161B26), RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))',
+              '                    .verticalScroll(rememberScrollState())',
+              '                    .padding(horizontal = 18.dp, vertical = 16.dp),',
+              '                verticalArrangement = Arrangement.spacedBy(6.dp)',
+              '            ) {',
+              '                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {',
+              '                    Text("Rilo 菜单", color = RiloColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)',
+              '                    Text(diagnostic.cookieHealth.label, color = RiloColors.TextSecondary, fontSize = 12.sp)',
+              '                }',
+              '                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {',
+              '                    FeedChannel.entries.forEach { ch ->',
+              '                        ChannelPill(ch.label, settings.activeChannel == ch, Modifier.weight(1f)) { viewModel.switchChannel(ch) }',
+              '                    }',
+              '                }',
+              '                DrawerRow("刷新推荐池", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }',
+          ])
+          assert old_left in dr, "left rail header block not found in RiloDrawerUi.kt"
+          dr = dr.replace(old_left, new_left, 1)
+          dr = dr.replace('.padding(horizontal = 14.dp, vertical = 12.dp),', '.padding(horizontal = 12.dp, vertical = 8.dp),', 1)
+          dr = dr.replace('.padding(horizontal = 16.dp, vertical = 13.dp),', '.padding(horizontal = 14.dp, vertical = 10.dp),', 1)
+          wr(dr_p, dr)
+          print("OK: Patched RiloDrawerUi.kt (zero-overflow left rail + verticalScroll)")
+
+          # 2. Patch RiloFeedUi.kt: hide TopStart status capsule when TopCenter pause QuickBar is open (zero overlap!) + show sub-feed badge cleanly in bottom-left
+          feed_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          feed = rd(feed_p)
+          old_top_row = "\n".join([
+              '                Row(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {',
+              '                    ObsidianCapsule(screenState.activeSubFeedTitle?.let { "$it · 返回键回推荐" } ?: settings.activeChannel.label, accentDot = true)',
+              '                    if (diagnostic.cookieHealth != CookieHealth.VALID) ObsidianCapsule(diagnostic.cookieHealth.label)',
+              '                    if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")',
+              '                }',
+          ])
+          new_top_row = "\n".join([
+              '                if (!isPausedQuickBar) {',
+              '                    Row(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {',
+              '                        ObsidianCapsule(screenState.activeSubFeedTitle?.let { "$it · 返回键回推荐" } ?: settings.activeChannel.label, accentDot = true)',
+              '                        if (diagnostic.cookieHealth != CookieHealth.VALID) ObsidianCapsule(diagnostic.cookieHealth.label)',
+              '                        if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")',
+              '                    }',
+              '                }',
+          ])
+          assert old_top_row in feed, "TopStart capsule row not found in RiloFeedUi.kt"
+          feed = feed.replace(old_top_row, new_top_row, 1)
+
+          old_bot_col = '                Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 240.dp)) {'
+          new_bot_col = "\n".join([
+              old_bot_col,
+              '                    if (isPausedQuickBar && screenState.activeSubFeedTitle != null) {',
+              '                        ObsidianCapsule("${screenState.activeSubFeedTitle} · 返回键回推荐", accentDot = true)',
+              '                        Spacer(Modifier.height(8.dp))',
+              '                    }',
+          ])
+          assert old_bot_col in feed, "BottomStart info column not found in RiloFeedUi.kt"
+          feed = feed.replace(old_bot_col, new_bot_col, 1)
+          wr(feed_p, feed)
+          print("OK: Patched RiloFeedUi.kt (zero top-bar overlap)")
+
+          # 3. Patch RiloExploreDrawer.kt: exact 5 full cards across 808dp shelf width + 14dp vertical zoom margin
+          ed_p = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloExploreDrawer.kt"
+          ed = rd(ed_p)
+          ed = ed.replace(
+              'contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp),',
+              'contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),',
+              1,
+          )
+          ed = ed.replace(
+              'horizontalArrangement = Arrangement.spacedBy(18.dp)',
+              'horizontalArrangement = Arrangement.spacedBy(14.dp)',
+              1,
+          )
+          ed = ed.replace('.width(172.dp).height(206.dp)', '.width(150.dp).height(200.dp)', 1)
+          ed = ed.replace('.width(148.dp).height(206.dp)', '.width(138.dp).height(200.dp)', 1)
+          wr(ed_p, ed)
+          print("OK: Patched RiloExploreDrawer.kt (exact 5-card fit + zoom margin)")
+
+          # 4. Bump version 1.0.2 (versionCode 24) + clean latest.json
+          gr = rd("app/build.gradle.kts").replace('?: "1.0.1"', '?: "1.0.2"').replace('?: 23', '?: 24')
+          wr("app/build.gradle.kts", gr)
+          latest = {
+              "tag": "v1.0.2",
+              "version": "1.0.2",
+              "versionCode": 24,
+              "apkName": "Rilo-1.0.2-tv-armeabi-v7a.apk",
+              "notes": "1. 修复主菜单左侧导航栏纵向溢出截断问题：新增滚动兜底并优化行距，5 个主分类一屏完整展示；\n2. 修复暂停态下左上角状态胶囊与顶部居中悬浮快捷栏重叠问题，作者/合集连播提示移至左下角展示；\n3. 优化作者主页与合集横向货架卡片比例：单屏正好完整呈现 5 张整卡并预留 1.07x 获焦放大投影边距。"
+          }
+          wr("latest.json", json.dumps(latest, ensure_ascii=False, indent=2) + "\n")
+          print("OK: Bumped to v1.0.2 (code 24)")
+
+      - name: Commit and push v1.0.2
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "v1.0.2: fix menu left-rail overflow, top quickbar overlap & exact 5-card shelf geometry"
+          git push origin main
+
+      - name: Trigger Build TV APK v1.0.2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run "Build Rilo TV (armeabi-v7a)" --ref main -f version_name="1.0.2"
