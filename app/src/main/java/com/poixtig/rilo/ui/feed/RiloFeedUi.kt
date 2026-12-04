@@ -9,12 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import com.poixtig.rilo.ui.icons.HeartVectorIcon
-import com.poixtig.rilo.ui.icons.MenuVectorIcon
-import com.poixtig.rilo.ui.icons.PauseVectorIcon
-import com.poixtig.rilo.ui.icons.PlayVectorIcon
-import com.poixtig.rilo.ui.icons.PlayerBufferingSpinner
-import com.poixtig.rilo.ui.icons.SeekDirectionVectorIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -67,9 +61,15 @@ import com.poixtig.rilo.data.dedup.ThreeLayerDedupEngine
 import com.poixtig.rilo.data.pairing.LanCookieServer
 import com.poixtig.rilo.data.prefs.RiloPreferences
 import com.poixtig.rilo.data.prefs.RiloSettings
+import com.poixtig.rilo.diag.RiloDiagnostics
 import com.poixtig.rilo.player.PlayerUiState
 import com.poixtig.rilo.player.SinglePlayerHost
+import com.poixtig.rilo.ui.drawer.DouyinQrLoginDialog
 import com.poixtig.rilo.ui.drawer.RiloSettingsDrawer
+import com.poixtig.rilo.ui.icons.HeartVectorIcon
+import com.poixtig.rilo.ui.icons.MenuVectorIcon
+import com.poixtig.rilo.ui.icons.PauseVectorIcon
+import com.poixtig.rilo.ui.icons.PlayVectorIcon
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import kotlin.math.abs
 
 object AmbientColorExtractor {
@@ -87,19 +88,33 @@ object AmbientColorExtractor {
 }
 
 data class FeedScreenState(
-    val items: List<ShortVideoItem> = emptyList(), val currentIndex: Int = 0,
-    val isLoadingFeed: Boolean = false, val feedError: String? = null,
-    val hudVisible: Boolean = true, val seekBarActive: Boolean = false,
-    val seekForward: Boolean = true,
-    val drawerOpen: Boolean = false, val showExitDialog: Boolean = false,
-    val toastMessage: String? = null, val centerActionSymbol: String? = null,
-    val pairingUrl: String? = null, val logsUrl: String? = null, val showLogsQr: Boolean = false, val showQrLogin: Boolean = false, val watchedRecordCount: Int = 0, val sleepRemainingMinutes: Int = 0
-) { val currentItem: ShortVideoItem? get() = items.getOrNull(currentIndex) }
+    val items: List<ShortVideoItem> = emptyList(),
+    val currentIndex: Int = 0,
+    val isLoadingFeed: Boolean = false,
+    val feedError: String? = null,
+    val hudVisible: Boolean = true,
+    val seekBarActive: Boolean = false,
+    val drawerOpen: Boolean = false,
+    val showExitDialog: Boolean = false,
+    val showQrLogin: Boolean = false,
+    val showLogsQr: Boolean = false,
+    val toastMessage: String? = null,
+    val centerActionSymbol: String? = null,
+    val pairingUrl: String? = null,
+    val logsUrl: String? = null,
+    val watchedRecordCount: Int = 0,
+    val sleepRemainingMinutes: Int = 0
+) {
+    val currentItem: ShortVideoItem? get() = items.getOrNull(currentIndex)
+}
 
 class FeedViewModel(
-    private val dedupEngine: ThreeLayerDedupEngine, private val playerHost: SinglePlayerHost,
-    private val preferences: RiloPreferences, private val lanCookieServer: LanCookieServer,
-    private val scope: CoroutineScope, private val onRequestExitApp: () -> Unit
+    private val dedupEngine: ThreeLayerDedupEngine,
+    private val playerHost: SinglePlayerHost,
+    private val preferences: RiloPreferences,
+    private val lanCookieServer: LanCookieServer,
+    private val scope: CoroutineScope,
+    private val onRequestExitApp: () -> Unit
 ) {
     private val _screenState = MutableStateFlow(FeedScreenState())
     val screenState: StateFlow<FeedScreenState> = _screenState.asStateFlow()
@@ -107,8 +122,11 @@ class FeedViewModel(
     val settings: StateFlow<RiloSettings> = preferences.settings
     val diagnostic: StateFlow<FeedFetchDiagnostic> = dedupEngine.diagnostic
 
-    private var hudJob: Job? = null; private var seekJob: Job? = null
-    private var toastJob: Job? = null; private var symJob: Job? = null; private var sleepJob: Job? = null
+    private var hudJob: Job? = null
+    private var seekJob: Job? = null
+    private var toastJob: Job? = null
+    private var symJob: Job? = null
+    private var sleepJob: Job? = null
     private var lastBackMs = 0L
     private var pendingAdvanceAfterLoad = false
 
@@ -117,7 +135,12 @@ class FeedViewModel(
             onVideoEnded = { if (preferences.settings.value.autoAdvanceNext) nextVideo() },
             onFirstFrame = { item ->
                 scope.launch(Dispatchers.IO) { dedupEngine.markWatched(item.awemeId, preferences.settings.value.activeChannel) }
-                val st = preferences.settings.value; if (st.preloadEnabled) { val curI = _screenState.value.currentIndex; val nextUrls = (1..st.preloadCount).mapNotNull { off -> _screenState.value.items.getOrNull(curI + off)?.videoUrl }; playerHost.prebufferManager.prebufferQueue(nextUrls) }
+                val st = preferences.settings.value
+                if (st.preloadEnabled) {
+                    val curI = _screenState.value.currentIndex
+                    val nextUrls = (1..st.preloadCount).mapNotNull { off -> _screenState.value.items.getOrNull(curI + off)?.videoUrl }
+                    playerHost.prebufferManager.prebufferQueue(nextUrls)
+                }
             }
         )
         scope.launch { dedupEngine.observeWatchedCount().collect { c -> _screenState.value = _screenState.value.copy(watchedRecordCount = c) } }
@@ -129,9 +152,9 @@ class FeedViewModel(
                 _screenState.value = _screenState.value.copy(items = cached, currentIndex = 0)
                 playAt(0, cached.first())
                 delay(2_500L)
-                loadMore(false)
+                loadMore(resetQueue = false)
             } else {
-                loadMore(true)
+                loadMore(resetQueue = true)
             }
         }
     }
@@ -141,7 +164,7 @@ class FeedViewModel(
         if (_screenState.value.isLoadingFeed) return
         val ch = preferences.settings.value.activeChannel
         _screenState.value = _screenState.value.copy(isLoadingFeed = true, feedError = null)
-        com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "loadMore reset=$resetQueue advance=$advanceOnReady ch=${ch.key}")
+        RiloDiagnostics.log("Feed", "loadMore reset=$resetQueue advance=$advanceOnReady ch=${ch.key}")
         scope.launch {
             try {
                 val batch = dedupEngine.fetchNextUniqueBatch(ch)
@@ -150,7 +173,7 @@ class FeedViewModel(
                 if (batch.isEmpty()) {
                     pendingAdvanceAfterLoad = false
                     val reason = dedupEngine.diagnostic.value.statusMessage.ifBlank { "未拉取到新的未看视频，按确认键重试或按菜单键切换精选/更新 Cookie" }
-                    com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "Empty batch: $reason")
+                    RiloDiagnostics.log("Feed", "Empty batch: $reason")
                     _screenState.value = _screenState.value.copy(items = merged, feedError = reason)
                 } else {
                     val curIdx = if (resetQueue) 0 else _screenState.value.currentIndex
@@ -160,17 +183,18 @@ class FeedViewModel(
                     _screenState.value = _screenState.value.copy(items = merged, currentIndex = targetIdx, feedError = null)
                     if (resetQueue || shouldAdvance || prevItems.isEmpty()) {
                         merged.getOrNull(targetIdx)?.let { playAt(targetIdx, it) }
-                    } else {
-                        merged.getOrNull(targetIdx + 1)?.let { playerHost.prebufferManager.prebufferNext(it.videoUrl) }
+                    } else if (preferences.settings.value.preloadEnabled) {
+                        val nextUrls = (1..preferences.settings.value.preloadCount).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
+                        playerHost.prebufferManager.prebufferQueue(nextUrls)
                     }
                 }
             } catch (e: FeedApiError) {
                 pendingAdvanceAfterLoad = false
-                com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "FeedApiError: ${e.message}")
+                RiloDiagnostics.log("Feed", "FeedApiError: ${e.message}")
                 _screenState.value = _screenState.value.copy(feedError = e.message ?: "接口请求受限，按确认键重试")
             } catch (e: Exception) {
                 pendingAdvanceAfterLoad = false
-                com.poixtig.rilo.diag.RiloDiagnostics.log("Feed", "Exception: ${e.message}")
+                RiloDiagnostics.log("Feed", "Exception: ${e.message}")
                 _screenState.value = _screenState.value.copy(feedError = "加载异常：${e.message ?: "请稍后重试"}")
             } finally {
                 _screenState.value = _screenState.value.copy(isLoadingFeed = false)
@@ -178,46 +202,89 @@ class FeedViewModel(
         }
     }
 
-fun nextVideo() {
+    fun nextVideo() {
         val s = _screenState.value
-        if (s.items.isEmpty()) { loadMore(true); return }
+        if (s.items.isEmpty()) { loadMore(resetQueue = true); return }
         val n = s.currentIndex + 1
-        if (n < s.items.size) { playAt(n, s.items[n]); if (s.items.size - n <= 3) loadMore(false) }
-        else { showToast("正在拉取下一批未看视频..."); loadMore(resetQueue = false, advanceOnReady = true) }
+        if (n < s.items.size) {
+            playAt(n, s.items[n])
+            if (s.items.size - n <= 3) loadMore(resetQueue = false)
+        } else {
+            showToast("正在拉取下一批未看视频...")
+            loadMore(resetQueue = false, advanceOnReady = true)
+        }
     }
+
     fun previousVideo() {
-        val s = _screenState.value; val p = s.currentIndex - 1
+        val s = _screenState.value
+        val p = s.currentIndex - 1
         if (p in s.items.indices) playAt(p, s.items[p]) else showToast("已经是第一条视频")
     }
+
     private fun playAt(index: Int, item: ShortVideoItem) {
         _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false)
-        playerHost.playItem(item); revealHud()
+        playerHost.playItem(item)
+        revealHud()
     }
-    fun togglePlayPause() { if (_screenState.value.feedError != null) { loadMore(resetQueue = _screenState.value.items.isEmpty(), advanceOnReady = _screenState.value.items.isNotEmpty()); return }; val p = playerHost.togglePlayPause(); if (p) showSym("play") else { symJob?.cancel(); _screenState.value = _screenState.value.copy(centerActionSymbol = null) }; revealHud() }
+
+    fun togglePlayPause() {
+        if (_screenState.value.feedError != null) {
+            loadMore(resetQueue = _screenState.value.items.isEmpty(), advanceOnReady = _screenState.value.items.isNotEmpty())
+            return
+        }
+        val playing = playerHost.togglePlayPause()
+        if (playing) {
+            showSym("play")
+        } else {
+            symJob?.cancel()
+            _screenState.value = _screenState.value.copy(centerActionSymbol = null)
+        }
+        revealHud()
+    }
+
     fun seekStep(forward: Boolean, repeat: Int) {
         val step = when { repeat >= 8 -> 25_000L; repeat >= 3 -> 12_000L; else -> 5_000L }
         playerHost.seekBy(if (forward) step else -step)
-        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = true)
-        seekJob?.cancel(); seekJob = scope.launch { delay(3_000L); _screenState.value = _screenState.value.copy(seekBarActive = false) }
+        _screenState.value = _screenState.value.copy(seekBarActive = true, hudVisible = true)
+        seekJob?.cancel()
+        seekJob = scope.launch {
+            delay(3_000L)
+            _screenState.value = _screenState.value.copy(seekBarActive = false)
+        }
         revealHud()
     }
+
     fun openQrLogin() { _screenState.value = _screenState.value.copy(drawerOpen = false, showQrLogin = true) }
     fun closeQrLogin() { _screenState.value = _screenState.value.copy(showQrLogin = false) }
-    fun onQrLoginSuccess(cookie: String) { preferences.update { it.copy(cookie = cookie) }; _screenState.value = _screenState.value.copy(showQrLogin = false); showToast("抖音扫码登录成功"); scope.launch { dedupEngine.refreshCookieHealth(); loadMore(resetQueue = true) } }
-    fun togglePreloadEnabled() { val n = !preferences.settings.value.preloadEnabled; preferences.update { it.copy(preloadEnabled = n) }; if (!n) playerHost.prebufferManager.cancel() }
-    fun togglePreloadCount() { preferences.update { it.copy(preloadCount = if (it.preloadCount == 1) 2 else 1) } }
-    fun openDrawer() { val u = lanCookieServer.start(scope); _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), hudVisible = true); hudJob?.cancel() }
-              fun triggerLogUploadOrQr(ctx: Context, httpClient: okhttp3.OkHttpClient) {
-                  val report = com.poixtig.rilo.diag.RiloDiagnostics.buildReport(ctx)
-                  val logsUrl = lanCookieServer.start(scope)?.let { lanCookieServer.buildLogsUrl() }
-                  _screenState.value = _screenState.value.copy(logsUrl = logsUrl, showLogsQr = true)
-                  scope.launch {
-                      val res = com.poixtig.rilo.diag.RiloDiagnostics.uploadGithubIssue(httpClient, "", report)
-                      res.onSuccess { showToast("日志已上传：$it") }
-                          .onFailure { showToast("已开启局域网扫码导出日志（手机扫码可一键提交 Issue）") }
-                  }
-              }
-    fun closeDrawer() { _screenState.value = _screenState.value.copy(drawerOpen = false); revealHud() }
+    fun onQrLoginSuccess(cookie: String) {
+        preferences.update { it.copy(cookie = cookie) }
+        _screenState.value = _screenState.value.copy(showQrLogin = false)
+        showToast("抖音扫码登录成功")
+        scope.launch { dedupEngine.refreshCookieHealth(); loadMore(resetQueue = true) }
+    }
+
+    fun openDrawer() {
+        val u = lanCookieServer.start(scope)
+        _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), hudVisible = true)
+        hudJob?.cancel()
+    }
+
+    fun closeDrawer() {
+        _screenState.value = _screenState.value.copy(drawerOpen = false)
+        revealHud()
+    }
+
+    fun triggerLogUploadOrQr(ctx: Context, httpClient: OkHttpClient) {
+        val report = RiloDiagnostics.buildReport(ctx)
+        val logsUrl = lanCookieServer.start(scope)?.let { lanCookieServer.buildLogsUrl() }
+        _screenState.value = _screenState.value.copy(logsUrl = logsUrl, showLogsQr = true)
+        scope.launch {
+            val res = RiloDiagnostics.uploadGithubIssue(httpClient, "", report)
+            res.onSuccess { showToast("日志已上传：$it") }
+                .onFailure { showToast("已开启局域网扫码导出日志（手机扫码可一键提交 Issue）") }
+        }
+    }
+
     fun handleBackPress(): Boolean {
         val s = _screenState.value
         if (s.showQrLogin) { closeQrLogin(); return true }
@@ -226,18 +293,26 @@ fun nextVideo() {
         if (s.seekBarActive) { _screenState.value = s.copy(seekBarActive = false); return true }
         if (preferences.settings.value.confirmOnExit) { _screenState.value = s.copy(showExitDialog = true); return true }
         val now = System.currentTimeMillis()
-        return if (now - lastBackMs <= 2_000L) { onRequestExitApp(); true } else { lastBackMs = now; showToast("再按一次返回键退出 Rilo"); true }
+        return if (now - lastBackMs <= 2_000L) {
+            onRequestExitApp(); true
+        } else {
+            lastBackMs = now; showToast("再按一次返回键退出 Rilo"); true
+        }
     }
+
     fun dismissExitDialog() { _screenState.value = _screenState.value.copy(showExitDialog = false) }
     fun confirmExit() { _screenState.value = _screenState.value.copy(showExitDialog = false); onRequestExitApp() }
-    fun switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(true) }
-    fun manualRefreshPool() { dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel); closeDrawer(); showToast("正在刷新推荐池..."); loadMore(true) }
+    fun switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
+    fun manualRefreshPool() { dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel); closeDrawer(); showToast("正在刷新推荐池..."); loadMore(resetQueue = true) }
     fun cyclePlaybackSpeed() {
-        val list = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f); val cur = preferences.settings.value.playbackSpeed
+        val list = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val cur = preferences.settings.value.playbackSpeed
         val next = list[(list.indexOfFirst { it == cur }.coerceAtLeast(0) + 1) % list.size]
         preferences.update { it.copy(playbackSpeed = next) }; playerHost.applySpeed(next); showToast("倍速：${next}x")
     }
     fun toggleAutoAdvance() { val n = !preferences.settings.value.autoAdvanceNext; preferences.update { it.copy(autoAdvanceNext = n) }; playerHost.applyAutoAdvance(n) }
+    fun togglePreloadEnabled() { val n = !preferences.settings.value.preloadEnabled; preferences.update { it.copy(preloadEnabled = n) }; if (!n) playerHost.prebufferManager.cancel() }
+    fun togglePreloadCount() { preferences.update { it.copy(preloadCount = if (it.preloadCount == 1) 2 else 1) } }
     fun togglePrefer1080pCap() { preferences.update { it.copy(prefer1080pCap = !it.prefer1080pCap) } }
     fun togglePreferH264() { preferences.update { it.copy(preferH264 = !it.preferH264) } }
     fun toggleMtkWorkaround() { preferences.update { it.copy(enableMtkSurfaceWorkaround = !it.enableMtkSurfaceWorkaround) } }
@@ -254,7 +329,8 @@ fun nextVideo() {
         if (next > 0) {
             showToast("定时关闭：$next 分钟")
             sleepJob = scope.launch {
-                var rem = next; while (rem > 0) { delay(60_000L); rem--; _screenState.value = _screenState.value.copy(sleepRemainingMinutes = rem) }
+                var rem = next
+                while (rem > 0) { delay(60_000L); rem--; _screenState.value = _screenState.value.copy(sleepRemainingMinutes = rem) }
                 playerHost.pauseForBackground(); onRequestExitApp()
             }
         } else showToast("已关闭定时休眠")
@@ -263,7 +339,8 @@ fun nextVideo() {
     fun clearCookieToGuest() { preferences.update { it.copy(cookie = "") }; scope.launch { dedupEngine.refreshCookieHealth(); showToast("已切访客态") } }
     fun importCookieFromLocalFile(ctx: Context) {
         scope.launch {
-            lanCookieServer.importCookieFromLocalFile(ctx).onSuccess { dedupEngine.refreshCookieHealth(); showToast("导入成功：${it.label}") }
+            lanCookieServer.importCookieFromLocalFile(ctx)
+                .onSuccess { dedupEngine.refreshCookieHealth(); showToast("导入成功：${it.label}") }
                 .onFailure { showToast(it.message ?: "导入失败") }
         }
     }
@@ -273,7 +350,7 @@ fun nextVideo() {
         hudJob = scope.launch { delay(3_000L); if (!_screenState.value.drawerOpen && !_screenState.value.seekBarActive) _screenState.value = _screenState.value.copy(hudVisible = false) }
     }
     private fun showToast(m: String) { _screenState.value = _screenState.value.copy(toastMessage = m); toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.value = _screenState.value.copy(toastMessage = null) } }
-    private fun showSym(s: String) { _screenState.value = _screenState.value.copy(centerActionSymbol = s); symJob?.cancel(); symJob = scope.launch { delay(650L); _screenState.value = _screenState.value.copy(centerActionSymbol = null) } }
+    private fun showSym(s: String) { _screenState.value = _screenState.value.copy(centerActionSymbol = s); symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.value = _screenState.value.copy(centerActionSymbol = null) } }
     fun onStop() { playerHost.pauseForBackground(); lanCookieServer.stop() }
 }
 
@@ -285,7 +362,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val settings by viewModel.settings.collectAsState()
     val diagnostic by viewModel.diagnostic.collectAsState()
     val focusReq = remember { FocusRequester() }
-    LaunchedEffect(screenState.drawerOpen, screenState.showExitDialog) { if (!screenState.drawerOpen && !screenState.showExitDialog) focusReq.requestFocus() }
+    LaunchedEffect(screenState.drawerOpen, screenState.showExitDialog, screenState.showQrLogin) {
+        if (!screenState.drawerOpen && !screenState.showExitDialog && !screenState.showQrLogin) {
+            runCatching { focusReq.requestFocus() }
+        }
+    }
 
     val cur = screenState.currentItem
     val tint = remember(cur?.awemeId) { AmbientColorExtractor.sideTintFor(cur?.awemeId.orEmpty()) }
@@ -321,70 +402,26 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-         1) 视频流切换/拉取加载：原样保留 RiloMiniLoader
- (screenState.isLoadingFeed) {
-  Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 42.dp) }
+        if (playerState.isBuffering || screenState.isLoadingFeed) {
+            Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 34.dp) }
+        }
 
- 2) 播放器内部快进/缓冲加载：独立拆分，使用纤细环形缓冲 Spinner + 矢量 >>/<< 与时间预览
-l showPlayerBuffering = !screenState.isLoadingFeed && playerState.isBuffering
-imatedVisibility(
-  visible = showPlayerBuffering || screenState.seekBarActive,
-  enter = fadeIn() + scaleIn(initialScale = 0.90f),
-  exit = fadeOut() + scaleOut(targetScale = 0.94f),
-  modifier = Modifier.align(Alignment.Center)
-{
-  if (screenState.seekBarActive) {
-      Row(
-          modifier = Modifier
-              .background(Color(0xC20E1013), RoundedCornerShape(24.dp))
-              .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp))
-              .padding(horizontal = 16.dp, vertical = 10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-          if (showPlayerBuffering) {
-              PlayerBufferingSpinner(color = RiloColors.TextPrimary.copy(alpha = 0.92f), size = 18.dp)
-          } else {
-              SeekDirectionVectorIcon(forward = screenState.seekForward, color = RiloColors.TextPrimary.copy(alpha = 0.94f), size = 18.dp)
-          }
-          Text(
-              text = "${formatMs(playerState.positionMs)} / ${formatMs(playerState.durationMs)}",
-              color = RiloColors.TextPrimary,
-              fontSize = 13.sp,
-              fontWeight = FontWeight.Medium
-          )
-      }
-  } else if (showPlayerBuffering) {
-      Box(
-          Modifier.size(64.dp)
-              .background(Color(0xA60E1013), CircleShape)
-              .border(1.dp, Color(0x28FFFFFF), CircleShape),
-          contentAlignment = Alignment.Center
-      ) {
-          PlayerBufferingSpinner(color = RiloColors.TextPrimary.copy(alpha = 0.90f), size = 30.dp)
-      }
-  }
-
-        l showPausedBadge = !playerState.isPlaying && !playerState.isBuffering && !screenState.seekBarActive && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
-l showPlayPulse = screenState.centerActionSymbol == "play"
-imatedVisibility(
-  visible = showPausedBadge || showPlayPulse,
-  enter = fadeIn() + scaleIn(initialScale = 0.86f),
-  exit = fadeOut() + scaleOut(targetScale = 0.92f),
-  modifier = Modifier.align(Alignment.Center)
-{
-  Box(
-      Modifier.size(68.dp)
-          .background(Color(0xB80E1013), CircleShape)
-          .border(1.dp, Color(0x2EFFFFFF), CircleShape),
-      contentAlignment = Alignment.Center
-  ) {
-      if (showPlayPulse) {
-          PlayVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.94f), 28.dp)
-      } else {
-          PauseVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.86f), 28.dp)
-      }
-  }
+        // Unified vector Play/Pause center indicator (zero Emoji)
+        val showPausedBadge = !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null
+        val showPlayPulse = screenState.centerActionSymbol == "play"
+        AnimatedVisibility(
+            visible = showPausedBadge || showPlayPulse,
+            enter = fadeIn() + scaleIn(initialScale = 0.86f),
+            exit = fadeOut() + scaleOut(targetScale = 0.92f),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Box(
+                Modifier.size(68.dp).background(Color(0xB80E1013), CircleShape).border(1.dp, Color(0x2EFFFFFF), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (showPlayPulse) PlayVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.94f), 28.dp)
+                else PauseVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.86f), 28.dp)
+            }
         }
 
         AnimatedVisibility(visible = screenState.hudVisible && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
@@ -397,8 +434,8 @@ imatedVisibility(
                     if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")
                 }
                 Column(Modifier.align(Alignment.BottomStart).padding(start = 36.dp, bottom = 32.dp, end = 220.dp)) {
-                    Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (v.desc.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(v.desc, color = RiloColors.TextSecondary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (v.desc.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(v.desc, color = RiloColors.TextSecondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
@@ -406,9 +443,17 @@ imatedVisibility(
                         ObsidianCapsule(if (settings.autoAdvanceNext) "自动连播" else "单条循环")
                     }
                 }
-                Column(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 36.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.background(RiloColors.SurfaceCapsule, RoundedCornerShape(6.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else RiloColors.TextPrimary, filled = v.isLiked, size = 14.dp); Spacer(Modifier.width(6.dp)); Text(formatCount(v.likeCount), color = RiloColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
-                    Row(verticalAlignment = Alignment.CenterVertically) { MenuVectorIcon(RiloColors.TextMuted, 13.dp); Spacer(Modifier.width(5.dp)); Text("菜单 · 分类设置", color = RiloColors.TextMuted, fontSize = 12.sp) }
+                Column(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 36.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.background(RiloColors.SurfaceCapsule, RoundedCornerShape(6.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else RiloColors.TextPrimary, filled = v.isLiked, size = 14.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(formatCount(v.likeCount), color = RiloColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MenuVectorIcon(RiloColors.TextMuted, 13.dp)
+                        Spacer(Modifier.width(5.dp))
+                        Text("菜单 · 分类设置", color = RiloColors.TextMuted, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -435,7 +480,7 @@ imatedVisibility(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(err, color = RiloColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(6.dp))
-                    Text("按确认键重试 · 按菜单键打开扫码配对与诊断面板", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                    Text("按确认键重试 · 按菜单键打开分类设置与日志诊断", color = RiloColors.TextSecondary, fontSize = 12.sp)
                 }
             }
         }
@@ -445,7 +490,7 @@ imatedVisibility(
             }
         }
         if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
-        if (screenState.showQrLogin) com.poixtig.rilo.ui.drawer.DouyinQrLoginDialog(onLoginSuccess = { viewModel.onQrLoginSuccess(it) }, onDismiss = { viewModel.closeQrLogin() })
+        if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { viewModel.onQrLoginSuccess(it) }, onDismiss = { viewModel.closeQrLogin() })
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
     }
 }
@@ -485,7 +530,7 @@ private fun DialogBtn(label: String, danger: Boolean, modifier: Modifier, onClic
             .border(1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(8.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }.padding(vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
