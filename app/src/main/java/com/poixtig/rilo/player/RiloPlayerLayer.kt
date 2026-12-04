@@ -199,8 +199,8 @@ class SinglePlayerHost(
         }
     }
 
-    fun setCallbacks(onVideoEnded: () -> Unit, onFirstFrame: (ShortVideoItem) -> Unit) {
-        onVideoEndedCb = onVideoEnded; onFirstFrameCb = onFirstFrame
+    fun setCallbacks(onVideoEnded: () -> Unit, onFirstFrame: (ShortVideoItem) -> Unit, onHttpExpired: () -> Unit = {}) {
+        onVideoEndedCb = onVideoEnded; onFirstFrameCb = onFirstFrame; onHttpExpiredCb = onHttpExpired
     }
     fun playItem(item: ShortVideoItem) {
         currentItem = item; backupUrlIndex = 0; prebufferManager.cancel()
