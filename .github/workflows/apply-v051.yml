@@ -736,13 +736,9 @@ jobs:
           s = s.replace("PauseVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.86f), 28.dp)", "PauseVectorIcon(RiloColors.TextPrimary.copy(alpha = 0.88f), 24.dp)")
 
           # Module 4: Show initial video total duration in bottom-left spec capsule row immediately on video switch!
-          old_specs = """Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)"""
-          new_specs = """Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val totalDur = if (playerState.durationMs > 0L) playerState.durationMs else v.durationMs
-                        if (totalDur > 0L) ObsidianCapsule(formatMs(totalDur))
-                        ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)"""
-          assert old_specs in s, "old_specs not found"
+         old_specs = "ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)"
+         new_specs = "val totalDur = if (playerState.durationMs > 0L) playerState.durationMs else v.durationMs; if (totalDur > 0L) ObsidianCapsule(formatMs(totalDur)); ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)"
+         assert old_specs in s, "old_specs not found"
           s = s.replace(old_specs, new_specs, 1)
 
           open(p, "w", encoding="utf-8").write(s)
