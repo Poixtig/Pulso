@@ -362,6 +362,7 @@ class DouyinWebBridge(private val appContext: Context) {
         webView = null; isWarmedUp = false
     }
 
+    fun resetBridgeForAccountChange() { destroyInternal(); consecutiveTimeouts = 0 }
     fun destroy() { destroyInternal(); hostContainer = null }
 
     inner class JsCallback {

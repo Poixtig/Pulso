@@ -54,23 +54,24 @@ fun PauseVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifie
     }
 }
 
-/** Clean double-chevron vector icon for fast-forward / rewind overlay pill. */
+/** Unified minimalist hairline double-chevron with subtle cinema-red focal dot (matches Play/Pause & film loaders). */
 @Composable
-fun SeekDirectionVectorIcon(forward: Boolean, color: Color = Color(0xF0F5F7FA), size: Dp = 18.dp, modifier: Modifier = Modifier) {
+fun SeekDirectionVectorIcon(forward: Boolean, color: Color = Color(0xE6F5F7FA), size: Dp = 20.dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
         val w = this.size.width; val h = this.size.height
-        val st = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val offsets = if (forward) listOf(0.24f, 0.52f) else listOf(0.48f, 0.76f)
-        for (ox in offsets) {
+        val sw = (w * 0.085f).coerceAtLeast(1.8f)
+        val st = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val offsets = if (forward) listOf(0.20f, 0.48f) else listOf(0.52f, 0.80f)
+        offsets.forEachIndexed { idx, ox ->
+            val alpha = if (idx == 1) 0.95f else 0.55f
             val p = Path().apply {
-                if (forward) {
-                    moveTo(w * ox, h * 0.24f); lineTo(w * (ox + 0.24f), h * 0.50f); lineTo(w * ox, h * 0.76f)
-                } else {
-                    moveTo(w * ox, h * 0.24f); lineTo(w * (ox - 0.24f), h * 0.50f); lineTo(w * ox, h * 0.76f)
-                }
+                if (forward) { moveTo(w * ox, h * 0.25f); lineTo(w * (ox + 0.26f), h * 0.50f); lineTo(w * ox, h * 0.75f) }
+                else { moveTo(w * ox, h * 0.25f); lineTo(w * (ox - 0.26f), h * 0.50f); lineTo(w * ox, h * 0.75f) }
             }
-            drawPath(p, color, style = st)
+            drawPath(p, color.copy(alpha = alpha), style = st)
         }
+        val dotX = if (forward) w * 0.74f else w * 0.26f
+        drawCircle(Color(0xCCFF3B30), radius = sw * 0.58f, center = Offset(dotX, h * 0.50f))
     }
 }
 

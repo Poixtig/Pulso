@@ -224,7 +224,7 @@ fun RiloSettingsDrawer(
                             modifier = Modifier.focusRequester(subpageFirstFocus)
                         ) { viewModel.openQrLogin() }
                         DrawerRow("校验当前登录态（显示真实昵称）", if (screenState.isCheckingAuth) "校验中..." else if (settings.cachedNickname.isNotBlank()) "@${settings.cachedNickname}" else diagnostic.cookieHealth.label) { val app = context.applicationContext as RiloApp; viewModel.verifyRealAccountNow(app.webBridge) }
-                        DrawerRow("切换回访客态", if (settings.hasUserCookie) "清除 Cookie" else "当前") { viewModel.clearCookieToGuest() }
+                        DrawerRow("退出登录 / 清除登录数据", if (settings.hasUserCookie) "彻底清空" else "未登录") { val app = context.applicationContext as RiloApp; viewModel.logoutAndClearAll(app.webBridge) }
                         SubSectionTitle("备用：局域网扫码推送 Cookie")
                         Row(
                             Modifier.fillMaxWidth().background(RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))

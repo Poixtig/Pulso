@@ -6,6 +6,7 @@ import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -145,6 +146,7 @@ class FeedViewModel(
     private var lastBackMs = 0L
     private var pendingAdvanceAfterLoad = false
     private var autoHealTriggered = false
+    private var lastSeekKeyMs = 0L
 
     init {
         playerHost.setCallbacks(
@@ -171,6 +173,7 @@ class FeedViewModel(
                 }
             }
         )
+        scope.launch { playerHost.uiState.collect { ps -> if (_screenState.value.seekBarActive && ps.isPlaying && !ps.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 350L) { _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false) } } }
         scope.launch { dedupEngine.observeWatchedCount().collect { c -> _screenState.value = _screenState.value.copy(watchedRecordCount = c) } }
         scope.launch(Dispatchers.IO) { dedupEngine.purgeExpiredHistory(); dedupEngine.refreshCookieHealth() }
         scope.launch {
@@ -276,23 +279,45 @@ class FeedViewModel(
 
     fun seekStep(forward: Boolean, repeat: Int) {
         val step = when { repeat >= 8 -> 25_000L; repeat >= 3 -> 12_000L; else -> 5_000L }
+        lastSeekKeyMs = System.currentTimeMillis()
         playerHost.seekBy(if (forward) step else -step)
-        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = true)
+        hudJob?.cancel()
+        _screenState.value = _screenState.value.copy(seekBarActive = true, seekForward = forward, hudVisible = false)
         seekJob?.cancel()
         seekJob = scope.launch {
-            delay(3_000L)
-            _screenState.value = _screenState.value.copy(seekBarActive = false)
+            delay(380L)
+            val ps = playerHost.uiState.value
+            if (ps.isPlaying && !ps.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 350L) {
+                _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false)
+            }
         }
-        revealHud()
     }
 
     fun openQrLogin() { _screenState.value = _screenState.value.copy(drawerOpen = false, showQrLogin = true) }
     fun closeQrLogin() { _screenState.value = _screenState.value.copy(showQrLogin = false) }
-    fun onQrLoginSuccess(cookie: String) {
-        preferences.update { it.copy(cookie = cookie) }
+    fun onQrLoginSuccess(cookie: String, webBridge: com.poixtig.rilo.data.api.DouyinWebBridge) {
+        preferences.update { it.copy(cookie = cookie, cachedNickname = "", cachedMaskedUid = "") }
+        webBridge.resetBridgeForAccountChange()
         _screenState.value = _screenState.value.copy(showQrLogin = false)
-        showToast("抖音扫码登录成功")
-        scope.launch { dedupEngine.refreshCookieHealth(); loadMore(resetQueue = true) }
+        scope.launch {
+            dedupEngine.clearUnseenCache()
+            verifyRealAccountNow(webBridge)
+            loadMore(resetQueue = true)
+        }
+    }
+    fun logoutAndClearAll(webBridge: com.poixtig.rilo.data.api.DouyinWebBridge) {
+        preferences.update { it.copy(cookie = "", ttwid = "", cachedNickname = "", cachedMaskedUid = "") }
+        webBridge.resetBridgeForAccountChange()
+        runCatching {
+            android.webkit.WebStorage.getInstance().deleteAllData()
+            val cm = android.webkit.CookieManager.getInstance()
+            cm.removeAllCookies { cm.flush() }
+        }
+        scope.launch {
+            dedupEngine.clearUnseenCache()
+            dedupEngine.refreshCookieHealth()
+            _screenState.value = _screenState.value.copy(infoDialogTitle = "已退出登录", infoDialogBody = "已彻底清空本地 Cookie、账号信息与 WebView 缓存，现在可以重新扫码登录。")
+        }
     }
 
     fun openDrawer() {
@@ -457,6 +482,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val playerState by viewModel.playerState.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val diagnostic by viewModel.diagnostic.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val focusReq = remember { FocusRequester() }
     LaunchedEffect(screenState.drawerOpen, screenState.showExitDialog, screenState.showQrLogin) {
         if (!screenState.drawerOpen && !screenState.showExitDialog && !screenState.showQrLogin) {
@@ -503,10 +529,10 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         if (isSceneASwitching) {
             Box(Modifier.align(Alignment.Center)) { RiloMiniLoader(size = 38.dp) }
         }
-        if (!isSceneASwitching && screenState.seekBarActive) {
-            Row(Modifier.align(Alignment.Center).background(Color(0xB80E1013), RoundedCornerShape(22.dp)).border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekBarActive, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
+            Row(Modifier.background(Color(0xA60E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (playerState.isBuffering) RiloTimelineLoader(forward = screenState.seekForward, width = 40.dp, height = 18.dp)
-                else SeekDirectionVectorIcon(forward = screenState.seekForward, size = 18.dp)
+                else SeekDirectionVectorIcon(forward = screenState.seekForward, size = 20.dp)
                 val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
                 Text("${formatMs(playerState.positionMs)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
@@ -573,8 +599,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val dur = rawDur.coerceAtLeast(1L)
         val frac = (playerState.positionMs.toFloat() / dur).coerceIn(0f, 1f)
         val showBottomProgress = screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer
-        if (showBottomProgress && cur != null) {
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 36.dp, vertical = 10.dp)) {
+        AnimatedVisibility(visible = showBottomProgress && cur != null, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.BottomCenter)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 10.dp)) {
                 if (rawDur > 0L) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.End) {
                         Text("${formatMs(playerState.positionMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -597,8 +623,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
                 if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
-        if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { viewModel.onQrLoginSuccess(it) }, onDismiss = { viewModel.closeQrLogin() })
-        val ctx = androidx.compose.ui.platform.LocalContext.current
+        if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { ck -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.onQrLoginSuccess(ck, app.webBridge) }, onDismiss = { viewModel.closeQrLogin() })
         LaunchedEffect(Unit) { delay(5_000L); val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.checkForUpdates(app.httpClient, manual = false) }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
