@@ -644,13 +644,14 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
         var showDelayedBufLoader by remember { mutableStateOf(false) }
         LaunchedEffect(isSceneBPlayingBuffer, screenState.seekBarActive) {
-            AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
+                  if (isSceneBPlayingBuffer && !screenState.seekBarActive) { delay(450L); showDelayedBufLoader = true } else showDelayedBufLoader = false
+        }
+        AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
             Row(Modifier.background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 RiloNetworkBufferLoader(size = 20.dp)
                 Text("缓冲中", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
-        } else showDelayedBufLoader = false
-        }
+        } 
         AnimatedVisibility(visible = showDelayedSwitchLoader, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
             Box(Modifier.background(Color(0x9E0E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 RiloMiniLoader(size = 34.dp)
