@@ -543,34 +543,13 @@ jobs:
           # Add pendingAdvanceAfterLoad & httpClient/context support in FeedViewModel
           s = s.replace(
               "private var lastBackMs = 0L",
-              "private var lastBackMs = 0L\n              private var pendingAdvanceAfterLoad = false"
+              "private var lastBackMs = 0L\n    private var pendingAdvanceAfterLoad = false"
           )
 
-          old_load_more = """              fun loadMore(resetQueue: Boolean = false) {
-                  if (_screenState.value.isLoadingFeed) return
-                  val ch = preferences.settings.value.activeChannel
-                  _screenState.value = _screenState.value.copy(isLoadingFeed = true, feedError = null)
-                  scope.launch {
-                      try {
-                          val batch = dedupEngine.fetchNextUniqueBatch(ch)
-                          val merged = if (resetQueue) batch else _screenState.value.items + batch
-                          if (merged.isEmpty()) {
-                              _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, isLoadingFeed = false, feedError = dedupEngine.diagnostic.value.statusMessage)
-                          } else {
-                              val idx = if (resetQueue) 0 else _screenState.value.currentIndex
-                              _screenState.value = _screenState.value.copy(items = merged, currentIndex = idx, isLoadingFeed = false, feedError = null)
-                              if (resetQueue || merged.size == batch.size) merged.getOrNull(idx)?.let { playAt(idx, it) }
-                              else merged.getOrNull(idx + 1)?.let { playerHost.prebufferManager.prebufferNext(it.videoUrl) }
-                          }
-                      } catch (e: FeedApiError) {
-                          _screenState.value = _screenState.value.copy(isLoadingFeed = false, feedError = e.message)
-                      } catch (e: Exception) {
-                          _screenState.value = _screenState.value.copy(isLoadingFeed = false, feedError = "加载异常：${e.message ?: "请稍后重试"}")
-                      }
-                  }
-              }"""
+          i1 = s.index("fun loadMore(")
+          i2 = s.index("fun nextVideo()")
 
-          new_load_more = """              fun loadMore(resetQueue: Boolean = false, advanceOnReady: Boolean = false) {
+          new_load_more = """fun loadMore(resetQueue: Boolean = false, advanceOnReady: Boolean = false) {
                   if (advanceOnReady) pendingAdvanceAfterLoad = true
                   if (_screenState.value.isLoadingFeed) return
                   val ch = preferences.settings.value.activeChannel
@@ -610,10 +589,11 @@ jobs:
                           _screenState.value = _screenState.value.copy(isLoadingFeed = false)
                       }
                   }
-              }"""
+              }
 
-          assert old_load_more in s, "old_load_more not found"
-          s = s.replace(old_load_more, new_load_more, 1)
+          """
+
+          s = s[:i1] + new_load_more + s[i2:]
 
           # Fix nextVideo to pass advanceOnReady = true when at tail of queue
           s = s.replace(
@@ -640,7 +620,7 @@ jobs:
           python3 - << 'PY'
           p = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloDrawerUi.kt"
           s = open(p, encoding="utf-8").read()
-          old_about = '                      DrawerLabel("关于")'
+          old_about = 'DrawerLabel("关于")'
           new_diag = '''                      DrawerLabel("运行诊断与日志上报")
                       DrawerRow("上报日志 / 扫码获取崩溃与运行日志", if (screenState.showLogsQr) "二维码已展开" else "点击获取") {
                           val app = context.applicationContext as com.poixtig.rilo.RiloApp
