@@ -1,0 +1,216 @@
+name: Apply v0.8.1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply v0.8.1 patches
+        shell: python3 {0}
+        run: |
+          import json, os, re
+
+          def rd(p):
+              with open(p, "r", encoding="utf-8") as f:
+                  return f.read()
+
+          def wr(p, s):
+              if os.path.dirname(p):
+                  os.makedirs(os.path.dirname(p), exist_ok=True)
+              with open(p, "w", encoding="utf-8") as f:
+                  f.write(s)
+
+          # 1. Patch DouyinQrLoginDialog.kt: add @JavascriptInterface bridge + lower data:image threshold 1500->180 + log pngLen/pngW
+          qr_p = "app/src/main/java/com/poixtig/rilo/ui/drawer/DouyinQrLoginDialog.kt"
+          qr = rd(qr_p)
+          if "import android.webkit.JavascriptInterface" not in qr:
+              qr = qr.replace("import android.webkit.CookieManager", "import android.webkit.CookieManager\nimport android.webkit.JavascriptInterface", 1)
+          old_probe_js = '        if(s.length>1500 && w>=bestW){best=s;bestW=w;bestEl=im;}'
+          new_probe_js = '        if(s.length>180 && (w>=bestW || s.length>best.length)){best=s;bestW=w;bestEl=im;}'
+          assert old_probe_js in qr, "old_probe_js not found in DouyinQrLoginDialog.kt"
+          qr = qr.replace(old_probe_js, new_probe_js, 1)
+          qr = qr.replace('if(s.indexOf("data:image/png")===0){', 'if(s.indexOf("data:image/")===0){', 1)
+          qr = qr.replace('if(d.length>1500){best=d;bestEl=c;break;}', 'if(d.length>180){best=d;bestEl=c;break;}', 1)
+          qr = qr.replace(
+              '  var out={qr:"",ready:document.readyState||"",url:location.pathname||"",imgs:0,pngs:0,hint:""};',
+              '  var out={qr:"",ready:document.readyState||"",url:location.pathname||"",imgs:0,pngs:0,pngLen:0,pngW:0,hint:""};',
+              1,
+          )
+          qr = qr.replace(
+              '    out.qr=best;',
+              '    out.qr=best;out.pngLen=best.length;out.pngW=bestW;if(best && window.RiloQrBridge){try{window.RiloQrBridge.onQr(best,out.hint||"");}catch(e){}}',
+              1,
+          )
+          qr = qr.replace(
+              '                val pngs = obj.optInt("pngs", 0)\n                val ready = obj.optString("ready")\n                val hint = obj.optString("hint")\n                lastProbeInfo = "ready=$ready imgs=$imgs pngs=$pngs path=$pUrl" + if (hint.isNotBlank()) " hint=$hint" else ""',
+              '                val pngs = obj.optInt("pngs", 0)\n                val pngLen = obj.optInt("pngLen", 0)\n                val pngW = obj.optInt("pngW", 0)\n                val ready = obj.optString("ready")\n                val hint = obj.optString("hint")\n                lastProbeInfo = "ready=$ready imgs=$imgs pngs=$pngs len=$pngLen w=$pngW path=$pUrl" + if (hint.isNotBlank()) " hint=$hint" else ""',
+              1,
+          )
+          wv_anchor = '                        isFocusable = false'
+          wv_bridge = "\n".join([
+              '                        addJavascriptInterface(object {',
+              '                            @JavascriptInterface',
+              '                            fun onQr(dataUrl: String, hint: String) {',
+              '                                if (dataUrl.isBlank()) return',
+              '                                val h = dataUrl.hashCode()',
+              '                                if (h == lastQrHash) return',
+              '                                val b64 = if (dataUrl.contains("base64,")) dataUrl.substringAfter("base64,") else dataUrl',
+              '                                runCatching {',
+              '                                    val bytes = Base64.decode(b64, Base64.DEFAULT)',
+              '                                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)',
+              '                                    if (bmp != null) {',
+              '                                        uiScope.launch {',
+              '                                            qrBitmap = bmp.asImageBitmap()',
+              '                                            lastQrHash = h',
+              '                                            hasFreshQr = true',
+              '                                            diagDetail = ""',
+              '                                            statusText = "请打开手机「抖音 App」扫一扫确认登录"',
+              '                                            RiloDiagnostics.log("QRLogin", "Bridge QR ready! ${bmp.width}x${bmp.height} len=${b64.length}")',
+              '                                        }',
+              '                                    }',
+              '                                }',
+              '                            }',
+              '                        }, "RiloQrBridge")',
+              '                        isFocusable = false',
+          ])
+          assert wv_anchor in qr, "wv_anchor not found in DouyinQrLoginDialog.kt"
+          qr = qr.replace(wv_anchor, wv_bridge, 1)
+          wr(qr_p, qr)
+          print("OK: Patched DouyinQrLoginDialog.kt")
+
+          # 2. Patch RiloPlayerLayer.kt: preload 3 ahead without interrupting in-flight item + reset playStartMs after first frame
+          pl_p = "app/src/main/java/com/poixtig/rilo/player/RiloPlayerLayer.kt"
+          pl = rd(pl_p)
+          pl = pl.replace(
+              '        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) }.take(2)',
+              '        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) }.take(3)',
+              1,
+          )
+          pl = pl.replace(
+              '        if (batchKey == lastBatchKey && activeJob?.isActive == true) return\n        cancel()',
+              '        val cleanKeys = clean.map { cacheKeyFor(it) }\n        if ((batchKey == lastBatchKey || (activeKey != null && cleanKeys.contains(activeKey))) && activeJob?.isActive == true) return\n        cancel()',
+              1,
+          )
+          pl = pl.replace(
+              'val ms = if (playStartMs > 0L) System.currentTimeMillis() - playStartMs else -1L\n                com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}")',
+              'if (playStartMs > 0L) { val ms = System.currentTimeMillis() - playStartMs; playStartMs = 0L; com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}") }',
+              1,
+          )
+          wr(pl_p, pl)
+          print("OK: Patched RiloPlayerLayer.kt")
+
+          # 3. Patch RiloFeedUi.kt: Clean Immersion HUD + explicit isUserPaused + TopCenter QuickPauseActionBar + 3-ahead preload
+          feed_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          feed = rd(feed_p)
+          assert "val hudVisible: Boolean = true," in feed, "hudVisible default not found"
+          feed = feed.replace(
+              "val hudVisible: Boolean = true,",
+              "val hudVisible: Boolean = false,\n    val isUserPaused: Boolean = false,",
+              1,
+          )
+
+          old_play_at = "\n".join([
+              '    private fun playAt(index: Int, item: ShortVideoItem) {',
+              '        _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false)',
+              '        playerHost.playItem(item)',
+              '        revealHud()',
+              '    }',
+          ])
+          new_play_at = "\n".join([
+              '    private fun playAt(index: Int, item: ShortVideoItem) {',
+              '        hudJob?.cancel()',
+              '        _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, hudVisible = false, isUserPaused = false)',
+              '        playerHost.playItem(item)',
+              '    }',
+          ])
+          assert old_play_at in feed, "playAt block not found"
+          feed = feed.replace(old_play_at, new_play_at, 1)
+
+          old_toggle = "\n".join([
+              '        val playing = playerHost.togglePlayPause()',
+              '        seekJob?.cancel()',
+              '        _screenState.value = _screenState.value.copy(seekBarActive = false)',
+              '        if (playing) {',
+              '            showSym("play")',
+              '        } else {',
+              '            symJob?.cancel()',
+              '            _screenState.value = _screenState.value.copy(centerActionSymbol = null)',
+              '        }',
+              '        revealHud()',
+          ])
+          new_toggle = "\n".join([
+              '        val playing = playerHost.togglePlayPause()',
+              '        seekJob?.cancel()',
+              '        hudJob?.cancel()',
+              '        if (playing) {',
+              '            _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false, isUserPaused = false)',
+              '            showSym("play")',
+              '        } else {',
+              '            symJob?.cancel()',
+              '            _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = true, isUserPaused = true, centerActionSymbol = null)',
+              '        }',
+          ])
+          assert old_toggle in feed, "togglePlayPause block not found"
+          feed = feed.replace(old_toggle, new_toggle, 1)
+
+          feed = feed.replace(
+              '            delay(380L)\n            val ps = playerHost.uiState.value\n            if (ps.isPlaying && !ps.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 800L) {\n                _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false)\n            }',
+              '            delay(2_200L)\n            if ((System.currentTimeMillis() - lastSeekKeyMs) >= 2_000L) {\n                _screenState.value = _screenState.value.copy(seekBarActive = false)\n            }',
+              1,
+          )
+
+          old_qb_cond = '    val isPausedQuickBar = !hasModalOverlay && !screenState.seekBarActive && !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null'
+          new_qb_cond = '    val isPausedQuickBar = !hasModalOverlay && screenState.isUserPaused && playerState.errorMessage == null && screenState.feedError == null'
+          assert old_qb_cond in feed, "isPausedQuickBar line not found"
+          feed = feed.replace(old_qb_cond, new_qb_cond, 1)
+
+          old_qb_mod = '                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp)'
+          new_qb_mod = '                modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)'
+          assert old_qb_mod in feed, "QuickPauseActionBar modifier not found"
+          feed = feed.replace(old_qb_mod, new_qb_mod, 1)
+
+          feed = feed.replace(
+              'val showPausedBadge = !screenState.seekBarActive && !isSceneASwitching && !playerState.isPlaying && !playerState.isBuffering && playerState.firstFrameRendered && playerState.errorMessage == null && screenState.feedError == null',
+              'val showPausedBadge = false',
+              1,
+          )
+
+          feed = feed.replace('(1..preferences.settings.value.preloadCount)', '(1..preferences.settings.value.preloadCount.coerceAtLeast(3))')
+
+          wr(feed_p, feed)
+          print("OK: Patched RiloFeedUi.kt")
+
+          # 4. Bump version 0.8.1 (versionCode 16) + latest.json
+          gr = rd("app/build.gradle.kts").replace('?: "0.8.0"', '?: "0.8.1"').replace('?: 15', '?: 16')
+          wr("app/build.gradle.kts", gr)
+          latest = {
+              "tag": "v0.8.1",
+              "version": "0.8.1",
+              "versionCode": 16,
+              "apkName": "Rilo-0.8.1-tv-armeabi-v7a.apk",
+              "notes": "1. 修复抖音扫码登录不出码：新增 JSBridge 直传通道并放宽黑白 PNG 二维码体积阈值（解决已渲染 pngs=1 被误过滤问题）；\n2. 重构极简沉浸态播放交互：刚起播、切视频与点击继续播放时全程清屏零打扰；按 OK 主动暂停时，快捷操作栏移至视频顶部居中，底部常驻视频详情与进度条，恢复播放同步隐藏；快进快退仅显轻量进度条；\n3. 根治切视频误闪暂停按钮：改为显式用户暂停状态驱动，切上下条瞬间清零；\n4. 预加载再提速：提前预热 3 条（每条 512KB）且不中途打断进行中的预缓冲任务。"
+          }
+          wr("latest.json", json.dumps(latest, ensure_ascii=False, indent=2) + "\n")
+          print("OK: Bumped to v0.8.1 (code 16)")
+
+      - name: Commit and push v0.8.1
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "v0.8.1: QR JSBridge fix, clean immersion HUD, TopCenter pause QuickBar & 3-ahead non-interrupting preload"
+          git push origin main
+
+      - name: Trigger Build TV APK v0.8.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run "Build Rilo TV (armeabi-v7a)" --ref main -f version_name="0.8.1"
