@@ -542,7 +542,7 @@ object DouyinExploreApi {
         }
         val t1 = System.currentTimeMillis()
         val relUrl = signed.fullUrl.removePrefix(DouyinEndpoints.baseOrigin())
-        val wvBody = runCatching { webBridge.executeXhr(relUrl, "GET", null, ck) }.getOrNull()
+        val wvBody = runCatching { webBridge.signedFetch(relUrl, "GET", null, ck) }.getOrNull()
         val dt2 = System.currentTimeMillis() - t1
         if (!wvBody.isNullOrBlank()) {
             val page = runCatching { DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody)) }.getOrNull()
