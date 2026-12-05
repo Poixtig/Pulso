@@ -3,6 +3,7 @@ package com.poixtig.rilo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +36,8 @@ class MainActivity : ComponentActivity() {
         vm = FeedViewModel(app.dedupEngine, app.singlePlayerHost, app.preferences, lanServer, lifecycleScope) { finish() }
         feedViewModel = vm
         setContent {
-            RiloTheme {
+            val appSettings by app.preferences.settings.collectAsState()
+            RiloTheme(mode = appSettings.themeMode) {
                 var showSplash by remember { mutableStateOf(true) }
                 if (showSplash) RiloSplashScreen(onFinished = { showSplash = false })
                 else FeedPlayerScreen(viewModel = vm, playerHost = app.singlePlayerHost)

@@ -1504,16 +1504,50 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         ObsidianCapsule(if (screenState.playContext == PlayContext.FEED) (if (settings.autoAdvanceNext) "自动连播" else "单条循环") else "连播：${settings.autoplayMode.shortLabel}")
                     }
                 }
-                Column(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 46.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.background(RiloColors.SurfaceCapsule, RoundedCornerShape(6.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else RiloColors.TextPrimary, filled = v.isLiked, size = 14.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(formatCount(v.likeCount), color = RiloColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                // Authentic Douyin vertical right-side floating action rail
+                Column(
+                    Modifier.align(Alignment.BottomEnd).padding(end = 38.dp, bottom = 44.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Author badge
+                    Box(
+                        Modifier.size(44.dp)
+                            .background(Color(0xCC161823), CircleShape)
+                            .border(2.dp, RiloColors.CinemaRed, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MenuVectorIcon(RiloColors.TextMuted, 13.dp)
-                        Spacer(Modifier.width(5.dp))
-                        Text("菜单 · 分类设置", color = RiloColors.TextMuted, fontSize = 12.sp)
+                    // Like counter (hollow white unless liked)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            Modifier.size(40.dp).background(Color(0x99161823), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else Color.White, filled = v.isLiked, size = 20.dp)
+                        }
+                        Text(formatCount(v.likeCount), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    // Comment counter (long-press OK hint)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            Modifier.size(40.dp).background(Color(0x99161823), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("💬", fontSize = 16.sp)
+                        }
+                        Text("长按OK评论", color = Color(0xCCFFFFFF), fontSize = 10.sp)
+                    }
+                    // Menu hint
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            Modifier.size(36.dp).background(Color(0x99161823), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MenuVectorIcon(Color(0xDDFFFFFF), 16.dp)
+                        }
+                        Text("菜单", color = Color(0xAAFFFFFF), fontSize = 10.sp)
                     }
                 }
             }

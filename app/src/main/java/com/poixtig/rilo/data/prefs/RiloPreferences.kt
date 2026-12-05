@@ -2,6 +2,7 @@ package com.poixtig.rilo.data.prefs
 
 import android.content.Context
 import com.poixtig.rilo.data.api.FeedChannel
+import com.poixtig.rilo.ui.theme.RiloThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,7 +62,8 @@ data class RiloSettings(
     val danmakuDedupEnabled: Boolean = true,
     val danmakuMergeCount: Boolean = true,
     val danmakuOffsetMs: Int = 0,
-    val showDetailsOnSwitch: Boolean = false
+    val showDetailsOnSwitch: Boolean = false,
+    val themeMode: RiloThemeMode = RiloThemeMode.DARK
 ) {
     val hasUserCookie: Boolean get() = cookie.isNotBlank()
 }
@@ -109,7 +111,8 @@ class RiloPreferences(context: Context) {
             danmakuDedupEnabled = prefs.getBoolean("danmaku_dedup", true),
             danmakuMergeCount = prefs.getBoolean("danmaku_merge_count", true),
             danmakuOffsetMs = prefs.getInt("danmaku_offset_ms", 0).coerceIn(-3000, 3000),
-            showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false)
+            showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false),
+            themeMode = RiloThemeMode.fromKey(prefs.getString("theme_mode", RiloThemeMode.DARK.key))
         )
     }
 
@@ -128,7 +131,7 @@ class RiloPreferences(context: Context) {
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
             .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
-            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch)
+            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("theme_mode", u.themeMode.key)
             .apply()
     }
 }

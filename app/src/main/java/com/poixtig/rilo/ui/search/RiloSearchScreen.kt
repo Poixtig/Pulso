@@ -47,6 +47,7 @@ import com.poixtig.rilo.data.api.SearchUserItem
 import com.poixtig.rilo.data.api.ShortVideoItem
 import com.poixtig.rilo.data.prefs.VideoCodecPref
 import com.poixtig.rilo.data.prefs.VideoQualityPref
+import com.poixtig.rilo.ui.theme.LocalRiloPalette
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -194,7 +195,7 @@ fun RiloSearchScreen(
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("搜索抖音", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("返回键退出", color = RiloColors.TextMuted, fontSize = 11.sp)
+                    Text("返回键退出", color = LocalRiloPalette.current.textMuted, fontSize = 11.sp)
                 }
 
                 // Input display bar
@@ -207,7 +208,7 @@ fun RiloSearchScreen(
                 ) {
                     Text(
                         text = if (query.isBlank()) "输入拼音首字母、关键词或点击热搜" else query,
-                        color = if (query.isBlank()) RiloColors.TextMuted else Color.White,
+                        color = if (query.isBlank()) LocalRiloPalette.current.textMuted else Color.White,
                         fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -254,7 +255,7 @@ fun RiloSearchScreen(
 
                 // Live suggestions or History
                 if (suggestions.isNotEmpty()) {
-                    Text("猜你想搜", color = RiloColors.TextSecondary, fontSize = 11.sp)
+                    Text("猜你想搜", color = LocalRiloPalette.current.textSecondary, fontSize = 11.sp)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(suggestions.take(8)) { s ->
                             SearchTagChip(s) { executeSearch(s) }
@@ -262,7 +263,7 @@ fun RiloSearchScreen(
                     }
                 } else if (history.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("搜索历史", color = RiloColors.TextSecondary, fontSize = 11.sp)
+                        Text("搜索历史", color = LocalRiloPalette.current.textSecondary, fontSize = 11.sp)
                         SearchTagChip("清空历史") {
                             history = emptyList()
                             saveSearchHistory(ctx, emptyList())
@@ -289,10 +290,10 @@ fun RiloSearchScreen(
                         }
                     }
                     if (isSearching) {
-                        Text("搜索中...", color = RiloColors.TextSecondary, fontSize = 13.sp)
+                        Text("搜索中...", color = LocalRiloPalette.current.textSecondary, fontSize = 13.sp)
                     } else if (hasSearched) {
                         val cnt = if (activeTab == SearchTab.USER) userResults.size else videoResults.size
-                        Text("找到 $cnt 条结果", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                        Text("找到 $cnt 条结果", color = LocalRiloPalette.current.textSecondary, fontSize = 12.sp)
                     }
                 }
 
@@ -301,7 +302,7 @@ fun RiloSearchScreen(
                         Text("抖音热搜", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (hotWords.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("在左侧输入关键词，或按语音键直接搜索", color = RiloColors.TextSecondary, fontSize = 14.sp)
+                                Text("在左侧输入关键词，或按语音键直接搜索", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
                             }
                         } else {
                             LazyVerticalGrid(
@@ -318,13 +319,13 @@ fun RiloSearchScreen(
                     }
                     isSearching -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("正在搜索「$query」...", color = RiloColors.TextSecondary, fontSize = 15.sp)
+                            Text("正在搜索「$query」...", color = LocalRiloPalette.current.textSecondary, fontSize = 15.sp)
                         }
                     }
                     activeTab == SearchTab.USER -> {
                         if (userResults.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(searchError ?: "未找到匹配用户", color = RiloColors.TextSecondary, fontSize = 14.sp)
+                                Text(searchError ?: "未找到匹配用户", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
                             }
                         } else {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
@@ -337,7 +338,7 @@ fun RiloSearchScreen(
                     else -> {
                         if (videoResults.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(searchError ?: "未找到相关视频，试试换个关键词", color = RiloColors.TextSecondary, fontSize = 14.sp)
+                                Text(searchError ?: "未找到相关视频，试试换个关键词", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
                             }
                         } else {
                             LazyVerticalGrid(
@@ -435,7 +436,7 @@ private fun SearchHotRow(rank: Int, word: String, onClick: () -> Unit) {
     ) {
         Text(
             "$rank",
-            color = if (rank <= 3) RiloColors.CinemaRed else if (f) RiloColors.TextOnWhite else RiloColors.TextMuted,
+            color = if (rank <= 3) RiloColors.CinemaRed else if (f) RiloColors.TextOnWhite else LocalRiloPalette.current.textMuted,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
@@ -498,7 +499,7 @@ private fun SearchVideoCard(item: ShortVideoItem, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             lineHeight = 16.sp
         )
-        Text("@${item.authorName}", color = RiloColors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("@${item.authorName}", color = LocalRiloPalette.current.textMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -544,10 +545,10 @@ private fun SearchUserCard(user: SearchUserItem, onClick: () -> Unit) {
                 }
             }
             if (sub.isNotBlank()) {
-                Text(sub, color = if (f) Color(0xFF444A54) else RiloColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, color = if (f) Color(0xFF444A54) else LocalRiloPalette.current.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text("进入主页 ›", color = if (f) RiloColors.TextOnWhite else RiloColors.TextSecondary, fontSize = 12.sp)
+        Text("进入主页 ›", color = if (f) RiloColors.TextOnWhite else LocalRiloPalette.current.textSecondary, fontSize = 12.sp)
     }
 }
 

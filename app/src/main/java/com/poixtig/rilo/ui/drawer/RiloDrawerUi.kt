@@ -63,6 +63,7 @@ import com.poixtig.rilo.ui.feed.FeedScreenState
 import com.poixtig.rilo.ui.feed.FeedViewModel
 import com.poixtig.rilo.ui.icons.CategoryVectorIcon
 import com.poixtig.rilo.ui.icons.ChevronRightVectorIcon
+import com.poixtig.rilo.ui.theme.LocalRiloPalette
 import com.poixtig.rilo.ui.theme.RiloColors
 
 private var lastDrawerCategory: DrawerCategory = DrawerCategory.PLAYBACK
@@ -96,6 +97,7 @@ fun RiloSettingsDrawer(
     settings: RiloSettings, diagnostic: FeedFetchDiagnostic, modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val pal = LocalRiloPalette.current
     var activeCategory by remember { mutableStateOf(lastDrawerCategory) }
     var inSubpage by remember { mutableStateOf(false) }
     val catFocusRequesters = remember { DrawerCategory.entries.associateWith { FocusRequester() } }
@@ -123,19 +125,19 @@ fun RiloSettingsDrawer(
             modifier = Modifier.align(Alignment.CenterEnd)
                 .padding(top = 24.dp, bottom = 24.dp, end = 32.dp)
                 .fillMaxHeight().width(720.dp)
-                .background(RiloColors.GlassPanel, RoundedCornerShape(24.dp))
-                .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp))
+                .background(pal.panelBg, RoundedCornerShape(24.dp))
+                .border(1.dp, pal.border, RoundedCornerShape(24.dp))
         ) {
             Column(
                 modifier = Modifier.width(268.dp).fillMaxHeight()
-                    .background(Color(0x66161B26), RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
+                    .background(pal.panelSidebar, RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Rilo 菜单", color = RiloColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text(diagnostic.cookieHealth.label, color = RiloColors.TextSecondary, fontSize = 12.sp)
+                    Text("Rilo · 抖音 TV", color = pal.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(diagnostic.cookieHealth.label, color = LocalRiloPalette.current.textSecondary, fontSize = 12.sp)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FeedChannel.entries.forEach { ch ->
@@ -163,7 +165,7 @@ fun RiloSettingsDrawer(
                     )
                 }
             }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(Color(0x22FFFFFF)))
+            Box(Modifier.width(1.dp).fillMaxHeight().background(pal.divider))
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight()
                     .verticalScroll(rememberScrollState())
@@ -173,8 +175,8 @@ fun RiloSettingsDrawer(
                     },
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(activeCategory.title, color = RiloColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                Text("按左键或返回键回到左侧分类", color = RiloColors.TextMuted, fontSize = 13.sp)
+                Text(activeCategory.title, color = pal.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text("按左键或返回键回到左侧分类", color = pal.textMuted, fontSize = 13.sp)
                 Spacer(Modifier.height(2.dp))
                 when (activeCategory) {
                     DrawerCategory.ACCOUNT -> {
@@ -182,16 +184,16 @@ fun RiloSettingsDrawer(
                         DrawerRow("校验当前登录态", if (screenState.isCheckingAuth) "校验中..." else if (settings.cachedNickname.isNotBlank()) "@${settings.cachedNickname}" else diagnostic.cookieHealth.label) { val app = context.applicationContext as RiloApp; viewModel.verifyRealAccountNow(app.webBridge) }
                         DrawerRow("退出登录 / 清除数据", if (settings.hasUserCookie) "彻底清空" else "未登录") { val app = context.applicationContext as RiloApp; viewModel.logoutAndClearAll(app.webBridge) }
                         SubSectionTitle("备用：局域网扫码推送 Cookie")
-                        Row(Modifier.fillMaxWidth().background(RiloColors.ItemIdle, RoundedCornerShape(14.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(14.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().background(LocalRiloPalette.current.chipBg, RoundedCornerShape(14.dp)).border(1.dp, LocalRiloPalette.current.border, RoundedCornerShape(14.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             val url = screenState.pairingUrl
                             if (url != null) {
                                 QrCodeCanvas(url, 92.dp); Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text("手机浏览器打开：", color = RiloColors.TextSecondary, fontSize = 14.sp)
+                                    Text("手机浏览器打开：", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
                                     Spacer(Modifier.height(4.dp))
-                                    Text(url, color = RiloColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(url, color = LocalRiloPalette.current.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                 }
-                            } else Text("未检测到有效局域网 IPv4", color = RiloColors.TextSecondary, fontSize = 14.sp)
+                            } else Text("未检测到有效局域网 IPv4", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
                         }
                         DrawerRow("从本地 cookie.txt 导入", "Download/rilo_cookie.txt") { viewModel.importCookieFromLocalFile(context) }
                     }
@@ -239,7 +241,8 @@ fun RiloSettingsDrawer(
                         val offSec = settings.danmakuOffsetMs / 1000f
                         val offLabel = if (settings.danmakuOffsetMs == 0) "0.0s（默认）" else String.format("%+.1fs", offSec)
                         DrawerRow("弹幕时间偏移校准", "‹ $offLabel ›", onStepLeft = { viewModel.stepDanmakuOffset(-500) }, onStepRight = { viewModel.stepDanmakuOffset(500) }) { viewModel.stepDanmakuOffset(500) }
-                        SubSectionTitle("界面与交互")
+                        SubSectionTitle("外观与交互")
+                        DrawerRow("外观主题（浅色/深色）", "‹ ${settings.themeMode.label} ›", onStepLeft = { viewModel.cycleThemeMode() }, onStepRight = { viewModel.cycleThemeMode() }) { viewModel.cycleThemeMode() }
                         DrawerRow("切视频前 3 秒显示详情", if (settings.showDetailsOnSwitch) "开启" else "关闭") { viewModel.toggleShowDetailsOnSwitch() }
                         DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出") { viewModel.toggleConfirmOnExit() }
                         DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
@@ -252,26 +255,26 @@ fun RiloSettingsDrawer(
                         DrawerRow("本地去重保留周期", "${settings.dedupRetentionDays} 天", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleRetentionDays() }
                         DrawerRow("清空本地去重记录", "当前 ${screenState.watchedRecordCount} 条") { viewModel.clearDedupHistory() }
                         SubSectionTitle("最近一次拉流去重统计")
-                        Text("${diagnostic.statusMessage}\n上次重复率：${diagnostic.lastDuplicateRatePercent}% · 磁盘缓存上限：${settings.diskCacheMb} MB", color = RiloColors.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+                        Text("${diagnostic.statusMessage}\n上次重复率：${diagnostic.lastDuplicateRatePercent}% · 磁盘缓存上限：${settings.diskCacheMb} MB", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
                     }
                     DrawerCategory.DIAGNOSTICS -> {
                         DrawerRow("检查应用更新", if (screenState.isCheckingUpdate) "检查中..." else "v${BuildConfig.VERSION_NAME}", modifier = Modifier.focusRequester(subpageFirstFocus)) { val app = context.applicationContext as RiloApp; viewModel.checkForUpdates(app.httpClient, manual = true) }
                         DrawerRow("导出诊断日志", if (screenState.showLogsQr) "已展开" else "点击获取") { val app = context.applicationContext as RiloApp; viewModel.triggerLogUploadOrQr(context, app.httpClient) }
                         if (screenState.showLogsQr) {
-                            Row(Modifier.fillMaxWidth().background(RiloColors.ItemIdle, RoundedCornerShape(14.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(14.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().background(LocalRiloPalette.current.chipBg, RoundedCornerShape(14.dp)).border(1.dp, LocalRiloPalette.current.border, RoundedCornerShape(14.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val lUrl = screenState.logsUrl
                                 if (lUrl != null) {
                                     QrCodeCanvas(lUrl, 92.dp); Spacer(Modifier.width(14.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text("手机扫码获取运行日志：", color = RiloColors.TextSecondary, fontSize = 14.sp)
+                                        Text("手机扫码获取运行日志：", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
                                         Spacer(Modifier.height(4.dp))
-                                        Text(lUrl, color = RiloColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(lUrl, color = LocalRiloPalette.current.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                     }
-                                } else Text("未检测到有效局域网 IPv4", color = RiloColors.TextSecondary, fontSize = 14.sp)
+                                } else Text("未检测到有效局域网 IPv4", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
                             }
                         }
                         SubSectionTitle("关于 Rilo")
-                        Text("Rilo v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\nAndroid TV 原生短视频客户端 · 固定签名覆盖升级", color = RiloColors.TextMuted, fontSize = 14.sp, lineHeight = 20.sp)
+                        Text("Rilo v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\nAndroid TV 原生短视频客户端 · 固定签名覆盖升级", color = LocalRiloPalette.current.textMuted, fontSize = 14.sp, lineHeight = 20.sp)
                     }
                 }
             }
@@ -283,7 +286,7 @@ fun RiloSettingsDrawer(
 @Composable
 private fun SubSectionTitle(text: String) {
     Spacer(Modifier.height(4.dp))
-    Text(text, color = RiloColors.TextMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Text(text, color = LocalRiloPalette.current.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -294,14 +297,14 @@ private fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = M
     Box(
         modifier = modifier.graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
-            .background(when { focused -> RiloColors.ItemFocusedWhite; selected -> RiloColors.CinemaRed.copy(alpha = 0.25f); else -> RiloColors.ItemIdle }, RoundedCornerShape(12.dp))
-            .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) RiloColors.CinemaRed else RiloColors.BorderHairline, RoundedCornerShape(12.dp))
+            .background(when { focused -> LocalRiloPalette.current.focusFill; selected -> RiloColors.CinemaRed.copy(alpha = 0.25f); else -> LocalRiloPalette.current.chipBg }, RoundedCornerShape(12.dp))
+            .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) RiloColors.CinemaRed else LocalRiloPalette.current.border, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }.padding(vertical = 9.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (focused) RiloColors.TextOnWhite else RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium) }
+    ) { Text(label, color = if (focused) LocalRiloPalette.current.focusText else LocalRiloPalette.current.textPrimary, fontSize = 14.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium) }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -309,25 +312,25 @@ private fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = M
 private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected: Boolean, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.72f, Spring.StiffnessMedium), label = "cat_scale")
-    val fg = if (focused) RiloColors.TextOnWhite else RiloColors.TextPrimary
-    val subFg = if (focused) Color(0xFF454C59) else RiloColors.TextMuted
+    val fg = if (focused) LocalRiloPalette.current.focusText else LocalRiloPalette.current.textPrimary
+    val subFg = if (focused) Color(0xFF454C59) else LocalRiloPalette.current.textMuted
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 12.dp else 0.dp, RoundedCornerShape(14.dp))
-            .background(if (focused) RiloColors.ItemFocusedWhite else if (selected) Color(0x28FFFFFF) else Color.Transparent, RoundedCornerShape(14.dp))
+            .background(if (focused) LocalRiloPalette.current.focusFill else if (selected) Color(0x28FFFFFF) else Color.Transparent, RoundedCornerShape(14.dp))
             .border(if (focused) 1.8.dp else if (selected) 1.dp else 0.dp, if (focused) Color.White else if (selected) Color(0x36FFFFFF) else Color.Transparent, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selected) { Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape)); Spacer(Modifier.width(8.dp)) }
-        CategoryVectorIcon(category.id, if (focused) RiloColors.TextOnWhite else if (selected) RiloColors.TextPrimary else RiloColors.TextSecondary, 20.dp)
+        CategoryVectorIcon(category.id, if (focused) LocalRiloPalette.current.focusText else if (selected) LocalRiloPalette.current.textPrimary else LocalRiloPalette.current.textSecondary, 20.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(category.title, color = fg, fontSize = 16.sp, fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium)
             Text(subtitle, color = subFg, fontSize = 12.sp)
         }
-        ChevronRightVectorIcon(if (focused) RiloColors.TextOnWhite else RiloColors.TextMuted, 16.dp)
+        ChevronRightVectorIcon(if (focused) LocalRiloPalette.current.focusText else LocalRiloPalette.current.textMuted, 16.dp)
     }
 }
 
@@ -336,14 +339,14 @@ private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected
 private fun DrawerRow(title: String, value: String, highlighted: Boolean = false, modifier: Modifier = Modifier, onStepLeft: (() -> Unit)? = null, onStepRight: (() -> Unit)? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.72f, Spring.StiffnessMedium), label = "row_scale")
-    val bg = when { focused -> RiloColors.ItemFocusedWhite; highlighted -> RiloColors.CinemaRed.copy(alpha = 0.22f); else -> RiloColors.ItemIdle }
-    val fg = if (focused) RiloColors.TextOnWhite else RiloColors.TextPrimary
-    val valFg = if (focused) Color(0xFF454C59) else RiloColors.TextSecondary
+    val bg = when { focused -> LocalRiloPalette.current.focusFill; highlighted -> RiloColors.CinemaRed.copy(alpha = 0.22f); else -> LocalRiloPalette.current.chipBg }
+    val fg = if (focused) LocalRiloPalette.current.focusText else LocalRiloPalette.current.textPrimary
+    val valFg = if (focused) Color(0xFF454C59) else LocalRiloPalette.current.textSecondary
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 12.dp else 0.dp, RoundedCornerShape(14.dp))
             .background(bg, RoundedCornerShape(14.dp))
-            .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (highlighted) RiloColors.CinemaRed else RiloColors.BorderHairline, RoundedCornerShape(14.dp))
+            .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (highlighted) RiloColors.CinemaRed else LocalRiloPalette.current.border, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) when (ev.nativeKeyEvent.keyCode) {
