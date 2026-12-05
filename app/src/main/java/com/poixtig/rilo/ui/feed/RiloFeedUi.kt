@@ -422,6 +422,13 @@ class FeedViewModel(
         }
     }
     fun toggleShowDetailsOnSwitch() { preferences.update { it.copy(showDetailsOnSwitch = !it.showDetailsOnSwitch) } }
+    fun cycleThemeMode() {
+        val all = com.poixtig.rilo.ui.theme.RiloThemeMode.entries
+        val cur = preferences.settings.value.themeMode
+        val next = all[(all.indexOf(cur) + 1) % all.size]
+        preferences.update { it.copy(themeMode = next) }
+        showToast("已切换至 ${next.label}")
+    }
     fun toggleDanmaku() { preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) } }
     fun toggleDanmakuDedup() { preferences.update { it.copy(danmakuDedupEnabled = !it.danmakuDedupEnabled) } }
     fun toggleDanmakuMergeCount() { preferences.update { it.copy(danmakuMergeCount = !it.danmakuMergeCount) } }
