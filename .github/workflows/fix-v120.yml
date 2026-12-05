@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Replace inline lambda break with getOrNull ?: break
+      - name: "Replace inline lambda break with getOrNull ?: break"
         shell: python3 {0}
         run: |
           fd_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
