@@ -295,12 +295,7 @@ private fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = M
             .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) RiloColors.CinemaRed else RiloColors.BorderHairline, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown) when (ev.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onClick(); true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (onStepLeft != null) { onStepLeft(); true } else false
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (onStepRight != null) { onStepRight(); true } else false
-                    else -> false
-                } else false
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }.padding(vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (focused) RiloColors.TextOnWhite else RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium) }
@@ -348,7 +343,12 @@ private fun DrawerRow(title: String, value: String, highlighted: Boolean = false
             .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (highlighted) RiloColors.CinemaRed else RiloColors.BorderHairline, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
+                if (ev.type == KeyEventType.KeyDown) when (ev.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onClick(); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (onStepLeft != null) { onStepLeft(); true } else false
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (onStepRight != null) { onStepRight(); true } else false
+                    else -> false
+                } else false
             }.padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
     ) {

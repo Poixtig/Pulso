@@ -464,8 +464,8 @@ class FeedViewModel(
         com.poixtig.rilo.data.api.DouyinExploreApi.cancelExploreRequests(app.httpClient)
         scope.launch {
             val s = preferences.settings.value
-            val profJob = kotlinx.coroutines.async { runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorProfile(app.httpClient, app.webBridge, app.sessionManager, cur.authorId) }.getOrNull() }
-            val pageJob = kotlinx.coroutines.async { runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, cur.authorId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取作者作品失败") } }
+            val profJob = async { runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorProfile(app.httpClient, app.webBridge, app.sessionManager, cur.authorId) }.getOrNull() }
+            val pageJob = async { runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, cur.authorId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取作者作品失败") } }
             val prof = profJob.await()
             val page = pageJob.await()
             exploreNextCursor = page.nextCursor
