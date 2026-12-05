@@ -462,7 +462,7 @@ object DouyinExploreApi {
             httpClient.newCall(rb.build()).execute().use { resp ->
                 val dt = System.currentTimeMillis() - t0
                 val bodyStr = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
-                val sc = Regex(""status_code"\s*:\s*(-?\d+)").find(bodyStr)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val sc = runCatching { org.json.JSONObject(bodyStr).optInt("status_code", -1) }.getOrNull()
                 if (resp.isSuccessful && sc == 0) {
                     RiloDiagnostics.log("Action", "Digg ok channel=native http=${resp.code} sc=0 digg=$digg dt=${dt}ms aweme=${awemeId.takeLast(6)}")
                     return@withContext DiggResult(true, channel = "native")
@@ -486,7 +486,7 @@ object DouyinExploreApi {
             val parts = wvRes.split("|", limit = 2)
             val httpCode = parts.getOrNull(0)?.toIntOrNull() ?: 0
             val wvBody = parts.getOrNull(1).orEmpty()
-            val sc = Regex(""status_code"\s*:\s*(-?\d+)").find(wvBody)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val sc = runCatching { org.json.JSONObject(wvBody).optInt("status_code", -1) }.getOrNull()
             if (httpCode in 200..299 && sc == 0) {
                 RiloDiagnostics.log("Action", "Digg ok channel=webview http=$httpCode sc=0 digg=$digg dt=${dt2}ms aweme=${awemeId.takeLast(6)}")
                 return@withContext DiggResult(true, channel = "webview")
