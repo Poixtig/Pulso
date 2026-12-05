@@ -32,7 +32,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.poixtig.rilo.data.api.CommentItem
-import com.poixtig.rilo.ui.feed.DanmakuTextEngine
+import com.poixtig.rilo.ui.feed.DanmakuCleaner
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.delay
 
@@ -247,7 +247,7 @@ private fun CommentCardItem(
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val displayText = remember(comment.text) {
-        DanmakuTextEngine.replaceDouyinEmoticons(comment.text).ifBlank { comment.text }
+        DanmakuCleaner.replaceDouyinEmoticons(comment.text).ifBlank { comment.text }
     }
     Column(
         modifier = Modifier
@@ -369,7 +369,7 @@ private fun CommentCardItem(
                 ) {
                     thread.replies.forEach { rep ->
                         val repText = remember(rep.text) {
-                            DanmakuTextEngine.replaceDouyinEmoticons(rep.text).ifBlank { rep.text }
+                            DanmakuCleaner.replaceDouyinEmoticons(rep.text).ifBlank { rep.text }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

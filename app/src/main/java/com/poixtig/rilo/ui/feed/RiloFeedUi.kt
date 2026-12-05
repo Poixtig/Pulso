@@ -925,16 +925,16 @@ class FeedViewModel(
     fun playFromSearch(list: List<ShortVideoItem>, index: Int, title: String) {
         if (list.isEmpty()) return
         val st = _screenState.value
-        if (savedMainFeedItems == null) {
-            savedMainFeedItems = st.items
-            savedMainFeedIndex = st.currentIndex
+        if (savedMainItems == null) {
+            savedMainItems = st.items
+            savedMainIndex = st.currentIndex
         }
         _screenState.value = st.copy(
             searchScreenOpen = false, isUserPaused = false, hudVisible = false,
             items = list, currentIndex = index.coerceIn(0, list.lastIndex),
             activeSubFeedTitle = title, playContext = PlayContext.FEED
         )
-        playAt(index.coerceIn(0, list.lastIndex), list)
+        playAt(index.coerceIn(0, list.lastIndex), list[index.coerceIn(0, list.lastIndex)])
     }
 
     fun loadMoreExplore(app: com.poixtig.rilo.RiloApp) {
