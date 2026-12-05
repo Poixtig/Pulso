@@ -1,0 +1,49 @@
+name: Fix v1.2.2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fix status_code JSON parsing in DouyinExploreApi.kt
+        shell: python3 {0}
+        run: |
+          p = "app/src/main/java/com/poixtig/rilo/data/api/DouyinExploreApi.kt"
+          with open(p, "r", encoding="utf-8") as f:
+              lines = f.readlines()
+          out = []
+          replaced = 0
+          for line in lines:
+              if 'status_code' in line and 'Regex(' in line:
+                  indent = line[:len(line) - len(line.lstrip())]
+                  var_name = "wvBody" if "wvBody" in line else "bodyStr"
+                  out.append(f'{indent}val sc = runCatching {{ org.json.JSONObject({var_name}).optInt("status_code", -1) }}.getOrNull()\n')
+                  replaced += 1
+              else:
+                  out.append(line)
+          assert replaced == 2, f"Expected 2 replacements, got {replaced}"
+          with open(p, "w", encoding="utf-8") as f:
+              f.writelines(out)
+          print("Fixed", replaced, "lines cleanly")
+
+      - name: Commit and push fix
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "v1.2.2: parse digg status_code via JSONObject"
+          git push origin main
+
+      - name: Trigger Build TV APK v1.2.2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run "Build Rilo TV (armeabi-v7a)" --ref main -f version_name="1.2.2"
