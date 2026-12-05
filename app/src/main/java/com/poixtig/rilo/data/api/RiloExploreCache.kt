@@ -2,20 +2,28 @@ package com.poixtig.rilo.data.api
 
 import android.util.LruCache
 
+data class CachedExploreList(
+    val items: List<ShortVideoItem>,
+    val nextCursor: Long,
+    val hasMore: Boolean,
+    val isFullyLoaded: Boolean
+)
+
 /**
  * Strict bounded in-memory LRU cache with TTL for 192MB Dalvik Heap safety.
- * Enables 0ms instant open for AuthorProfile, AuthorPost page-1, MixAweme page-1, and Danmaku segments.
+ * Stores cumulative multi-page Author/Mix lists (items + nextCursor + hasMore + isFullyLoaded)
+ * so re-entering a loaded author triggers ZERO redundant network requests.
  */
 object RiloExploreCache {
     private data class Entry<T>(val value: T, val expireAtMs: Long)
 
     private const val PROFILE_TTL_MS = 10L * 60_000L
-    private const val PAGE_TTL_MS = 6L * 60_000L
+    private const val PAGE_TTL_MS = 10L * 60_000L
     private const val DANMAKU_TTL_MS = 10L * 60_000L
 
     private val profileCache = LruCache<String, Entry<AuthorProfileInfo>>(24)
-    private val authorPageCache = LruCache<String, Entry<ExplorePageResult>>(16)
-    private val mixPageCache = LruCache<String, Entry<ExplorePageResult>>(16)
+    private val authorListCache = LruCache<String, Entry<CachedExploreList>>(16)
+    private val mixListCache = LruCache<String, Entry<CachedExploreList>>(16)
     private val danmakuSegCache = LruCache<String, Entry<StreamDanmakuSegment>>(40)
 
     @Volatile var lastPrefetchMs: Long = 0L
@@ -30,25 +38,31 @@ object RiloExploreCache {
         if (secUid.isNotBlank()) profileCache.put(secUid, Entry(info, System.currentTimeMillis() + PROFILE_TTL_MS))
     }
 
-    fun getAuthorPage0(secUid: String): ExplorePageResult? {
-        val e = authorPageCache.get(secUid) ?: return null
-        return if (System.currentTimeMillis() < e.expireAtMs) e.value else { authorPageCache.remove(secUid); null }
+    fun getAuthorList(secUid: String): CachedExploreList? {
+        val e = authorListCache.get(secUid) ?: return null
+        return if (System.currentTimeMillis() < e.expireAtMs) e.value else { authorListCache.remove(secUid); null }
     }
 
-    fun putAuthorPage0(secUid: String, page: ExplorePageResult) {
-        if (secUid.isNotBlank() && page.items.isNotEmpty()) {
-            authorPageCache.put(secUid, Entry(page, System.currentTimeMillis() + PAGE_TTL_MS))
+    fun putAuthorList(secUid: String, items: List<ShortVideoItem>, nextCursor: Long, hasMore: Boolean) {
+        if (secUid.isNotBlank() && items.isNotEmpty()) {
+            authorListCache.put(
+                secUid,
+                Entry(CachedExploreList(items, nextCursor, hasMore, !hasMore), System.currentTimeMillis() + PAGE_TTL_MS)
+            )
         }
     }
 
-    fun getMixPage0(mixId: String): ExplorePageResult? {
-        val e = mixPageCache.get(mixId) ?: return null
-        return if (System.currentTimeMillis() < e.expireAtMs) e.value else { mixPageCache.remove(mixId); null }
+    fun getMixList(mixId: String): CachedExploreList? {
+        val e = mixListCache.get(mixId) ?: return null
+        return if (System.currentTimeMillis() < e.expireAtMs) e.value else { mixListCache.remove(mixId); null }
     }
 
-    fun putMixPage0(mixId: String, page: ExplorePageResult) {
-        if (mixId.isNotBlank() && page.items.isNotEmpty()) {
-            mixPageCache.put(mixId, Entry(page, System.currentTimeMillis() + PAGE_TTL_MS))
+    fun putMixList(mixId: String, items: List<ShortVideoItem>, nextCursor: Long, hasMore: Boolean) {
+        if (mixId.isNotBlank() && items.isNotEmpty()) {
+            mixListCache.put(
+                mixId,
+                Entry(CachedExploreList(items, nextCursor, hasMore, !hasMore), System.currentTimeMillis() + PAGE_TTL_MS)
+            )
         }
     }
 
@@ -66,8 +80,8 @@ object RiloExploreCache {
 
     fun clearAll() {
         profileCache.evictAll()
-        authorPageCache.evictAll()
-        mixPageCache.evictAll()
+        authorListCache.evictAll()
+        mixListCache.evictAll()
         danmakuSegCache.evictAll()
     }
 }

@@ -103,6 +103,8 @@ object AmbientColorExtractor {
     fun sideTintFor(key: String): Color = if (key.isBlank()) tints[0] else tints[abs(key.hashCode()) % tints.size]
 }
 
+enum class PlayContext(val key: String) { FEED("feed"), AUTHOR("author"), MIX("mix") }
+
 data class FeedScreenState(
     val items: List<ShortVideoItem> = emptyList(),
     val currentIndex: Int = 0,
@@ -133,9 +135,12 @@ data class FeedScreenState(
     val exploreItems: List<ShortVideoItem> = emptyList(),
     val isLoadingExplore: Boolean = false,
     val isLoadingMoreExplore: Boolean = false,
+    val isAutoLoadingExplore: Boolean = false,
+    val exploreAutoLoadCapped: Boolean = false,
     val exploreHasMore: Boolean = false,
     val exploreError: String? = null,
     val activeSubFeedTitle: String? = null,
+    val playContext: PlayContext = PlayContext.FEED,
     val toastMessage: String? = null,
     val centerActionSymbol: String? = null,
     val pairingUrl: String? = null,
@@ -283,11 +288,29 @@ class FeedViewModel(
         if (p in s.items.indices) playAt(p, s.items[p]) else showToast("已经是第一条视频")
     }
 
+    private val videoPosMemory = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 30
+    }
+
+    private fun saveOutgoingPosition() {
+        val outgoing = _screenState.value.currentItem ?: return
+        val pos = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
+        val dur = playerHost.exoPlayer.duration.coerceAtLeast(0L)
+        if (pos > 1_500L && (dur <= 0L || pos < dur - 3_000L)) {
+            videoPosMemory[outgoing.awemeId] = pos
+        } else if (dur > 0L && pos >= dur - 3_000L) {
+            videoPosMemory.remove(outgoing.awemeId)
+        }
+    }
+
     private fun playAt(index: Int, item: ShortVideoItem) {
+        if (_screenState.value.currentItem?.awemeId != item.awemeId) saveOutgoingPosition()
         hudJob?.cancel()
         pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()
         _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false, autoplayCancelledForCurrent = false)
-        playerHost.playItem(item)
+        val resumeMs = videoPosMemory[item.awemeId] ?: 0L
+        playerHost.playItem(item, startPositionMs = resumeMs)
+        if (resumeMs > 1_500L) showToast("已从 ${formatMs(resumeMs)} 续播")
         if (preferences.settings.value.preloadEnabled) {
             val list = _screenState.value.items
             val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> list.getOrNull(index + off)?.videoUrl }
@@ -437,9 +460,9 @@ class FeedViewModel(
         val st = _screenState.value
         val mode = preferences.settings.value.autoplayMode
         if (mode == com.poixtig.rilo.data.prefs.AutoplayMode.OFF || st.autoplayCancelledForCurrent) return
-        val inSubFeed = st.activeSubFeedTitle != null
+        val inSubFeed = st.playContext != PlayContext.FEED
         val effectiveDir = if (mode == com.poixtig.rilo.data.prefs.AutoplayMode.UP && inSubFeed) "UP" else "DOWN"
-        RiloDiagnostics.log("Player", "VideoEnded autoplay_dir=$effectiveDir inSubFeed=$inSubFeed idx=${st.currentIndex}/${st.items.size}")
+        RiloDiagnostics.log("Player", "VideoEnded play_context=${st.playContext.key} autoplay_dir=$effectiveDir idx=${st.currentIndex}/${st.items.size}")
         if (effectiveDir == "UP") {
             if (st.currentIndex > 0) previousVideo()
             else showToast("已看到最新作品")
@@ -459,13 +482,13 @@ class FeedViewModel(
             if (_screenState.value.exploreTitle != null || _screenState.value.currentItem?.awemeId != item.awemeId) return@launch
             com.poixtig.rilo.data.api.RiloExploreCache.lastPrefetchMs = now
             val s = preferences.settings.value
-            if (item.mixId.isNotBlank() && com.poixtig.rilo.data.api.RiloExploreCache.getMixPage0(item.mixId) == null) {
+            if (item.mixId.isNotBlank() && com.poixtig.rilo.data.api.RiloExploreCache.getMixList(item.mixId) == null) {
                 val res = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.httpClient, app.webBridge, app.sessionManager, item.mixId, 0L, s.qualityPref, s.codecPref) }.getOrNull()
-                if (res != null && res.items.isNotEmpty()) com.poixtig.rilo.data.api.RiloExploreCache.putMixPage0(item.mixId, res)
+                if (res != null && res.items.isNotEmpty()) com.poixtig.rilo.data.api.RiloExploreCache.putMixList(item.mixId, res.items, res.nextCursor, res.hasMore)
                 else com.poixtig.rilo.data.api.RiloExploreCache.prefetchBackoffUntilMs = System.currentTimeMillis() + 60_000L
-            } else if (com.poixtig.rilo.data.api.RiloExploreCache.getAuthorPage0(item.authorId) == null) {
+            } else if (com.poixtig.rilo.data.api.RiloExploreCache.getAuthorList(item.authorId) == null) {
                 val res = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, item.authorId, 0L, s.qualityPref, s.codecPref) }.getOrNull()
-                if (res != null && res.items.isNotEmpty()) com.poixtig.rilo.data.api.RiloExploreCache.putAuthorPage0(item.authorId, res)
+                if (res != null && res.items.isNotEmpty()) com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(item.authorId, res.items, res.nextCursor, res.hasMore)
                 else com.poixtig.rilo.data.api.RiloExploreCache.prefetchBackoffUntilMs = System.currentTimeMillis() + 60_000L
             }
         }
@@ -475,22 +498,29 @@ class FeedViewModel(
     private var exploreTargetId: String = ""
     private var exploreNextCursor: Long = 0L
 
+    private var authorAutoLoadJob: Job? = null
+
     fun dismissExploreDrawer() {
+        authorAutoLoadJob?.cancel()
+        authorAutoLoadJob = null
         _screenState.value = _screenState.value.copy(
             exploreTitle = null, exploreAuthorProfile = null, exploreItems = emptyList(),
-            isLoadingExplore = false, isLoadingMoreExplore = false, exploreHasMore = false, exploreError = null
+            isLoadingExplore = false, isLoadingMoreExplore = false, isAutoLoadingExplore = false,
+            exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
         )
     }
     fun exitSubFeedIfActive(): Boolean {
         val saved = savedMainItems ?: return false
         val idx = savedMainIndex.coerceIn(0, (saved.size - 1).coerceAtLeast(0))
         savedMainItems = null
-        _screenState.value = _screenState.value.copy(items = saved, currentIndex = idx, activeSubFeedTitle = null, feedError = null)
+        _screenState.value = _screenState.value.copy(items = saved, currentIndex = idx, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null)
         saved.getOrNull(idx)?.let { playAt(idx, it) }
         showToast("已返回推荐流")
         return true
     }
-    fun playFromExplore(orderedList: List<ShortVideoItem>, idx: Int, preferUpAutoplay: Boolean = false) {
+    fun playFromExplore(orderedList: List<ShortVideoItem>, idx: Int) {
+        authorAutoLoadJob?.cancel()
+        authorAutoLoadJob = null
         val s = _screenState.value
         val list = orderedList
         val target = list.getOrNull(idx) ?: return
@@ -499,41 +529,92 @@ class FeedViewModel(
             savedMainIndex = s.currentIndex
         }
         val label = s.exploreTitle
-        if (preferUpAutoplay && preferences.settings.value.autoplayMode == com.poixtig.rilo.data.prefs.AutoplayMode.DOWN) {
-            preferences.update { it.copy(autoplayMode = com.poixtig.rilo.data.prefs.AutoplayMode.UP, autoAdvanceNext = true) }
-            playerHost.applyAutoAdvance(true)
-            RiloDiagnostics.log("Player", "autoplay_dir=UP (from earliest view)")
-            showToast("已开启向上连播（从早往新追更）")
-        }
+        val ctx = if (s.exploreIsMix) PlayContext.MIX else PlayContext.AUTHOR
+        RiloDiagnostics.log("Player", "Enter subfeed play_context=${ctx.key} size=${list.size} idx=$idx")
         _screenState.value = s.copy(
             items = list, currentIndex = idx, drawerOpen = false,
             exploreTitle = null, exploreAuthorProfile = null, exploreItems = emptyList(),
-            exploreHasMore = false, isLoadingMoreExplore = false,
-            activeSubFeedTitle = label, feedError = null
+            exploreHasMore = false, isLoadingMoreExplore = false, isAutoLoadingExplore = false,
+            exploreAutoLoadCapped = false, activeSubFeedTitle = label, playContext = ctx, feedError = null
         )
         playAt(idx, target)
     }
+
+    private fun startAuthorAutoFullLoad(app: com.poixtig.rilo.RiloApp, targetId: String) {
+        authorAutoLoadJob?.cancel()
+        val curState = _screenState.value
+        if (!curState.exploreHasMore || curState.exploreIsMix || exploreTargetId != targetId) return
+        val maxItems = 240
+        val maxPages = 13
+        if (curState.exploreItems.size >= maxItems) {
+            _screenState.value = curState.copy(isAutoLoadingExplore = false, exploreAutoLoadCapped = true)
+            val total = curState.exploreAuthorProfile?.awemeCount ?: 0
+            RiloDiagnostics.log("Explore", "author_auto_load(${curState.exploreItems.size}/$total, capped=true)")
+            return
+        }
+        _screenState.value = curState.copy(isAutoLoadingExplore = true, exploreAutoLoadCapped = false)
+        authorAutoLoadJob = scope.launch(Dispatchers.IO) {
+            val s = preferences.settings.value
+            var pages = 0
+            var capped = false
+            while (pages < maxPages && exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
+                val stNow = _screenState.value
+                if (!stNow.exploreHasMore) break
+                if (stNow.exploreItems.size >= maxItems) { capped = true; break }
+                delay(400L)
+                if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
+                val page = runCatching {
+                    com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref)
+                }.getOrNull() ?: break
+                if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
+                if (page.items.isEmpty()) {
+                    val curItems = _screenState.value.exploreItems
+                    com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, curItems, exploreNextCursor, false)
+                    _screenState.value = _screenState.value.copy(exploreHasMore = false)
+                    break
+                }
+                exploreNextCursor = page.nextCursor
+                val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()
+                val merged = _screenState.value.exploreItems + page.items.filter { it.awemeId !in existingIds }
+                com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, merged, exploreNextCursor, page.hasMore)
+                _screenState.value = _screenState.value.copy(exploreItems = merged, exploreHasMore = page.hasMore)
+                pages++
+                if (merged.size >= maxItems && page.hasMore) { capped = true; break }
+            }
+            if (pages >= maxPages && _screenState.value.exploreHasMore) capped = true
+            if (exploreTargetId == targetId) {
+                val finalItems = _screenState.value.exploreItems
+                val total = _screenState.value.exploreAuthorProfile?.awemeCount ?: 0
+                _screenState.value = _screenState.value.copy(isAutoLoadingExplore = false, exploreAutoLoadCapped = capped)
+                RiloDiagnostics.log("Explore", "author_auto_load(${finalItems.size}/$total, capped=$capped, pages=$pages)")
+            }
+        }
+    }
+
     fun openCurrentAuthorVideos(app: com.poixtig.rilo.RiloApp) {
         val cur = _screenState.value.items.getOrNull(_screenState.value.currentIndex) ?: return
         if (cur.authorId.isBlank()) { showToast("当前视频缺少作者 ID"); return }
+        authorAutoLoadJob?.cancel()
+        smartPrefetchJob?.cancel()
         exploreTargetId = cur.authorId
         exploreNextCursor = 0L
         val cachedProf = com.poixtig.rilo.data.api.RiloExploreCache.getProfile(cur.authorId)
-        val cachedPage = com.poixtig.rilo.data.api.RiloExploreCache.getAuthorPage0(cur.authorId)
-        RiloDiagnostics.log("Explore", "AuthorOpen author_cache_hit=${cachedPage != null} profile_hit=${cachedProf != null}")
-        if (cachedPage != null) exploreNextCursor = cachedPage.nextCursor
+        val cachedList = com.poixtig.rilo.data.api.RiloExploreCache.getAuthorList(cur.authorId)
+        RiloDiagnostics.log("Explore", "AuthorOpen author_cache_hit=${cachedList != null} full=${cachedList?.isFullyLoaded ?: false} cachedCount=${cachedList?.items?.size ?: 0} profile_hit=${cachedProf != null}")
+        if (cachedList != null) exploreNextCursor = cachedList.nextCursor
         _screenState.value = _screenState.value.copy(
             drawerOpen = false, isUserPaused = false, hudVisible = false,
             exploreTitle = "@${cur.authorName} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false,
-            exploreItems = cachedPage?.items ?: emptyList(), isLoadingExplore = cachedPage == null,
-            isLoadingMoreExplore = false, exploreHasMore = cachedPage?.hasMore ?: false, exploreError = null
+            exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
+            isLoadingMoreExplore = false, isAutoLoadingExplore = false,
+            exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 240),
+            exploreHasMore = cachedList?.hasMore ?: false, exploreError = null
         )
-        if (cachedProf != null && cachedPage != null) return
-        com.poixtig.rilo.data.api.DouyinExploreApi.cancelExploreRequests(app.httpClient)
         val targetId = cur.authorId
         val s = preferences.settings.value
+        // Launch Profile & Page-0 strictly concurrently on Dispatchers.IO
         if (cachedProf == null) {
-            scope.launch {
+            scope.launch(Dispatchers.IO) {
                 val prof = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorProfile(app.httpClient, app.webBridge, app.sessionManager, targetId) }.getOrNull()
                 if (prof != null) {
                     com.poixtig.rilo.data.api.RiloExploreCache.putProfile(targetId, prof)
@@ -543,41 +624,57 @@ class FeedViewModel(
                 }
             }
         }
-        if (cachedPage == null) {
-            scope.launch {
-                val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取作者作品失败") }
-                if (page.items.isNotEmpty()) com.poixtig.rilo.data.api.RiloExploreCache.putAuthorPage0(targetId, page)
-                if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
-                    exploreNextCursor = page.nextCursor
-                    _screenState.value = _screenState.value.copy(
-                        exploreItems = page.items, isLoadingExplore = false,
-                        exploreHasMore = page.hasMore, exploreError = page.errorHint
-                    )
+        if (cachedList != null) {
+            if (!cachedList.isFullyLoaded && cachedList.items.size < 240) {
+                startAuthorAutoFullLoad(app, targetId)
+            }
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取作者作品失败") }
+            if (page.items.isNotEmpty()) {
+                com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, page.items, page.nextCursor, page.hasMore)
+            }
+            if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
+                exploreNextCursor = page.nextCursor
+                _screenState.value = _screenState.value.copy(
+                    exploreItems = page.items, isLoadingExplore = false,
+                    exploreHasMore = page.hasMore, exploreError = page.errorHint
+                )
+                if (page.hasMore && page.items.isNotEmpty()) {
+                    startAuthorAutoFullLoad(app, targetId)
+                } else if (page.items.isNotEmpty()) {
+                    val total = _screenState.value.exploreAuthorProfile?.awemeCount ?: page.items.size
+                    RiloDiagnostics.log("Explore", "author_auto_load(${page.items.size}/$total, capped=false, pages=0)")
                 }
             }
         }
     }
+
     fun openCurrentMixVideos(app: com.poixtig.rilo.RiloApp) {
         val cur = _screenState.value.items.getOrNull(_screenState.value.currentIndex) ?: return
         if (cur.mixId.isBlank()) { showToast("当前视频不属于任何合集"); return }
+        authorAutoLoadJob?.cancel()
         exploreTargetId = cur.mixId
         exploreNextCursor = 0L
-        val cachedPage = com.poixtig.rilo.data.api.RiloExploreCache.getMixPage0(cur.mixId)
-        RiloDiagnostics.log("Explore", "MixOpen mix_cache_hit=${cachedPage != null}")
-        if (cachedPage != null) exploreNextCursor = cachedPage.nextCursor
+        val cachedList = com.poixtig.rilo.data.api.RiloExploreCache.getMixList(cur.mixId)
+        RiloDiagnostics.log("Explore", "MixOpen mix_cache_hit=${cachedList != null} full=${cachedList?.isFullyLoaded ?: false} cachedCount=${cachedList?.items?.size ?: 0}")
+        if (cachedList != null) exploreNextCursor = cachedList.nextCursor
         _screenState.value = _screenState.value.copy(
             drawerOpen = false, isUserPaused = false, hudVisible = false,
             exploreTitle = "合集：${cur.mixName.ifBlank { "剧集列表" }}", exploreAuthorProfile = null, exploreIsMix = true,
-            exploreItems = cachedPage?.items ?: emptyList(), isLoadingExplore = cachedPage == null,
-            isLoadingMoreExplore = false, exploreHasMore = cachedPage?.hasMore ?: false, exploreError = null
+            exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
+            isLoadingMoreExplore = false, isAutoLoadingExplore = false, exploreAutoLoadCapped = false,
+            exploreHasMore = cachedList?.hasMore ?: false, exploreError = null
         )
-        if (cachedPage != null) return
-        com.poixtig.rilo.data.api.DouyinExploreApi.cancelExploreRequests(app.httpClient)
+        if (cachedList != null) return
         val targetId = cur.mixId
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             val s = preferences.settings.value
             val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取合集列表失败") }
-            if (page.items.isNotEmpty()) com.poixtig.rilo.data.api.RiloExploreCache.putMixPage0(targetId, page)
+            if (page.items.isNotEmpty()) {
+                com.poixtig.rilo.data.api.RiloExploreCache.putMixList(targetId, page.items, page.nextCursor, page.hasMore)
+            }
             if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
                 exploreNextCursor = page.nextCursor
                 _screenState.value = _screenState.value.copy(
@@ -587,12 +684,13 @@ class FeedViewModel(
             }
         }
     }
+
     fun loadMoreExplore(app: com.poixtig.rilo.RiloApp) {
         val st = _screenState.value
-        if (st.isLoadingMoreExplore || !st.exploreHasMore || exploreTargetId.isBlank()) return
+        if (st.isLoadingMoreExplore || st.isAutoLoadingExplore || !st.exploreHasMore || exploreTargetId.isBlank()) return
         _screenState.value = st.copy(isLoadingMoreExplore = true)
         val targetId = exploreTargetId
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             val s = preferences.settings.value
             val page = if (st.exploreIsMix) {
                 runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList()) }
@@ -603,38 +701,15 @@ class FeedViewModel(
             exploreNextCursor = page.nextCursor
             val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()
             val merged = _screenState.value.exploreItems + page.items.filter { it.awemeId !in existingIds }
+            if (st.exploreIsMix) {
+                com.poixtig.rilo.data.api.RiloExploreCache.putMixList(targetId, merged, exploreNextCursor, page.hasMore)
+            } else {
+                com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, merged, exploreNextCursor, page.hasMore)
+            }
             _screenState.value = _screenState.value.copy(
                 exploreItems = merged, isLoadingMoreExplore = false, exploreHasMore = page.hasMore
             )
             if (page.items.isEmpty() && !page.errorHint.isNullOrBlank()) showToast(page.errorHint)
-        }
-    }
-    fun loadEarlierAuthorBatch(app: com.poixtig.rilo.RiloApp) {
-        val st = _screenState.value
-        if (st.isLoadingMoreExplore || !st.exploreHasMore || st.exploreIsMix || exploreTargetId.isBlank()) return
-        if (st.exploreItems.size >= 120) { showToast("已加载 120 条早期作品（为保护电视内存已达上限）"); return }
-        _screenState.value = st.copy(isLoadingMoreExplore = true)
-        val targetId = exploreTargetId
-        scope.launch {
-            val s = preferences.settings.value
-            var pagesLoaded = 0
-            while (pagesLoaded < 3 && _screenState.value.exploreHasMore && _screenState.value.exploreItems.size < 120 && exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
-                if (pagesLoaded > 0) delay(450L)
-                val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrNull() ?: break
-                if (page.items.isEmpty()) {
-                    _screenState.value = _screenState.value.copy(exploreHasMore = false)
-                    break
-                }
-                exploreNextCursor = page.nextCursor
-                val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()
-                val merged = _screenState.value.exploreItems + page.items.filter { it.awemeId !in existingIds }
-                _screenState.value = _screenState.value.copy(exploreItems = merged, exploreHasMore = page.hasMore)
-                pagesLoaded++
-            }
-            if (exploreTargetId == targetId) {
-                _screenState.value = _screenState.value.copy(isLoadingMoreExplore = false)
-                showToast("已向更早作品扩展，当前共 ${_screenState.value.exploreItems.size} 条")
-            }
         }
     }
     fun logoutAndClearAll(webBridge: com.poixtig.rilo.data.api.DouyinWebBridge) {
@@ -760,7 +835,7 @@ class FeedViewModel(
 
     fun dismissExitDialog() { _screenState.value = _screenState.value.copy(showExitDialog = false) }
     fun confirmExit() { _screenState.value = _screenState.value.copy(showExitDialog = false); onRequestExitApp() }
-    fun switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; playerHost.pauseForBackground(); _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, feedError = null); closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
+    fun switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; playerHost.pauseForBackground(); _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null); closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
     fun manualRefreshPool() { dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel); closeDrawer(); showToast("正在刷新推荐池..."); loadMore(resetQueue = true) }
     fun cyclePlaybackSpeed() {
         val list = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -936,7 +1011,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 RiloTimelineLoader(forward = screenState.seekForward, width = 38.dp, height = 18.dp, speedMultiplier = sMult)
                 Text(sTag, color = RiloColors.CinemaRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-                val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerState.positionMs
+                val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerHost.positionMs.value
                 Text("${formatMs(dispPos)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
@@ -987,7 +1062,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
                         if (settings.playbackSpeed != 1.0f) ObsidianCapsule("${settings.playbackSpeed}x")
-                        ObsidianCapsule("连播：${settings.autoplayMode.shortLabel}")
+                        ObsidianCapsule(if (screenState.playContext == PlayContext.FEED) (if (settings.autoAdvanceNext) "自动连播" else "单条循环") else "连播：${settings.autoplayMode.shortLabel}")
                     }
                 }
                 Column(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 46.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1006,21 +1081,16 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
 
         val rawDur = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-        val dur = rawDur.coerceAtLeast(1L)
-        val livePosMs = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerState.positionMs
-        val frac = (livePosMs.toFloat() / dur).coerceIn(0f, 1f)
         val showBottomProgress = screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer
-        AnimatedVisibility(visible = showBottomProgress && cur != null, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.BottomCenter)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 18.dp)) {
-                if (rawDur > 0L) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.End) {
-                        Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-                Box(Modifier.fillMaxWidth().height(if (screenState.seekBarActive) 4.dp else 2.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
-                    Box(Modifier.fillMaxWidth(frac).height(if (screenState.seekBarActive) 4.dp else 2.dp).background(RiloColors.CinemaRed, RoundedCornerShape(2.dp)))
-                }
-            }
+        if (cur != null) {
+            ScopedBottomProgressBar(
+                visible = showBottomProgress,
+                positionFlow = playerHost.positionMs,
+                seekPreviewMs = screenState.seekPreviewMs,
+                rawDur = rawDur,
+                seekBarActive = screenState.seekBarActive,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
 
         val err = playerState.errorMessage ?: screenState.feedError
@@ -1033,26 +1103,23 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-        // 4s corner preview pill before bidirectional auto-advance
-        val remMs = if (rawDur > 5_000L && playerState.positionMs > 0L) (rawDur - playerState.positionMs) else -1L
-        val inSub = screenState.activeSubFeedTitle != null
+        val inSub = screenState.playContext != PlayContext.FEED
         val effUp = settings.autoplayMode == com.poixtig.rilo.data.prefs.AutoplayMode.UP && inSub
         val nextPreviewItem = if (effUp) screenState.items.getOrNull(screenState.currentIndex - 1) else screenState.items.getOrNull(screenState.currentIndex + 1)
-        val showAutoplayPreview = !hasModalOverlay && !isPausedQuickBar && !screenState.autoplayCancelledForCurrent &&
-            settings.autoplayMode != com.poixtig.rilo.data.prefs.AutoplayMode.OFF && playerState.isPlaying &&
-            remMs in 200L..4_000L && nextPreviewItem != null
-        AnimatedVisibility(visible = showAutoplayPreview, enter = fadeIn(tween(180)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 42.dp)) {
-            val dirText = if (effUp) "即将向上连播" else "即将连播"
-            val nextTitle = nextPreviewItem?.desc?.take(16)?.ifBlank { "@${nextPreviewItem.authorName}" }.orEmpty()
-            Row(Modifier.background(Color(0xD812151C), RoundedCornerShape(12.dp)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape))
-                Text("$dirText：《$nextTitle》", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
+        if (!hasModalOverlay && !isPausedQuickBar && !screenState.autoplayCancelledForCurrent && settings.autoplayMode != com.poixtig.rilo.data.prefs.AutoplayMode.OFF && playerState.isPlaying && nextPreviewItem != null && rawDur > 5_000L) {
+            ScopedAutoplayPreviewPill(
+                positionFlow = playerHost.positionMs,
+                rawDur = rawDur,
+                dirText = if (effUp) "即将向上连播" else "即将连播",
+                nextTitle = nextPreviewItem.desc.take(16).ifBlank { "@${nextPreviewItem.authorName}" },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 42.dp)
+            )
         }
         if (isPausedQuickBar && cur != null) {
             QuickPauseActionBar(
                 item = cur,
                 danmakuEnabled = settings.danmakuEnabled,
+                showAutoplayDirection = screenState.playContext != PlayContext.FEED,
                 autoplayShortLabel = settings.autoplayMode.shortLabel,
                 onResume = { viewModel.togglePlayPause() },
                 onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
@@ -1068,7 +1135,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         LaunchedEffect(Unit) { delay(5_000L); val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.checkForUpdates(app.httpClient, manual = false) }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
-        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i, preferUp -> viewModel.playFromExplore(list, i, preferUp) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onLoadEarlierBatch = { viewModel.loadEarlierAuthorBatch(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
+        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
         if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
         screenState.toastMessage?.let { msg ->
             Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xF212151B), RoundedCornerShape(8.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -1157,6 +1224,7 @@ private fun InfoResultDialog(title: String, body: String, onDismiss: () -> Unit)
 private fun QuickPauseActionBar(
     item: ShortVideoItem,
     danmakuEnabled: Boolean,
+    showAutoplayDirection: Boolean,
     autoplayShortLabel: String,
     onResume: () -> Unit,
     onAuthor: () -> Unit,
@@ -1181,7 +1249,7 @@ private fun QuickPauseActionBar(
         if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)
         if (item.mixId.isNotBlank()) QuickBarChip("合集剧集", primary = false, modifier = Modifier, onClick = onMix)
         QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
-        QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
+        if (showAutoplayDirection) QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
         QuickBarChip("更多设置", primary = false, modifier = Modifier, onClick = onSettings)
     }
 }
@@ -1217,5 +1285,51 @@ private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, on
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = fg, fontSize = 17.sp, fontWeight = if (f || primary) FontWeight.SemiBold else FontWeight.Medium)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ScopedBottomProgressBar(
+    visible: Boolean,
+    positionFlow: StateFlow<Long>,
+    seekPreviewMs: Long,
+    rawDur: Long,
+    seekBarActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(visible = visible, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = modifier) {
+        val posMs by positionFlow.collectAsState()
+        val livePosMs = if (seekPreviewMs >= 0L) seekPreviewMs else posMs
+        val frac = (livePosMs.toFloat() / rawDur.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 18.dp)) {
+            if (rawDur > 0L) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.End) {
+                    Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(if (seekBarActive) 4.dp else 2.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
+                Box(Modifier.fillMaxWidth(frac).height(if (seekBarActive) 4.dp else 2.dp).background(RiloColors.CinemaRed, RoundedCornerShape(2.dp)))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ScopedAutoplayPreviewPill(
+    positionFlow: StateFlow<Long>,
+    rawDur: Long,
+    dirText: String,
+    nextTitle: String,
+    modifier: Modifier = Modifier
+) {
+    val posMs by positionFlow.collectAsState()
+    val remMs = if (posMs > 0L) (rawDur - posMs) else -1L
+    AnimatedVisibility(visible = remMs in 200L..4_000L, enter = fadeIn(tween(180)), exit = fadeOut(tween(180)), modifier = modifier) {
+        Row(Modifier.background(Color(0xD812151C), RoundedCornerShape(12.dp)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape))
+            Text("$dirText：《$nextTitle》", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }

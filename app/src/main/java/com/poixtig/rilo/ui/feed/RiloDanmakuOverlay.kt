@@ -189,7 +189,7 @@ class DanmakuOverlayView(
     private var perfDropped = 0
     private var perfDrawNsSum = 0L
     private var perfActiveMax = 0
-    private var perfStartNanos = 0L
+    private var perfActiveNs = 0L
 
     fun updateConfig(
         awemeId: String,
@@ -300,7 +300,7 @@ class DanmakuOverlayView(
         anchorPlayerPosMs = -1L
         anchorNanos = 0L
         lastRawPlayerPosMs = -1L
-        perfFrames = 0; perfDropped = 0; perfDrawNsSum = 0L; perfActiveMax = 0; perfStartNanos = 0L
+        perfFrames = 0; perfDropped = 0; perfDrawNsSum = 0L; perfActiveMax = 0; perfActiveNs = 0L
         if (isEnabledFlag && awemeId.isNotBlank()) {
             requestSegment(0, retryOnEmpty = true)
         }
@@ -383,20 +383,20 @@ class DanmakuOverlayView(
     }
 
     private fun flushPerfTelemetry() {
-        if (perfFrames >= 60 && perfStartNanos > 0L) {
-            val elapsedSec = ((System.nanoTime() - perfStartNanos) / 1_000_000_000.0).coerceAtLeast(0.1)
-            val fps = perfFrames / elapsedSec
+        if (perfFrames >= 60 && perfActiveNs > 200_000_000L) {
+            val elapsedSec = (perfActiveNs / 1_000_000_000.0).coerceAtLeast(0.1)
+            val fps = (perfFrames / elapsedSec).coerceAtMost(60.0)
             val avgMs = (perfDrawNsSum / perfFrames.toDouble()) / 1_000_000.0
             RiloDiagnostics.log("Danmaku", String.format("Perf danmaku_fps=%.1f frame_ms=%.2f dropped=%d activeMax=%d aweme=%s", fps, avgMs, perfDropped, perfActiveMax, currentAwemeId.takeLast(6)))
         }
-        perfFrames = 0; perfDropped = 0; perfDrawNsSum = 0L; perfActiveMax = 0; perfStartNanos = System.nanoTime()
+        perfFrames = 0; perfDropped = 0; perfDrawNsSum = 0L; perfActiveMax = 0; perfActiveNs = 0L
     }
 
     private fun startLoop() {
         if (running) return
         running = true
         lastFrameNanos = 0L
-        perfStartNanos = System.nanoTime()
+        perfActiveNs = 0L
         Choreographer.getInstance().postFrameCallback(this)
     }
 
@@ -415,13 +415,21 @@ class DanmakuOverlayView(
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
-        val dtNs = if (lastFrameNanos == 0L) 16_666_667L else (frameTimeNanos - lastFrameNanos)
-        val dt = (dtNs / 1_000_000_000f).coerceIn(0f, 0.05f)
-        if (lastFrameNanos != 0L && dtNs > 26_000_000L && active.isNotEmpty()) perfDropped++
-        lastFrameNanos = frameTimeNanos
-
         val readyAndPlaying = isEnabledFlag && firstFrameReady &&
             exoPlayer.isPlaying && exoPlayer.playbackState == Player.STATE_READY && width > 0
+        if (!readyAndPlaying) {
+            lastFrameNanos = 0L
+            if (active.isNotEmpty() && !exoPlayer.isPlaying) invalidate()
+            Choreographer.getInstance().postFrameCallback(this)
+            return
+        }
+        val dtNs = if (lastFrameNanos == 0L) 16_666_667L else (frameTimeNanos - lastFrameNanos)
+        val dt = (dtNs / 1_000_000_000f).coerceIn(0f, 0.05f)
+        if (lastFrameNanos != 0L && active.isNotEmpty()) {
+            perfActiveNs += dtNs.coerceAtMost(100_000_000L)
+            if (dtNs > 26_000_000L) perfDropped++
+        }
+        lastFrameNanos = frameTimeNanos
 
         if (readyAndPlaying) {
             val rawPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -586,6 +594,7 @@ fun RiloDanmakuOverlay(
     offsetMs: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    if (!enabled || awemeId.isBlank()) return
     val ctx = LocalContext.current
     val app = remember(ctx) { ctx.applicationContext as RiloApp }
     val scope = rememberCoroutineScope()

@@ -520,7 +520,7 @@ class DouyinFeedApi(
         }
         val finalItems = if (channel == FeedChannel.FOLLOW) {
             val onlyFollowed = items.filter { it.followStatus >= 1 }
-            val ckKeys = cookieHeader.split(";").mapNotNull { it.trim().substringBefore("=", "").takeIf { k -> k.isNotBlank() } }.joinToString(","); com.poixtig.rilo.diag.RiloDiagnostics.log("Follow", "ckKeys=[$ckKeys]"); com.poixtig.rilo.diag.RiloDiagnostics.log("Follow", "raw=${items.size} followed=${onlyFollowed.size} droppedStrangers=${items.size - onlyFollowed.size}")
+            val ckKeyList = cookieHeader.split(";").mapNotNull { it.trim().substringBefore("=", "").takeIf { k -> k.isNotBlank() } }; val missingCore = listOf("sessionid", "ttwid", "UIFID_TEMP").filter { k -> ckKeyList.none { it.equals(k, true) } }; com.poixtig.rilo.diag.RiloDiagnostics.log("Follow", "ckCount=${ckKeyList.size} missingCore=$missingCore raw=${items.size} followed=${onlyFollowed.size} dropped=${items.size - onlyFollowed.size}")
             if (items.isNotEmpty() && onlyFollowed.isEmpty()) {
                 throw FeedApiError.CookieRequired("关注接口仅返回推荐内容（未识别到有效登录态），请重新扫码登录")
             }

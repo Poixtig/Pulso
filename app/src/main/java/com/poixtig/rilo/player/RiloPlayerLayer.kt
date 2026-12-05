@@ -179,8 +179,8 @@ class SinglePlayerHost(
     val prebufferManager = FeedPrebufferManager(cacheDataSourceFactory, scope)
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(4_000, 15_000, 250, 800)
-        .setTargetBufferBytes(24 * 1024 * 1024)
+        .setBufferDurationsMs(3_500, 12_000, 250, 600)
+        .setTargetBufferBytes(16 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true).build()
     private val renderersFactory = MtkRenderersFactory(appContext) { preferences.settings.value.enableMtkSurfaceWorkaround }
 
@@ -194,6 +194,8 @@ class SinglePlayerHost(
 
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
     private var currentItem: ShortVideoItem? = null
     private var playStartMs: Long = 0L
     private var backupUrlIndex = 0
@@ -246,7 +248,12 @@ class SinglePlayerHost(
         ticker = scope.launch(Dispatchers.Main) {
             while (isActive) {
                 if (exoPlayer.isPlaying) {
-                    _uiState.value = _uiState.value.copy(positionMs = exoPlayer.currentPosition.coerceAtLeast(0L), durationMs = exoPlayer.duration.coerceAtLeast(0L))
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    _positionMs.value = pos
+                    val dur = exoPlayer.duration.coerceAtLeast(0L)
+                    if (dur > 0L && _uiState.value.durationMs != dur) {
+                        _uiState.value = _uiState.value.copy(durationMs = dur)
+                    }
                 }
                 delay(250L)
             }
@@ -260,13 +267,14 @@ class SinglePlayerHost(
         val props = if (ttwid.isNotBlank()) mapOf("Referer" to DouyinEndpoints.baseOrigin(), "Cookie" to "ttwid=$ttwid") else mapOf("Referer" to DouyinEndpoints.baseOrigin())
         okHttpFactory.setDefaultRequestProperties(props)
     }
-    fun playItem(item: ShortVideoItem) {
+    fun playItem(item: ShortVideoItem, startPositionMs: Long = 0L) {
         currentItem = item; backupUrlIndex = 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(item.videoUrl)
         val s = preferences.settings.value
         exoPlayer.repeatMode = if (s.autoAdvanceNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
         exoPlayer.playbackParameters = PlaybackParameters(s.playbackSpeed)
+        _positionMs.value = startPositionMs.coerceAtLeast(0L)
         _uiState.value = PlayerUiState(isBuffering = true, videoWidth = item.width, videoHeight = item.height, playbackSpeed = s.playbackSpeed)
-        loadUrl(item.videoUrl)
+        loadUrl(item.videoUrl, startPositionMs)
     }
     fun retryCurrent() { currentItem?.let { playItem(it) } }
     private fun loadUrl(url: String, startPositionMs: Long = 0L) { lastLoadedUrl = url; val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build(); if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi); exoPlayer.prepare(); exoPlayer.playWhenReady = true }
