@@ -136,11 +136,23 @@ class DouyinSessionManager(
     suspend fun buildEffectiveCookieHeader(): String {
         val ttwid = ensureTtwid()
         val raw = preferences.settings.value.cookie.trim()
-        return when {
-            raw.isBlank() && ttwid.isNotBlank() -> "ttwid=$ttwid"
-            raw.isNotBlank() && !raw.contains("ttwid=") && ttwid.isNotBlank() -> "$raw; ttwid=$ttwid"
-            else -> raw
+        val map = LinkedHashMap<String, String>()
+        val wvCk = DouyinWebSign.getWebViewCookieString()
+        fun absorb(src: String, overwrite: Boolean) {
+            src.split(";").forEach { part ->
+                val t = part.trim()
+                val eq = t.indexOf('=')
+                if (eq > 0) {
+                    val k = t.substring(0, eq).trim()
+                    val v = t.substring(eq + 1).trim()
+                    if (k.isNotBlank() && v.isNotBlank() && (overwrite || !map.containsKey(k))) map[k] = v
+                }
+            }
         }
+        if (wvCk.isNotBlank()) absorb(wvCk, overwrite = true)
+        if (raw.isNotBlank()) absorb(raw, overwrite = true)
+        if (ttwid.isNotBlank() && !map.containsKey("ttwid")) map["ttwid"] = ttwid
+        return map.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }
 
     suspend fun validateCookieHealth(): CookieHealth = withContext(Dispatchers.IO) {
@@ -357,6 +369,19 @@ class DouyinWebBridge(private val appContext: Context) {
         if (res == null) consecutiveTimeouts++ else consecutiveTimeouts = 0
         com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "XHR $method len=${res?.length ?: -1}")
         return res?.takeIf { it.isNotBlank() }
+    }
+
+    /** Real WebView signature-only fallback: invokes Douyin's own window.use('webSignUrl') to sign URL without downloading JSON. */
+    suspend fun signUrlViaWebSign(path: String, encodedQuery: String, cookieHeader: String): String? {
+        if (!ensureWarmedUp(cookieHeader)) return null
+        val id = seq.getAndIncrement()
+        val def = CompletableDeferred<String>()
+        pending[id] = def
+        val target = "${DouyinEndpoints.baseOrigin()}$path?$encodedQuery"
+        val js = "(function(){try{var u=${JSONObject.quote(target)};if(typeof window.use==='function'){var fn=window.use('webSignUrl');if(typeof fn==='function'){var r=fn(u);var out=(r&&r.url)?r.url:(typeof r==='string'?r:'');window.RiloBridge.onResult($id,out||'');return;}window.RiloBridge.onResult($id,'');}catch(e){window.RiloBridge.onResult($id,'');})();"
+        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+        val res = withTimeoutOrNull(3_000L) { def.await() }
+        return res?.takeIf { it.contains("x-secsdk-web-signature=") }
     }
 
     /** Signature-only fallback: intercepts XHR open and aborts before network so WebView NEVER transfers JSON bodies. */

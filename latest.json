@@ -1,7 +1,7 @@
 {
-  "tag": "v1.1.0",
-  "version": "1.1.0",
-  "versionCode": 25,
-  "apkName": "Rilo-1.1.0-tv-armeabi-v7a.apk",
-  "notes": "1. P0 底层稳定性重构：彻底移除 WebView XHR 搬运大体积 JSON，改用纯 Kotlin 原生 a_bogus 签名 + OkHttp 直连 + 流式 JsonReader 解析（内存峰值降 90%+）+ 高低优先级通道隔离，作者主页与合集秒开不超时；\n2. P1 作者主页与合集重绘：升级为 4 列图文封面网格卡片（Coil 低内存 RGB_565 下采样），展示作者头像/粉丝获赞/封面/点赞/发布时间/置顶与合集角标；合集默认正序并新增「从第 1 集开始播」与「正序/倒序」切换，自动高亮当前播放集；\n3. P2 弹幕全面升级：根治冷启假开启与播放态抖动，新增轨道防重叠碰撞算法、抖音方括号表情自动转图形 Emoji、评论分页续拉不循环重播，新增「过滤重复弹幕」与「合并重复弹幕计数（×N）」独立开关，补齐 5 档字号、25%/50%/75%/100% 全屏区域、透明度与滚动速度（支持遥控器左右键快捷调节）；\n4. 体验修复：解码/线路异常切流时自动从当前播放进度无缝续播不再跳回开头；快进/快退图标改为柔和无频闪的稳态双箭头，防光敏不适。"
-}
+  "tag": "v1.1.1",
+  "version": "1.1.1",
+  "versionCode": 26,
+  "apkName": "Rilo-1.1.1-tv-armeabi-v7a.apk",
+  "notes": "1. P0 修复作者主页（AuthorPost）与合集（MixAweme）HTTP 403 拦截：新增纯 Kotlin x-secsdk-web-signature（uifid + timestamp + MD5）签名并补全 Sec-Fetch 与 verifyFp 请求头，同时做实 WebView 签名兜底（仅提取签名/补齐 UIFID_TEMP，绝不回传大 JSON）；\\n2. P1 弹幕数据源全面升级为抖音原生时间轴分段弹幕（/aweme/v1/web/danmaku/get_v2/）：按 60 秒窗口随播分段预加载覆盖长视频全长，严格绑定 ExoPlayer 播放时钟与倍速，快进/后退瞬间清空旧弹幕并跳转匹配目标时段，无原生弹幕视频安静降级不再拿错位评论充数；\\n3. P2 弹幕 60fps 零卡顿渲染重构：改用原生硬件加速 View + Choreographer VSYNC 帧驱动，零 Compose 重组、零逐帧对象分配与单通道 GPU 阴影文字，大幅降低掉帧与 GC 停顿。"
+}\n

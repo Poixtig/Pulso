@@ -20,12 +20,70 @@ data class StreamCommentsResult(
     val hasMore: Boolean = false
 )
 
+data class TimelineDanmaku(
+    val id: String,
+    val offsetTimeMs: Long,
+    val text: String
+)
+
+data class StreamDanmakuSegment(
+    val statusCode: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val items: List<TimelineDanmaku>
+)
+
 /**
  * Low-memory streaming JSON parser built on Android SDK JsonReader.
  * Skips giant unused nodes (music, text_extra, share_info, anchors, suggest_words, etc.)
  * so 2MB+ Douyin JSON responses consume <1.5MB heap instead of 20-25MB DOM trees.
  */
 object DouyinStreamParser {
+
+    fun parseDanmakuSegment(reader: Reader, startMs: Long, endMs: Long): StreamDanmakuSegment {
+        var sc = -1
+        val out = ArrayList<TimelineDanmaku>(48)
+        JsonReader(reader).use { r ->
+            r.isLenient = true
+            if (r.peek() != JsonToken.BEGIN_OBJECT) return StreamDanmakuSegment(-1, startMs, endMs, emptyList())
+            r.beginObject()
+            while (r.hasNext()) {
+                when (r.nextName()) {
+                    "status_code" -> sc = nextIntSafe(r, -1)
+                    "danmaku_list" -> {
+                        if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                            r.beginArray()
+                            while (r.hasNext()) {
+                                if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                                    var id = ""
+                                    var offMs = -1L
+                                    var txt = ""
+                                    r.beginObject()
+                                    while (r.hasNext()) {
+                                        when (r.nextName()) {
+                                            "danmaku_id" -> id = nextStringSafe(r)
+                                            "offset_time" -> offMs = nextLongSafe(r, -1L)
+                                            "text" -> txt = nextStringSafe(r).trim()
+                                            else -> r.skipValue()
+                                        }
+                                    }
+                                    r.endObject()
+                                    if (offMs >= 0L && txt.isNotBlank() && txt.length <= 56) {
+                                        out.add(TimelineDanmaku(id, offMs, txt))
+                                    }
+                                } else r.skipValue()
+                            }
+                            r.endArray()
+                        } else r.skipValue()
+                    }
+                    else -> r.skipValue()
+                }
+            }
+            r.endObject()
+        }
+        out.sortBy { it.offsetTimeMs }
+        return StreamDanmakuSegment(sc, startMs, endMs, out)
+    }
 
     fun parseComments(reader: Reader): StreamCommentsResult {
         var sc = -1
