@@ -462,27 +462,37 @@ object DouyinExploreApi {
             add("count" to count.toString())
             add("item_type" to "0")
         }
-        val signed = DouyinWebSign.signUnprotectedUrl("/aweme/v1/web/comment/list/", pairs)
-        val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", TAG_EXPLORE)
-        try {
-            httpClient.newCall(req).execute().use { resp ->
-                val dt = System.currentTimeMillis() - t0
-                if (!resp.isSuccessful) {
-                    RiloDiagnostics.log("Comments", "list fail aweme=${awemeId.takeLast(6)} cur=$cursor http=${resp.code} dt=${dt}ms")
-                    return@withContext StreamRichCommentsPage(-1, emptyList())
-                }
-                val stream = resp.body?.charStream() ?: return@withContext StreamRichCommentsPage(-1, emptyList())
-                val page = DouyinStreamParser.parseRichComments(stream)
-                if (cursor == 0 && page.statusCode == 0) RiloExploreCache.putCommentsPage0(awemeId, page)
-                RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} cache_hit=false dt=${dt}ms")
-                page
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            RiloDiagnostics.log("Comments", "list err aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
-            StreamRichCommentsPage(-1, emptyList())
+        val path = "/aweme/v1/web/comment/list/"
+        val uifid = DouyinWebSign.extractCookieValue(ck, "UIFID") ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
+        val attempts = buildList {
+            add(DouyinWebSign.signUnprotectedUrl(path, pairs))
+            if (!uifid.isNullOrBlank()) add(DouyinWebSign.signProtectedUrl(path, pairs, uifid))
         }
+        for ((idx, signed) in attempts.withIndex()) {
+            val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", TAG_EXPLORE, signed.extraHeaders)
+            try {
+                httpClient.newCall(req).execute().use { resp ->
+                    val dt = System.currentTimeMillis() - t0
+                    val clen = resp.body?.contentLength() ?: -1L
+                    if (!resp.isSuccessful || clen == 0L) {
+                        RiloDiagnostics.log("Comments", "list empty/fail stage=$idx aweme=${awemeId.takeLast(6)} cur=$cursor http=${resp.code} clen=$clen dt=${dt}ms")
+                        return@use
+                    }
+                    val stream = resp.body?.charStream() ?: return@use
+                    val page = DouyinStreamParser.parseRichComments(stream)
+                    if (page.statusCode == 0 || page.comments.isNotEmpty()) {
+                        if (cursor == 0 && page.statusCode == 0) RiloExploreCache.putCommentsPage0(awemeId, page)
+                        RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} cache_hit=false dt=${dt}ms")
+                        return@withContext page
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                RiloDiagnostics.log("Comments", "list err stage=$idx aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
+            }
+        }
+        StreamRichCommentsPage(-1, emptyList())
     }
 
     suspend fun fetchCommentReplies(

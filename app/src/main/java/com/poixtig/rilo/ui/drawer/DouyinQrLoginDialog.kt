@@ -125,8 +125,14 @@ private const val QR_XHR_INTERCEPT_JS = """
 })();
 """
 
-private fun hasDouyinAuthCookie(ck: String): Boolean {
-    return ck.contains("sessionid=") || ck.contains("sessionid_ss=") || ck.contains("sid_tt=") || ck.contains("passport_assist_user=") || ck.contains("_bd_ticket_crypt_cookie=")
+private fun extractAuthSessionToken(ck: String): String {
+    if (ck.isBlank()) return ""
+    val pairs = ck.split(";").map { it.trim() }
+    for (k in listOf("sessionid_ss", "sessionid", "sid_tt")) {
+        val v = pairs.firstOrNull { it.startsWith("$k=") }?.substringAfter("$k=")?.trim().orEmpty()
+        if (v.length >= 12) return "$k=$v"
+    }
+    return ""
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -143,6 +149,17 @@ fun DouyinQrLoginDialog(
     var qrBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var lastQrHash by remember { mutableIntStateOf(0) }
     var loginCompleted by remember { mutableStateOf(false) }
+    val initialSessionToken = remember { extractAuthSessionToken(CookieManager.getInstance().getCookie(DouyinEndpoints.baseOrigin()).orEmpty()) }
+    var cookiesCleared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val cm = CookieManager.getInstance()
+        cm.removeAllCookies {
+            runCatching { cm.flush() }
+            cookiesCleared = true
+        }
+        delay(600L)
+        cookiesCleared = true
+    }
     var statusText by remember { mutableStateOf("正在获取抖音官方扫码二维码...") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val closeFocus = remember { FocusRequester() }
@@ -177,13 +194,15 @@ fun DouyinQrLoginDialog(
         }
     }
 
-    LaunchedEffect(webViewRef) {
+    LaunchedEffect(webViewRef, cookiesCleared) {
         val wv = webViewRef ?: return@LaunchedEffect
+        if (!cookiesCleared) return@LaunchedEffect
         while (isActive && !loginCompleted) {
             delay(1_200L)
             val ckNow = CookieManager.getInstance().getCookie(origin).orEmpty()
-            if (qrBitmap != null && hasDouyinAuthCookie(ckNow)) {
-                finishLogin("auth_cookie")
+            val curTok = extractAuthSessionToken(ckNow)
+            if (qrBitmap != null && curTok.isNotBlank() && curTok != initialSessionToken) {
+                finishLogin("new_session")
                 break
             }
             wv.evaluateJavascript(QR_XHR_INTERCEPT_JS, null)

@@ -1275,8 +1275,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             val now = System.currentTimeMillis()
                             if (lastRightTapMs > 0L && (now - lastRightTapMs) in 40L..600L) {
                                 lastRightTapMs = 0L
-                                val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
-                                viewModel.toggleLikeCurrentVideo(app)
+                                viewModel.toggleDanmaku()
                             } else {
                                 lastRightTapMs = now
                             }

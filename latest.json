@@ -1,8 +1,8 @@
 {
-  "versionCode": 32,
-  "versionName": "1.3.2",
+  "versionCode": 33,
+  "versionName": "1.3.3",
   "releaseDate": "2026-12-05",
-  "releaseNotes": "1. 彻底攻克二级评论（楼中楼）加载失效与卡死：切换至抖音 v2 评论回复接口（/aweme/v2/web/comment/list/reply/），避开 v1 隐藏人机验证挂起问题；评论点赞图标改为抖音原生白色空心爱心；\n2. 全面优化遥控器操作逻辑与灵敏度：\n   - 左右键长按 220ms 即刻响应线性快退/快进（每步平滑 1s→2s→3s… 零延迟、不波动）；\n   - 左键双击开关 2.0x 倍速，右键双击点赞/取消点赞，确认键长按无停播打开右侧评论区；\n   - 上下键单击零延迟切视频，长按节流为约 0.5 秒/条，防止一下滑到底；\n3. 精简暂停播控栏：移除已快捷键化的「评论」与「点赞」按钮；后台提前静默预热签名桥，显著提升双击点赞成功率。",
-  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v1.3.2/Rilo-TV-v1.3.2-armeabi-v7a-release.apk",
+  "releaseNotes": "1. 根治扫码登录 1 秒自动误判成功又校验失败的 Bug：打开登录页前先清空旧会话 Cookie，移除 _bd_ticket_crypt_cookie 误判，仅在扫码产生全新 sessionid 时才完成登录；同步补齐账号校验接口必需参数；\n2. 彻底移除会触发 403 并连带污染评论/作者主页会话的网页点赞请求，右键双击改为零延迟一键开关弹幕；\n3. 增强评论主列表空包兜底重试（配合 v2 楼中楼接口），避免偶发空响应导致评论区空白。",
+  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v1.3.3/Rilo-TV-v1.3.3-armeabi-v7a-release.apk",
   "sha256": ""
 }

@@ -198,7 +198,7 @@ class DouyinSessionManager(
         }
         val effectiveCookie = buildEffectiveCookieHeader()
         // 1) Try /passport/web/account/info/ via OkHttp + WebBridge
-        val passportPaths = listOf("/passport/web/account/info/", "/aweme/v1/web/user/profile/self/?device_platform=webapp&aid=6383")
+        val passportPaths = listOf("/aweme/v1/web/user/profile/self/?device_platform=webapp&aid=6383&source=channel_pc_web&personal_center_strategy=1", "/passport/web/account/info/")
         var lastReason = "未能从抖音获取账号资料"
         for (path in passportPaths) {
             var body = ""
