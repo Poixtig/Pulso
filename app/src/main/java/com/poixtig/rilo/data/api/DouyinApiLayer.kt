@@ -378,7 +378,7 @@ class DouyinWebBridge(private val appContext: Context) {
         val def = CompletableDeferred<String>()
         pending[id] = def
         val target = "${DouyinEndpoints.baseOrigin()}$path?$encodedQuery"
-        val js = "(function(){try{var u=${JSONObject.quote(target)};if(typeof window.use==='function'){var fn=window.use('webSignUrl');if(typeof fn==='function'){var r=fn(u);var out=(r&&r.url)?r.url:(typeof r==='string'?r:'');window.RiloBridge.onResult($id,out||'');return;}window.RiloBridge.onResult($id,'');}catch(e){window.RiloBridge.onResult($id,'');})();"
+        val js = "(function(){try{var u=${JSONObject.quote(target)};if(typeof window.use==='function'){var fn=window.use('webSignUrl');if(typeof fn==='function'){var r=fn(u);var out=(r&&r.url)?r.url:(typeof r==='string'?r:'');window.RiloBridge.onResult($id,out||'');return;}}window.RiloBridge.onResult($id,'');}catch(e){window.RiloBridge.onResult($id,'');}})();"
         withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
         val res = withTimeoutOrNull(3_000L) { def.await() }
         return res?.takeIf { it.contains("x-secsdk-web-signature=") }

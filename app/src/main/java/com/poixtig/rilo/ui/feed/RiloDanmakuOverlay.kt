@@ -71,7 +71,7 @@ object DanmakuCleaner {
         val buckets = LinkedHashMap<String, Pair<TimelineDanmaku, Int>>(mapped.size)
         for (item in mapped) {
             val bucket = item.offsetTimeMs / 6_000L
-            val key = "${bucket}_${normalizeKey(item.text).ifBlank { item.text }"
+            val key = "${bucket}_${normalizeKey(item.text).ifBlank { item.text }}"
             val existing = buckets[key]
             if (existing == null) buckets[key] = item to 1
             else buckets[key] = existing.first to (existing.second + 1)
