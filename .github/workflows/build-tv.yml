@@ -61,5 +61,5 @@ jobs:
           else
             gh release create "$TAG" "$APK_OUT" \
               --title "Rilo TV ${TAG}" \
-              --notes "$(python3 -c 'import json; print(json.load(open("latest.json", encoding="utf-8")).get("notes", "Android TV client release."))')"
+              --notes "$(python3 -c 'import json; d=json.load(open("latest.json", encoding="utf-8")); print(d.get("notes") or d.get("releaseNotes") or "Android TV client release.")')"
           fi

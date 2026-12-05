@@ -2,7 +2,8 @@
   "versionCode": 33,
   "versionName": "1.3.3",
   "releaseDate": "2026-12-05",
-  "releaseNotes": "1. 根治扫码登录 1 秒自动误判成功又校验失败的 Bug：打开登录页前先清空旧会话 Cookie，移除 _bd_ticket_crypt_cookie 误判，仅在扫码产生全新 sessionid 时才完成登录；同步补齐账号校验接口必需参数；\n2. 彻底移除会触发 403 并连带污染评论/作者主页会话的网页点赞请求，右键双击改为零延迟一键开关弹幕；\n3. 增强评论主列表空包兜底重试（配合 v2 楼中楼接口），避免偶发空响应导致评论区空白。",
+  "releaseNotes": "### Rilo TV v1.3.3 更新日志\n- **彻底修复扫码登录 1 秒自动误判并校验失败**：打开登录页前清空旧 Cookie，移除 `_bd_ticket_crypt_cookie` 误判，必须检测到扫码生成的全新 `sessionid` 才完成登录；同步补齐 `/user/profile/self/` 官方必需参数（`source=channel_pc_web&personal_center_strategy=1`）。\n- **彻底移除会触发 403 污染会话的网页点赞请求**：右键双击改为零延迟一键开关弹幕，不再连带影响评论区与作者主页。\n- **增强评论主列表兜底**：主列表空响应时自动切换受保护签名重试，配合 `v2` 楼中楼回复接口稳定加载。",
   "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v1.3.3/Rilo-TV-v1.3.3-armeabi-v7a-release.apk",
-  "sha256": ""
+  "sha256": "",
+  "notes": "### Rilo TV v1.3.3 更新日志\n- **彻底修复扫码登录 1 秒自动误判并校验失败**：打开登录页前清空旧 Cookie，移除 `_bd_ticket_crypt_cookie` 误判，必须检测到扫码生成的全新 `sessionid` 才完成登录；同步补齐 `/user/profile/self/` 官方必需参数（`source=channel_pc_web&personal_center_strategy=1`）。\n- **彻底移除会触发 403 污染会话的网页点赞请求**：右键双击改为零延迟一键开关弹幕，不再连带影响评论区与作者主页。\n- **增强评论主列表兜底**：主列表空响应时自动切换受保护签名重试，配合 `v2` 楼中楼回复接口稳定加载。"
 }
