@@ -57,7 +57,7 @@ data class ShortVideoItem(
     val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L,
     val isLiked: Boolean = false, val isCollected: Boolean = false,
     val createTimeSec: Long = 0L, val followStatus: Int = 0,
-    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0, val h264FallbackUrl: String = ""
+    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0, val h264FallbackUrl: String = "", val isTop: Boolean = false
 )
 
 data class FeedFetchDiagnostic(
@@ -91,6 +91,9 @@ class DouyinSessionManager(
     private val httpClient: OkHttpClient
 ) {
     private val random = SecureRandom()
+
+    fun resolveMsToken(cookieHeader: String): String =
+        extractCookie(cookieHeader, "msToken")?.takeIf { it.length >= 32 } ?: generateMsToken()
 
     fun generateMsToken(length: Int = 107): String = buildString(length) {
         repeat(length) { append(TOKEN_ALPHABET[random.nextInt(TOKEN_ALPHABET.length)]) }
@@ -354,6 +357,18 @@ class DouyinWebBridge(private val appContext: Context) {
         if (res == null) consecutiveTimeouts++ else consecutiveTimeouts = 0
         com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "XHR $method len=${res?.length ?: -1}")
         return res?.takeIf { it.isNotBlank() }
+    }
+
+    /** Signature-only fallback: intercepts XHR open and aborts before network so WebView NEVER transfers JSON bodies. */
+    suspend fun extractABogusSignature(relativeUrl: String, cookieHeader: String): String? {
+        if (!ensureWarmedUp(cookieHeader)) return null
+        val id = seq.getAndIncrement()
+        val def = CompletableDeferred<String>()
+        pending[id] = def
+        val js = "(function(){try{var orig=XMLHttpRequest.prototype.open;var cap='';var x=new XMLHttpRequest();x.open=function(m,u){cap=String(u||'');return orig.apply(this,arguments);};x.open('GET',${JSONObject.quote(relativeUrl)},true);var oSend=x.send;try{x.abort();}catch(_){}var m=cap.match(/[?&]a_bogus=([^&]+)/);window.RiloBridge.onResult($id,m?decodeURIComponent(m[1]):'');}catch(e){window.RiloBridge.onResult($id,'');}})();"
+        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+        val res = withTimeoutOrNull(3_000L) { def.await() }
+        return res?.takeIf { it.length >= 24 }
     }
 
     private fun destroyInternal() {

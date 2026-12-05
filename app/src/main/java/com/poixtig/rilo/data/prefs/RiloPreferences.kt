@@ -46,8 +46,12 @@ data class RiloSettings(
     val preloadCount: Int = 1,
     val activeChannel: FeedChannel = FeedChannel.RECOMMEND,
     val danmakuEnabled: Boolean = false,
-    val danmakuOpacity: Float = 0.7f,
-    val danmakuAreaRatio: Float = 0.35f,
+    val danmakuOpacity: Float = 0.8f,
+    val danmakuAreaRatio: Float = 0.50f,
+    val danmakuFontSizeSp: Int = 19,
+    val danmakuSpeedLevel: Int = 1,
+    val danmakuDedupEnabled: Boolean = true,
+    val danmakuMergeCount: Boolean = true,
     val showDetailsOnSwitch: Boolean = false
 ) {
     val hasUserCookie: Boolean get() = cookie.isNotBlank()
@@ -88,8 +92,12 @@ class RiloPreferences(context: Context) {
             preloadCount = prefs.getInt("preload_count", 1).coerceIn(1, 2),
             activeChannel = ch,
             danmakuEnabled = prefs.getBoolean("danmaku_enabled", false),
-            danmakuOpacity = prefs.getFloat("danmaku_opacity", 0.7f).coerceIn(0.3f, 1.0f),
-            danmakuAreaRatio = prefs.getFloat("danmaku_area", 0.35f).coerceIn(0.25f, 0.5f),
+            danmakuOpacity = prefs.getFloat("danmaku_opacity", 0.8f).coerceIn(0.35f, 1.0f),
+            danmakuAreaRatio = prefs.getFloat("danmaku_area", 0.50f).coerceIn(0.25f, 1.0f),
+            danmakuFontSizeSp = prefs.getInt("danmaku_font_sp", 19).coerceIn(14, 26),
+            danmakuSpeedLevel = prefs.getInt("danmaku_speed_lvl", 1).coerceIn(0, 2),
+            danmakuDedupEnabled = prefs.getBoolean("danmaku_dedup", true),
+            danmakuMergeCount = prefs.getBoolean("danmaku_merge_count", true),
             showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false)
         )
     }
@@ -109,7 +117,7 @@ class RiloPreferences(context: Context) {
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
             .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
-            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putBoolean("show_details_on_switch", u.showDetailsOnSwitch)
+            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putBoolean("show_details_on_switch", u.showDetailsOnSwitch)
             .apply()
     }
 }

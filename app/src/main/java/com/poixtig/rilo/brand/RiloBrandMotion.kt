@@ -143,46 +143,33 @@ fun RiloMiniLoader(modifier: Modifier = Modifier, size: Dp = 38.dp) {
 fun RiloTimelineLoader(
     forward: Boolean = true,
     modifier: Modifier = Modifier,
-    width: Dp = 44.dp,
-    height: Dp = 20.dp,
+    width: Dp = 32.dp,
+    height: Dp = 18.dp,
     speedMultiplier: Float = 1.0f
 ) {
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(speedMultiplier) {
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { now ->
-                if (lastNanos == 0L) { lastNanos = now; return@withFrameNanos }
-                val diff = now - lastNanos
-                if (diff >= 16_000_000L) {
-                    val dt = (diff / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    phase = (phase + dt * 1.45f * speedMultiplier.coerceIn(0.8f, 4.2f)) % 1f
-                    lastNanos = now
-                }
-            }
-        }
-    }
+    // Calm, zero-strobe steady vector double-chevron (photosensitive-safe, speed shown via static tier tint)
     Canvas(modifier.size(width = width, height = height)) {
         val w = this.size.width; val h = this.size.height
-        val strokeW = (h * 0.125f).coerceAtLeast(2.0f)
-        val arm = h * 0.29f
+        val strokeW = (h * 0.135f).coerceAtLeast(2.2f)
+        val arm = h * 0.30f
         val cy = h / 2f
-        val spacing = w * 0.26f
+        val spacing = w * 0.28f
         val centerX = w / 2f
-        for (i in 0..2) {
-            val orderIdx = if (forward) i else (2 - i)
-            val dist = abs(((phase * 3f - orderIdx + 3f) % 3f) - 1.0f)
-            val glow = (1f - dist).coerceIn(0f, 1f)
-            val alpha = 0.22f + 0.78f * glow
-            val cx = centerX + (i - 1) * spacing
-            val dir = if (forward) 1f else -1f
+        val dir = if (forward) 1f else -1f
+        val highTier = speedMultiplier >= 1.6f
+        for (i in 0..1) {
+            val cx = centerX + (i - 0.5f) * spacing
             val path = Path().apply {
                 moveTo(cx - dir * arm * 0.55f, cy - arm)
                 lineTo(cx + dir * arm * 0.45f, cy)
                 lineTo(cx - dir * arm * 0.55f, cy + arm)
             }
-            val useRed = glow > 0.62f && (speedMultiplier >= 1.5f || orderIdx == 2)
-            val color = if (useRed) RiloColors.CinemaRed.copy(alpha = alpha) else RiloColors.TextPrimary.copy(alpha = alpha)
+            val isLead = if (forward) i == 1 else i == 0
+            val color = when {
+                highTier && isLead -> RiloColors.CinemaRed
+                isLead -> RiloColors.TextPrimary
+                else -> RiloColors.TextPrimary.copy(alpha = 0.62f)
+            }
             drawPath(path, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }

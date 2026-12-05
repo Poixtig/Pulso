@@ -19,6 +19,7 @@ class RiloApp : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     lateinit var preferences: RiloPreferences private set
     lateinit var httpClient: OkHttpClient private set
+    lateinit var danmakuHttpClient: OkHttpClient private set
     lateinit var sessionManager: DouyinSessionManager private set
     lateinit var webBridge: DouyinWebBridge private set
     lateinit var feedApi: DouyinFeedApi private set
@@ -29,7 +30,26 @@ class RiloApp : Application() {
         super.onCreate()
                   com.poixtig.rilo.diag.RiloDiagnostics.init(this)
         preferences = RiloPreferences(this)
-        httpClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).followRedirects(true).build()
+        val sharedPool = okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES)
+        httpClient = OkHttpClient.Builder()
+            .connectionPool(sharedPool)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(14, TimeUnit.SECONDS)
+            .followRedirects(true).build()
+        val lowPrioDispatcher = okhttp3.Dispatcher().apply { maxRequests = 4; maxRequestsPerHost = 2 }
+        danmakuHttpClient = httpClient.newBuilder()
+            .dispatcher(lowPrioDispatcher)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS).build()
+        coil.Coil.setImageLoader(
+            coil.ImageLoader.Builder(this)
+                .okHttpClient(httpClient)
+                .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+                .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.12).build() }
+                .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("rilo_img_cache")).maxSizeBytes(40L * 1024L * 1024L).build() }
+                .respectCacheHeaders(false)
+                .build()
+        )
         sessionManager = DouyinSessionManager(preferences, httpClient)
         webBridge = DouyinWebBridge(this)
         feedApi = DouyinFeedApi(httpClient, sessionManager, webBridge)

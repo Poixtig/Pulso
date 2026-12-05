@@ -208,11 +208,35 @@ fun RiloSettingsDrawer(
                         DrawerRow("渲染视图模式", if (settings.useTextureViewFallback) "TextureView" else "SurfaceView") { viewModel.toggleTextureViewFallback() }
                     }
                     DrawerCategory.DISPLAY -> {
-                        DrawerRow("视频弹幕开关", if (settings.danmakuEnabled) "已开启" else "关闭", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleDanmaku() }
-                        if (settings.danmakuEnabled) {
-                            DrawerRow("弹幕透明度", "${(settings.danmakuOpacity * 100).toInt()}%") { viewModel.cycleDanmakuOpacity() }
-                            DrawerRow("弹幕显示区域", if (settings.danmakuAreaRatio <= 0.3f) "顶部 25%" else "上半屏 50%") { viewModel.toggleDanmakuArea() }
+                        SubSectionTitle("弹幕设置（支持左右键快捷调节）")
+                        DrawerRow("视频弹幕开关", if (settings.danmakuEnabled) "已开启" else "关闭", modifier = Modifier.focusRequester(subpageFirstFocus), onStepLeft = { viewModel.toggleDanmaku() }, onStepRight = { viewModel.toggleDanmaku() }) { viewModel.toggleDanmaku() }
+                        DrawerRow("过滤重复弹幕", if (settings.danmakuDedupEnabled) "开启" else "关闭", onStepLeft = { viewModel.toggleDanmakuDedup() }, onStepRight = { viewModel.toggleDanmakuDedup() }) { viewModel.toggleDanmakuDedup() }
+                        if (settings.danmakuDedupEnabled) {
+                            DrawerRow("合并重复弹幕计数", if (settings.danmakuMergeCount) "开启（显示 ×N）" else "关闭（仅留首条）", onStepLeft = { viewModel.toggleDanmakuMergeCount() }, onStepRight = { viewModel.toggleDanmakuMergeCount() }) { viewModel.toggleDanmakuMergeCount() }
                         }
+                        val fontLabel = when (settings.danmakuFontSizeSp) {
+                            14 -> "极小 (14sp)"
+                            16 -> "小 (16sp)"
+                            22 -> "大 (22sp)"
+                            26 -> "特大 (26sp)"
+                            else -> "标准 (19sp)"
+                        }
+                        val areaLabel = when {
+                            settings.danmakuAreaRatio <= 0.30f -> "顶部 25%"
+                            settings.danmakuAreaRatio <= 0.55f -> "半屏 50%"
+                            settings.danmakuAreaRatio <= 0.80f -> "3/4 屏 75%"
+                            else -> "全屏 100%"
+                        }
+                        val speedLabel = when (settings.danmakuSpeedLevel) {
+                            0 -> "慢速"
+                            2 -> "快速"
+                            else -> "标准"
+                        }
+                        DrawerRow("弹幕文字大小", "‹ $fontLabel ›", onStepLeft = { viewModel.stepDanmakuFontSize(-1) }, onStepRight = { viewModel.stepDanmakuFontSize(1) }) { viewModel.stepDanmakuFontSize(1) }
+                        DrawerRow("弹幕显示区域", "‹ $areaLabel ›", onStepLeft = { viewModel.stepDanmakuArea(-1) }, onStepRight = { viewModel.stepDanmakuArea(1) }) { viewModel.stepDanmakuArea(1) }
+                        DrawerRow("弹幕透明度", "‹ ${(settings.danmakuOpacity * 100).toInt()}% ›", onStepLeft = { viewModel.stepDanmakuOpacity(-1) }, onStepRight = { viewModel.stepDanmakuOpacity(1) }) { viewModel.stepDanmakuOpacity(1) }
+                        DrawerRow("弹幕滚动速度", "‹ $speedLabel ›", onStepLeft = { viewModel.stepDanmakuSpeed(-1) }, onStepRight = { viewModel.stepDanmakuSpeed(1) }) { viewModel.stepDanmakuSpeed(1) }
+                        SubSectionTitle("界面与交互")
                         DrawerRow("切视频前 3 秒显示详情", if (settings.showDetailsOnSwitch) "开启" else "关闭") { viewModel.toggleShowDetailsOnSwitch() }
                         DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出") { viewModel.toggleConfirmOnExit() }
                         DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
@@ -271,7 +295,12 @@ private fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = M
             .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) RiloColors.CinemaRed else RiloColors.BorderHairline, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
+                if (ev.type == KeyEventType.KeyDown) when (ev.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onClick(); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (onStepLeft != null) { onStepLeft(); true } else false
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (onStepRight != null) { onStepRight(); true } else false
+                    else -> false
+                } else false
             }.padding(vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (focused) RiloColors.TextOnWhite else RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium) }
@@ -306,7 +335,7 @@ private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun DrawerRow(title: String, value: String, highlighted: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun DrawerRow(title: String, value: String, highlighted: Boolean = false, modifier: Modifier = Modifier, onStepLeft: (() -> Unit)? = null, onStepRight: (() -> Unit)? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.72f, Spring.StiffnessMedium), label = "row_scale")
     val bg = when { focused -> RiloColors.ItemFocusedWhite; highlighted -> RiloColors.CinemaRed.copy(alpha = 0.22f); else -> RiloColors.ItemIdle }

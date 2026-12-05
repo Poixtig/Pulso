@@ -216,16 +216,17 @@ class SinglePlayerHost(
             override fun onPlayerError(error: PlaybackException) {
                 val item = currentItem
                 val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                val resumePos = exoPlayer.currentPosition.coerceAtLeast(_uiState.value.positionMs).coerceAtLeast(0L)
                 if (item != null && isDecodeErr && !usedH264Fallback && item.h264FallbackUrl.isNotBlank() && item.h264FallbackUrl != lastLoadedUrl) {
                     usedH264Fallback = true
-                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Decode err (${error.errorCodeName}), auto-fallback to H.264")
-                    loadUrl(item.h264FallbackUrl)
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Decode err (${error.errorCodeName}), auto-fallback to H.264 resumePos=${resumePos}ms")
+                    loadUrl(item.h264FallbackUrl, resumePos)
                     return
                 }
                 if (item != null && backupUrlIndex < item.backupUrls.size) {
                     val nextUrl = item.backupUrls[backupUrlIndex++]
-                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Retry backup#$backupUrlIndex after ${error.errorCodeName}")
-                    loadUrl(nextUrl)
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Retry backup#$backupUrlIndex after ${error.errorCodeName} resumePos=${resumePos}ms")
+                    loadUrl(nextUrl, resumePos)
                 } else {
                     val httpCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: -1
                     val isHttpExpired = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
@@ -262,7 +263,7 @@ class SinglePlayerHost(
         loadUrl(item.videoUrl)
     }
     fun retryCurrent() { currentItem?.let { playItem(it) } }
-    private fun loadUrl(url: String) { lastLoadedUrl = url; val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build(); exoPlayer.setMediaItem(mi); exoPlayer.prepare(); exoPlayer.playWhenReady = true }
+    private fun loadUrl(url: String, startPositionMs: Long = 0L) { lastLoadedUrl = url; val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build(); if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi); exoPlayer.prepare(); exoPlayer.playWhenReady = true }
     fun togglePlayPause(): Boolean {
         if (_uiState.value.errorMessage != null) { retryCurrent(); return true }
         val next = !exoPlayer.isPlaying; exoPlayer.playWhenReady = next; return next

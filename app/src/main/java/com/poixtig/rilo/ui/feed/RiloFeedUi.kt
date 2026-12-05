@@ -93,6 +93,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import kotlin.math.abs
@@ -386,8 +387,33 @@ class FeedViewModel(
     }
     fun toggleShowDetailsOnSwitch() { preferences.update { it.copy(showDetailsOnSwitch = !it.showDetailsOnSwitch) } }
     fun toggleDanmaku() { preferences.update { it.copy(danmakuEnabled = !it.danmakuEnabled) } }
-    fun cycleDanmakuOpacity() { val cur = preferences.settings.value.danmakuOpacity; val nxt = when { cur < 0.55f -> 0.7f; cur < 0.85f -> 1.0f; else -> 0.4f }; preferences.update { it.copy(danmakuOpacity = nxt) } }
-    fun toggleDanmakuArea() { val cur = preferences.settings.value.danmakuAreaRatio; preferences.update { it.copy(danmakuAreaRatio = if (cur <= 0.3f) 0.5f else 0.25f) } }
+    fun toggleDanmakuDedup() { preferences.update { it.copy(danmakuDedupEnabled = !it.danmakuDedupEnabled) } }
+    fun toggleDanmakuMergeCount() { preferences.update { it.copy(danmakuMergeCount = !it.danmakuMergeCount) } }
+    fun stepDanmakuFontSize(delta: Int = 1) {
+        val tiers = listOf(14, 16, 19, 22, 26)
+        val idx = tiers.indexOfFirst { it >= preferences.settings.value.danmakuFontSizeSp }.takeIf { it >= 0 } ?: 2
+        val next = tiers[(idx + delta + tiers.size) % tiers.size]
+        preferences.update { it.copy(danmakuFontSizeSp = next) }
+    }
+    fun stepDanmakuArea(delta: Int = 1) {
+        val tiers = listOf(0.25f, 0.50f, 0.75f, 1.0f)
+        val cur = preferences.settings.value.danmakuAreaRatio
+        val idx = tiers.indices.minByOrNull { kotlin.math.abs(tiers[it] - cur) } ?: 1
+        val next = tiers[(idx + delta + tiers.size) % tiers.size]
+        preferences.update { it.copy(danmakuAreaRatio = next) }
+    }
+    fun stepDanmakuOpacity(delta: Int = 1) {
+        val tiers = listOf(0.4f, 0.6f, 0.8f, 1.0f)
+        val cur = preferences.settings.value.danmakuOpacity
+        val idx = tiers.indices.minByOrNull { kotlin.math.abs(tiers[it] - cur) } ?: 2
+        val next = tiers[(idx + delta + tiers.size) % tiers.size]
+        preferences.update { it.copy(danmakuOpacity = next) }
+    }
+    fun stepDanmakuSpeed(delta: Int = 1) {
+        val cur = preferences.settings.value.danmakuSpeedLevel.coerceIn(0, 2)
+        val next = (cur + delta + 3) % 3
+        preferences.update { it.copy(danmakuSpeedLevel = next) }
+    }
     private var savedMainItems: List<ShortVideoItem>? = null
     private var savedMainIndex: Int = 0
     private var exploreTargetId: String = ""
@@ -408,9 +434,9 @@ class FeedViewModel(
         showToast("已返回推荐流")
         return true
     }
-    fun playFromExplore(idx: Int) {
+    fun playFromExplore(orderedList: List<ShortVideoItem>, idx: Int) {
         val s = _screenState.value
-        val list = s.exploreItems
+        val list = orderedList
         val target = list.getOrNull(idx) ?: return
         if (savedMainItems == null && s.items.isNotEmpty()) {
             savedMainItems = s.items
@@ -435,10 +461,13 @@ class FeedViewModel(
             exploreTitle = "@${cur.authorName} 的主页", exploreAuthorProfile = null, exploreIsMix = false,
             exploreItems = emptyList(), isLoadingExplore = true, isLoadingMoreExplore = false, exploreHasMore = false, exploreError = null
         )
+        com.poixtig.rilo.data.api.DouyinExploreApi.cancelExploreRequests(app.httpClient)
         scope.launch {
             val s = preferences.settings.value
-            val prof = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorProfile(app.webBridge, app.sessionManager, cur.authorId) }.getOrNull()
-            val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.webBridge, app.sessionManager, app.feedApi, cur.authorId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取作者作品失败") }
+            val profJob = kotlinx.coroutines.async { runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorProfile(app.httpClient, app.webBridge, app.sessionManager, cur.authorId) }.getOrNull() }
+            val pageJob = kotlinx.coroutines.async { runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, cur.authorId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取作者作品失败") } }
+            val prof = profJob.await()
+            val page = pageJob.await()
             exploreNextCursor = page.nextCursor
             _screenState.value = _screenState.value.copy(
                 exploreAuthorProfile = prof, exploreItems = page.items, isLoadingExplore = false,
@@ -456,9 +485,10 @@ class FeedViewModel(
             exploreTitle = "合集：${cur.mixName.ifBlank { "剧集列表" }}", exploreAuthorProfile = null, exploreIsMix = true,
             exploreItems = emptyList(), isLoadingExplore = true, isLoadingMoreExplore = false, exploreHasMore = false, exploreError = null
         )
+        com.poixtig.rilo.data.api.DouyinExploreApi.cancelExploreRequests(app.httpClient)
         scope.launch {
             val s = preferences.settings.value
-            val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.webBridge, app.sessionManager, app.feedApi, cur.mixId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取合集列表失败") }
+            val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.httpClient, app.webBridge, app.sessionManager, cur.mixId, 0L, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList(), errorHint = "获取合集列表失败") }
             exploreNextCursor = page.nextCursor
             _screenState.value = _screenState.value.copy(
                 exploreItems = page.items, isLoadingExplore = false,
@@ -473,9 +503,9 @@ class FeedViewModel(
         scope.launch {
             val s = preferences.settings.value
             val page = if (st.exploreIsMix) {
-                runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.webBridge, app.sessionManager, app.feedApi, exploreTargetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList()) }
+                runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchMixVideos(app.httpClient, app.webBridge, app.sessionManager, exploreTargetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList()) }
             } else {
-                runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.webBridge, app.sessionManager, app.feedApi, exploreTargetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList()) }
+                runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, exploreTargetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrElse { com.poixtig.rilo.data.api.ExplorePageResult(emptyList()) }
             }
             exploreNextCursor = page.nextCursor
             val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()
@@ -876,8 +906,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         LaunchedEffect(Unit) { delay(5_000L); val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.checkForUpdates(app.httpClient, manual = false) }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
-        cur?.let { item -> RiloDanmakuOverlay(awemeId = item.awemeId, enabled = settings.danmakuEnabled, isPlaying = playerState.isPlaying, opacity = settings.danmakuOpacity, areaRatio = settings.danmakuAreaRatio) }
-        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { i -> viewModel.playFromExplore(i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
+        cur?.let { item -> RiloDanmakuOverlay(awemeId = item.awemeId, enabled = settings.danmakuEnabled, isPlaying = playerState.isPlaying, opacity = settings.danmakuOpacity, areaRatio = settings.danmakuAreaRatio, fontSizeSp = settings.danmakuFontSizeSp, speedLevel = settings.danmakuSpeedLevel, dedupEnabled = settings.danmakuDedupEnabled, mergeCount = settings.danmakuMergeCount) }
+        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
         if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
         screenState.toastMessage?.let { msg ->
             Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xF212151B), RoundedCornerShape(8.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 20.dp, vertical = 10.dp)) {
