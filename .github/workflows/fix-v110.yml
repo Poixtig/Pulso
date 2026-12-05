@@ -1,0 +1,56 @@
+name: Fix v1.1.0 Compile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fix two Kotlin compile issues in RiloDrawerUi & RiloFeedUi
+        shell: python3 {0}
+        run: |
+          dr_p = "app/src/main/java/com/poixtig/rilo/ui/drawer/RiloDrawerUi.kt"
+          dr = open(dr_p, "r", encoding="utf-8").read()
+          bad_key = "\n".join([
+              '                if (ev.type == KeyEventType.KeyDown) when (ev.nativeKeyEvent.keyCode) {',
+              '                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onClick(); true }',
+              '                    KeyEvent.KEYCODE_DPAD_LEFT -> if (onStepLeft != null) { onStepLeft(); true } else false',
+              '                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (onStepRight != null) { onStepRight(); true } else false',
+              '                    else -> false',
+              '                } else false',
+          ])
+          orig_key = '                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false'
+          idx_pill = dr.index("private fun ChannelPill(")
+          idx_row = dr.index("private fun DrawerRow(")
+          dr2 = dr[:idx_pill] + dr[idx_pill:idx_row].replace(bad_key, orig_key) + dr[idx_row:].replace(orig_key, bad_key)
+          assert "onStepLeft" not in dr2[dr2.index("private fun ChannelPill("):dr2.index("private fun DrawerRow(")]
+          assert "KeyEvent.KEYCODE_DPAD_LEFT -> if (onStepLeft != null)" in dr2[dr2.index("private fun DrawerRow("):]
+          open(dr_p, "w", encoding="utf-8").write(dr2)
+
+          fd_p = "app/src/main/java/com/poixtig/rilo/ui/feed/RiloFeedUi.kt"
+          fd = open(fd_p, "r", encoding="utf-8").read()
+          fd = fd.replace("kotlinx.coroutines.async {", "async {")
+          assert "kotlinx.coroutines.async {" not in fd
+          open(fd_p, "w", encoding="utf-8").write(fd)
+          print("OK: Fixed RiloDrawerUi.kt and RiloFeedUi.kt")
+
+      - name: Commit and push fix
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "v1.1.0: fix DrawerRow step-key placement & coroutine async scope"
+          git push origin main
+
+      - name: Trigger Build TV APK v1.1.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run "Build Rilo TV (armeabi-v7a)" --ref main -f version_name="1.1.0"
