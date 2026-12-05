@@ -1,8 +1,8 @@
 {
-  "versionCode": 31,
-  "versionName": "1.3.1",
+  "versionCode": 32,
+  "versionName": "1.3.2",
   "releaseDate": "2026-12-05",
-  "releaseNotes": "1. 彻底修复二级评论（楼中楼）展开无响应：改为受保护签名通道（x-secsdk-web-signature + uifid）并附带 WebView XHR 兜底；\n2. 修复 2.0x 倍速无法取消问题：双击窗口拓宽至 600ms 并改为稳定按键判定，同时在暂停栏提供一键恢复原速；\n3. 优化遥控器对称操作逻辑与线性快进/快退：全屏态左右键均仅在长按时平滑线性递增（1s→2s→3s… 绝不波动），双击左键开关 2.0x 倍速，双击右键一键开关弹幕，长按确认键无停播呼出右侧评论区；\n4. 延长 WebView 点赞安全通道超时至 8s，解决预热期偶发超时失败。",
-  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v1.3.1/Rilo-TV-v1.3.1-armeabi-v7a-release.apk",
+  "releaseNotes": "1. 彻底攻克二级评论（楼中楼）加载失效与卡死：切换至抖音 v2 评论回复接口（/aweme/v2/web/comment/list/reply/），避开 v1 隐藏人机验证挂起问题；评论点赞图标改为抖音原生白色空心爱心；\n2. 全面优化遥控器操作逻辑与灵敏度：\n   - 左右键长按 220ms 即刻响应线性快退/快进（每步平滑 1s→2s→3s… 零延迟、不波动）；\n   - 左键双击开关 2.0x 倍速，右键双击点赞/取消点赞，确认键长按无停播打开右侧评论区；\n   - 上下键单击零延迟切视频，长按节流为约 0.5 秒/条，防止一下滑到底；\n3. 精简暂停播控栏：移除已快捷键化的「评论」与「点赞」按钮；后台提前静默预热签名桥，显著提升双击点赞成功率。",
+  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v1.3.2/Rilo-TV-v1.3.2-armeabi-v7a-release.apk",
   "sha256": ""
 }

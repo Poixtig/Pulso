@@ -350,7 +350,7 @@ private fun CommentCardItem(
                         if (comment.ipLabel.isNotBlank()) append(" · ${comment.ipLabel}")
                     }
                     Text(timeIp, color = RiloColors.TextMuted, fontSize = 11.sp)
-                    Text("♥ ${formatCommentNum(comment.diggCount)}", color = RiloColors.TextSecondary, fontSize = 11.sp)
+                    Text("♡ ${formatCommentNum(comment.diggCount)}", color = Color(0xBBFFFFFF), fontSize = 11.sp)
                 }
             }
         }
@@ -375,13 +375,15 @@ private fun CommentCardItem(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(rep.userNickname.ifBlank { "用户" }, color = Color(0xBBFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 if (rep.isAuthor) CommentBadge("作者", Color(0xFFFE2C55))
-                                Text("♥ ${formatCommentNum(rep.diggCount)}", color = RiloColors.TextMuted, fontSize = 10.sp)
+                                Text("♡ ${formatCommentNum(rep.diggCount)}", color = Color(0x99FFFFFF), fontSize = 10.sp)
                             }
                             Text(repText, color = Color(0xEEFFFFFF), fontSize = 13.sp, lineHeight = 18.sp)
                         }
                     }
                     if (thread.isLoading) {
                         Text("加载回复中...", color = RiloColors.TextMuted, fontSize = 11.sp)
+                    } else if (thread.replies.isEmpty()) {
+                        Text("暂未获取到回复，可点击收起后重试", color = RiloColors.TextMuted, fontSize = 11.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (thread.hasMore && !thread.isLoading) {

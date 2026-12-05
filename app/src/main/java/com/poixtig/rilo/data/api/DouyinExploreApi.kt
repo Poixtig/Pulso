@@ -508,7 +508,7 @@ object DouyinExploreApi {
             uifid = DouyinWebSign.extractCookieValue(ck, "UIFID")
                 ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
         }
-        val path = "/aweme/v1/web/comment/list/reply/"
+        val path = "/aweme/v2/web/comment/list/reply/"
         val pairs = commonPairs(webid, msToken, verifyFp).apply {
             add("item_id" to awemeId)
             add("comment_id" to commentId)
@@ -540,15 +540,22 @@ object DouyinExploreApi {
         } catch (e: Exception) {
             RiloDiagnostics.log("Comments", "reply native err cid=${commentId.takeLast(6)} ${e.javaClass.simpleName}, trying webview")
         }
-        val t1 = System.currentTimeMillis()
-        val relUrl = signed.fullUrl.removePrefix(DouyinEndpoints.baseOrigin())
-        val wvBody = runCatching { webBridge.signedFetch(relUrl, "GET", null, ck) }.getOrNull()
-        val dt2 = System.currentTimeMillis() - t1
-        if (!wvBody.isNullOrBlank()) {
-            val page = runCatching { DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody)) }.getOrNull()
-            if (page != null) {
-                RiloDiagnostics.log("Comments", "reply ok channel=webview aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt2}ms")
-                return@withContext page
+        // Second fast native attempt with unprotected a_bogus on v2 (in case uifid was stale)
+        val signed2 = DouyinWebSign.signUnprotectedUrl(path, pairs)
+        val req2 = buildOkHttpRequest(signed2.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", TAG_EXPLORE)
+        runCatching {
+            httpClient.newCall(req2).execute().use { resp ->
+                val dt2 = System.currentTimeMillis() - t0
+                if (resp.isSuccessful && (resp.body?.contentLength() ?: -1L) != 0L) {
+                    val stream = resp.body?.charStream()
+                    if (stream != null) {
+                        val page = runCatching { DouyinStreamParser.parseRichComments(stream) }.getOrNull()
+                        if (page != null && (page.statusCode == 0 || page.comments.isNotEmpty())) {
+                            RiloDiagnostics.log("Comments", "reply ok channel=v2_ab aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt2}ms")
+                            return@withContext page
+                        }
+                    }
+                }
             }
         }
         RiloDiagnostics.log("Comments", "reply exhausted cid=${commentId.takeLast(6)} dt=${System.currentTimeMillis() - t0}ms")
