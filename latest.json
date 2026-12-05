@@ -1,7 +1,7 @@
 {
-  "tag": "v1.1.1",
-  "version": "1.1.1",
-  "versionCode": 26,
-  "apkName": "Rilo-1.1.1-tv-armeabi-v7a.apk",
-  "notes": "1. P0 修复作者主页（AuthorPost）与合集（MixAweme）HTTP 403 拦截：新增纯 Kotlin x-secsdk-web-signature（uifid + timestamp + MD5）签名并补全 Sec-Fetch 与 verifyFp 请求头，同时做实 WebView 签名兜底（仅提取签名/补齐 UIFID_TEMP，绝不回传大 JSON）；\\n2. P1 弹幕数据源全面升级为抖音原生时间轴分段弹幕（/aweme/v1/web/danmaku/get_v2/）：按 60 秒窗口随播分段预加载覆盖长视频全长，严格绑定 ExoPlayer 播放时钟与倍速，快进/后退瞬间清空旧弹幕并跳转匹配目标时段，无原生弹幕视频安静降级不再拿错位评论充数；\\n3. P2 弹幕 60fps 零卡顿渲染重构：改用原生硬件加速 View + Choreographer VSYNC 帧驱动，零 Compose 重组、零逐帧对象分配与单通道 GPU 阴影文字，大幅降低掉帧与 GC 停顿。"
-}\n
+  "tag": "v1.2.0",
+  "version": "1.2.0",
+  "versionCode": 27,
+  "apkName": "Rilo-1.2.0-tv-armeabi-v7a.apk",
+  "notes": "1. P0 修复弹幕层级穿透：弹幕层移至视频层之上、所有菜单/快捷栏/设置面板/弹窗之下，绝不遮挡菜单文字；\\n2. P0+P1 弹幕时钟与表情全面升级：严格锚定首帧渲染 + 单调时钟插值 + 900ms 入场提前量 + 新增「弹幕时间偏移校准 (-3.0s~+3.0s)」；升级为 StaticLayout + GPU RenderNode 渲染，完整支持彩色/组合 Unicode Emoji 与 100+ 抖音站内表情，高密度弹幕稳帧不掉帧；修复并发重复预加载 Bug；\\n3. P2 作者主页与合集准秒开：点击瞬间 0ms 呈现骨架首屏 + Profile/Post 独立并行刷新 + 16KB 缓冲流式解析 + 有界 LRU 内存缓存 + 停留 3 秒低风险智能预取；\\n4. P3 双向自动连播与追更交互：支持「向下连播 / 向上连播（往新追更）/ 关闭连播」三态快捷切换与 4 秒角落预告；作者主页新增「最新/最早优先」排序切换与「定位更早 (+3页)」防风控步进加载。"
+}

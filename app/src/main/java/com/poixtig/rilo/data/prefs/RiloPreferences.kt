@@ -22,6 +22,13 @@ enum class VideoCodecPref(val key: String, val label: String) {
     companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: AUTO }
 }
 
+enum class AutoplayMode(val key: String, val label: String, val shortLabel: String) {
+    DOWN("down", "向下连播（顺着看）", "向下"),
+    UP("up", "向上连播（往新追更）", "向上"),
+    OFF("off", "关闭连播（单条循环）", "关");
+    companion object { fun fromKey(k: String?, legacyAuto: Boolean) = entries.firstOrNull { it.key == k } ?: if (legacyAuto) DOWN else OFF }
+}
+
 data class RiloSettings(
     val cookie: String = "",
     val cachedNickname: String = "",
@@ -32,6 +39,7 @@ data class RiloSettings(
     val lastVersionCode: Int = 0,
     val dedupRetentionDays: Int = 30,
     val autoAdvanceNext: Boolean = true,
+    val autoplayMode: AutoplayMode = AutoplayMode.DOWN,
     val playbackSpeed: Float = 1.0f,
     val qualityPref: VideoQualityPref = VideoQualityPref.AUTO,
     val codecPref: VideoCodecPref = VideoCodecPref.AUTO,
@@ -52,6 +60,7 @@ data class RiloSettings(
     val danmakuSpeedLevel: Int = 1,
     val danmakuDedupEnabled: Boolean = true,
     val danmakuMergeCount: Boolean = true,
+    val danmakuOffsetMs: Int = 0,
     val showDetailsOnSwitch: Boolean = false
 ) {
     val hasUserCookie: Boolean get() = cookie.isNotBlank()
@@ -77,7 +86,8 @@ class RiloPreferences(context: Context) {
             rollingRefreshSeed = prefs.getInt("refresh_seed", 1).coerceAtLeast(1),
             lastVersionCode = prefs.getInt("last_version_code", 0),
             dedupRetentionDays = prefs.getInt("retention_days", 30),
-            autoAdvanceNext = prefs.getBoolean("auto_advance", true),
+            autoAdvanceNext = AutoplayMode.fromKey(prefs.getString("autoplay_mode", null), prefs.getBoolean("auto_advance", true)) != AutoplayMode.OFF,
+            autoplayMode = AutoplayMode.fromKey(prefs.getString("autoplay_mode", null), prefs.getBoolean("auto_advance", true)),
             playbackSpeed = prefs.getFloat("speed", 1.0f),
             qualityPref = VideoQualityPref.fromKey(prefs.getString("quality_pref", VideoQualityPref.AUTO.key)),
             codecPref = VideoCodecPref.fromKey(codecKey),
@@ -98,6 +108,7 @@ class RiloPreferences(context: Context) {
             danmakuSpeedLevel = prefs.getInt("danmaku_speed_lvl", 1).coerceIn(0, 2),
             danmakuDedupEnabled = prefs.getBoolean("danmaku_dedup", true),
             danmakuMergeCount = prefs.getBoolean("danmaku_merge_count", true),
+            danmakuOffsetMs = prefs.getInt("danmaku_offset_ms", 0).coerceIn(-3000, 3000),
             showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false)
         )
     }
@@ -108,7 +119,7 @@ class RiloPreferences(context: Context) {
         prefs.edit()
             .putString("cookie", u.cookie).putString("cached_nickname", u.cachedNickname).putString("cached_masked_uid", u.cachedMaskedUid).putString("ttwid", u.ttwid).putString("webid", u.webid)
             .putInt("refresh_seed", u.rollingRefreshSeed).putInt("last_version_code", u.lastVersionCode).putInt("retention_days", u.dedupRetentionDays)
-            .putBoolean("auto_advance", u.autoAdvanceNext).putFloat("speed", u.playbackSpeed)
+            .putBoolean("auto_advance", u.autoplayMode != AutoplayMode.OFF).putString("autoplay_mode", u.autoplayMode.key).putFloat("speed", u.playbackSpeed)
             .putString("quality_pref", u.qualityPref.key).putString("codec_pref", u.codecPref.key)
             .putBoolean("landscape_only", u.landscapeOnly)
             .putBoolean("mtk_workaround", u.enableMtkSurfaceWorkaround)
@@ -117,7 +128,7 @@ class RiloPreferences(context: Context) {
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
             .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
-            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putBoolean("show_details_on_switch", u.showDetailsOnSwitch)
+            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch)
             .apply()
     }
 }

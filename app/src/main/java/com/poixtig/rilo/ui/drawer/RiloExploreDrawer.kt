@@ -60,7 +60,6 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
-import com.poixtig.rilo.brand.RiloNetworkBufferLoader
 import com.poixtig.rilo.data.api.AuthorProfileInfo
 import com.poixtig.rilo.data.api.ShortVideoItem
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
@@ -89,6 +88,11 @@ private fun fmtPubDate(epochSec: Long): String {
     }
 }
 
+private fun fmtYearMonth(epochSec: Long): String {
+    if (epochSec <= 0L) return ""
+    return java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(java.util.Date(epochSec * 1000L))
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun RiloExploreDrawer(
@@ -101,20 +105,29 @@ fun RiloExploreDrawer(
     isLoadingMore: Boolean = false,
     hasMore: Boolean = false,
     error: String?,
-    onSelect: (List<ShortVideoItem>, Int) -> Unit,
+    onSelect: (List<ShortVideoItem>, Int, Boolean) -> Unit,
     onLoadMore: () -> Unit = {},
+    onLoadEarlierBatch: () -> Unit = {},
     onRetry: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(enabled = true) { onDismiss() }
     val context = LocalContext.current
     var mixAscending by remember(title, isMixMode) { mutableStateOf(true) }
-    val displayItems = remember(items, isMixMode, mixAscending) {
-        if (!isMixMode) items
-        else {
+    var authorEarliestFirst by remember(title, isMixMode) { mutableStateOf(false) }
+
+    val displayItems = remember(items, isMixMode, mixAscending, authorEarliestFirst) {
+        if (isMixMode) {
             val sorted = items.sortedBy { if (it.mixCurrentEpisode > 0) it.mixCurrentEpisode else Int.MAX_VALUE }
             if (mixAscending) sorted else sorted.reversed()
+        } else {
+            if (authorEarliestFirst) items.reversed() else items
         }
+    }
+
+    val earliestDateLabel = remember(items) {
+        val minSec = items.mapNotNull { it.createTimeSec.takeIf { t -> t > 0L } }.minOrNull() ?: 0L
+        fmtYearMonth(minSec)
     }
 
     val gridState = rememberLazyGridState()
@@ -123,13 +136,13 @@ fun RiloExploreDrawer(
     val emptyFocus = remember { FocusRequester() }
 
     LaunchedEffect(displayItems.isEmpty(), isLoading, error, title) {
-        delay(80)
+        delay(70)
         if (!isLoading && displayItems.isNotEmpty()) {
             val target = if (focusedIdx in displayItems.indices) focusedIdx
             else displayItems.indexOfFirst { it.awemeId == currentAwemeId }.takeIf { it >= 0 } ?: 0
             focusedIdx = target
             runCatching { gridState.scrollToItem((target - 4).coerceAtLeast(0)) }
-            delay(50)
+            delay(40)
             runCatching { cardFocusMap[target]?.requestFocus() }
         } else {
             runCatching { emptyFocus.requestFocus() }
@@ -152,14 +165,13 @@ fun RiloExploreDrawer(
                 .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp))
                 .padding(top = 20.dp, bottom = 16.dp)
         ) {
-            // Compact Header: Author profile info OR Mix binge-watch controls
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    modifier = Modifier.weight(1f).padding(end = 16.dp),
+                    modifier = Modifier.weight(1f).padding(end = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -174,7 +186,7 @@ fun RiloExploreDrawer(
                             if (av.isNotBlank()) {
                                 AsyncImage(
                                     model = ImageRequest.Builder(context).data(av).size(Size(96, 96))
-                                        .bitmapConfig(Bitmap.Config.ARGB_8888).crossfade(120).build(),
+                                        .bitmapConfig(Bitmap.Config.ARGB_8888).crossfade(100).build(),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -185,21 +197,26 @@ fun RiloExploreDrawer(
                         }
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(title, color = RiloColors.TextPrimary, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(title, color = RiloColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(4.dp))
                         if (authorProfile != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("粉丝 ${fmtStat(authorProfile.followerCount)}", color = RiloColors.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("获赞 ${fmtStat(authorProfile.totalFavorited)}", color = RiloColors.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                if (authorProfile.awemeCount > 0) Text("作品 ${authorProfile.awemeCount}", color = RiloColors.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("粉丝 ${fmtStat(authorProfile.followerCount)}", color = RiloColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("获赞 ${fmtStat(authorProfile.totalFavorited)}", color = RiloColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                if (items.isNotEmpty()) {
+                                    val span = if (earliestDateLabel.isNotBlank()) " · 最早 $earliestDateLabel" else ""
+                                    Text("已载 ${items.size} 条$span", color = RiloColors.TextMuted, fontSize = 12.sp)
+                                }
                             }
                             if (authorProfile.signature.isNotBlank()) {
                                 Spacer(Modifier.height(2.dp))
-                                Text(authorProfile.signature.replace("\n", " "), color = RiloColors.TextMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(authorProfile.signature.replace("\n", " "), color = RiloColors.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         } else if (isMixMode) {
                             val totalHint = displayItems.firstOrNull()?.mixTotalEpisodes?.takeIf { it > 0 } ?: displayItems.size
-                            Text("已加载 ${displayItems.size} 集${if (totalHint > displayItems.size) " / 共约 $totalHint 集" else ""} · 播完自动连播下一集", color = RiloColors.TextSecondary, fontSize = 14.sp)
+                            Text("已加载 ${displayItems.size} 集${if (totalHint > displayItems.size) " / 共约 $totalHint 集" else ""} · 播完自动连播", color = RiloColors.TextSecondary, fontSize = 13.sp)
+                        } else {
+                            Text("正在同步作者资料与作品...", color = RiloColors.TextMuted, fontSize = 13.sp)
                         }
                     }
                 }
@@ -208,28 +225,51 @@ fun RiloExploreDrawer(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         HeaderActionPill("从第 1 集开始播", primary = true) {
                             val asc = items.sortedBy { if (it.mixCurrentEpisode > 0) it.mixCurrentEpisode else Int.MAX_VALUE }
-                            onSelect(asc, 0)
+                            onSelect(asc, 0, false)
                         }
                         HeaderActionPill(if (mixAscending) "顺序：正序 ↑" else "顺序：倒序 ↓", primary = false) {
                             mixAscending = !mixAscending
                         }
                     }
-                } else {
-                    Text("方向键选片 · 确认播放 · 返回退出", color = RiloColors.TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                } else if (!isMixMode && displayItems.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        HeaderActionPill(if (authorEarliestFirst) "排序：最早优先 ↑" else "排序：最新优先 ↓", primary = authorEarliestFirst) {
+                            authorEarliestFirst = !authorEarliestFirst
+                            focusedIdx = 0
+                        }
+                        if (hasMore && items.size < 120) {
+                            HeaderActionPill(if (isLoadingMore) "定位中..." else "定位更早 (+3页)", primary = false) {
+                                if (!isLoadingMore) onLoadEarlierBatch()
+                            }
+                        }
+                    }
                 }
             }
 
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1EFFFFFF)))
 
-            if (isLoading) {
-                Box(
-                    Modifier.fillMaxSize().focusRequester(emptyFocus).focusable(),
-                    contentAlignment = Alignment.Center
+            if (isLoading && displayItems.isEmpty()) {
+                // Instant 8-card skeleton grid (0ms progressive first-paint!)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.fillMaxSize().focusRequester(emptyFocus).focusable(),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        RiloNetworkBufferLoader(size = 24.dp)
-                        Text(if (isMixMode) "正在高速拉取合集剧集..." else "正在高速拉取作者作品...", color = RiloColors.TextSecondary, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    items(8) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF151922), RoundedCornerShape(14.dp))
+                                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(14.dp))
+                        ) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(Color(0xFF1D2330)))
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(Modifier.fillMaxWidth(0.85f).height(12.dp).background(Color(0xFF232A39), RoundedCornerShape(4.dp)))
+                                Box(Modifier.fillMaxWidth(0.55f).height(12.dp).background(Color(0xFF1C2230), RoundedCornerShape(4.dp)))
+                            }
+                        }
                     }
                 }
             } else if (!error.isNullOrBlank() && displayItems.isEmpty()) {
@@ -270,9 +310,9 @@ fun RiloExploreDrawer(
                             focusRequester = cardFocusMap.getOrPut(idx) { FocusRequester() },
                             onFocused = {
                                 focusedIdx = idx
-                                if (hasMore && !isLoadingMore && idx >= displayItems.size - 8) onLoadMore()
+                                if (!authorEarliestFirst && hasMore && !isLoadingMore && idx >= displayItems.size - 8) onLoadMore()
                             },
-                            onClick = { onSelect(displayItems, idx) }
+                            onClick = { onSelect(displayItems, idx, !isMixMode && authorEarliestFirst) }
                         )
                     }
                     if (hasMore || isLoadingMore) {
@@ -328,10 +368,10 @@ private fun HeaderActionPill(label: String, primary: Boolean, onClick: () -> Uni
                     onClick(); true
                 } else false
             }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 13.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -382,7 +422,6 @@ private fun ExploreGridCard(
                 } else false
             }
     ) {
-        // 16:10 Cover Thumbnail with overlays (downsampled 320x200 RGB_565 for 192MB heap safety)
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(Color(0xFF10131A))) {
             if (item.coverUrl.isNotBlank()) {
                 AsyncImage(
@@ -390,7 +429,7 @@ private fun ExploreGridCard(
                         .data(item.coverUrl)
                         .size(Size(320, 200))
                         .bitmapConfig(Bitmap.Config.RGB_565)
-                        .crossfade(120)
+                        .crossfade(100)
                         .build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -402,7 +441,6 @@ private fun ExploreGridCard(
                     Brush.verticalGradient(listOf(Color(0x44000000), Color.Transparent, Color(0xCC0A0C10)))
                 )
             )
-            // Top-left badge: Episode / Pinned / Mix
             Row(Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 when {
                     isMixMode -> MiniBadge("第 $epNum 集", if (isCurrent) RiloColors.CinemaRed else Color(0xCC121620))
@@ -411,13 +449,11 @@ private fun ExploreGridCard(
                 }
                 if (isCurrent) MiniBadge("播放中", RiloColors.CinemaRed)
             }
-            // Top-right duration
             if (item.durationMs > 0L) {
                 Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
                     MiniBadge(fmtDur(item.durationMs), Color(0xAA0B0D12))
                 }
             }
-            // Bottom overlay: Likes + Publish Date
             Row(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -431,7 +467,6 @@ private fun ExploreGridCard(
                 if (pub.isNotBlank()) Text(pub, color = Color(0xDDFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
         }
-        // Caption below cover (2 lines max)
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(
                 text = item.desc.ifBlank { if (isMixMode) "第 $epNum 集 · ${item.mixName}" else "@${item.authorName} 的作品" },

@@ -197,7 +197,7 @@ fun RiloSettingsDrawer(
                     }
                     DrawerCategory.PLAYBACK -> {
                         DrawerRow("播放倍速", "${settings.playbackSpeed}x", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.cyclePlaybackSpeed() }
-                        DrawerRow("播完自动连播", if (settings.autoAdvanceNext) "开启（切下一条）" else "单条循环") { viewModel.toggleAutoAdvance() }
+                        DrawerRow("播完自动连播", "‹ ${settings.autoplayMode.label} ›", onStepLeft = { viewModel.stepAutoplayMode(-1) }, onStepRight = { viewModel.stepAutoplayMode(1) }) { viewModel.stepAutoplayMode(1) }
                         DrawerRow("提前加载后续视频", if (settings.preloadEnabled) "开启" else "关闭") { viewModel.togglePreloadEnabled() }
                         if (settings.preloadEnabled) DrawerRow("预加载数量", "${settings.preloadCount} 条（磁盘缓存）") { viewModel.togglePreloadCount() }
                         SubSectionTitle("硬件解码与画面兼容")
@@ -236,6 +236,9 @@ fun RiloSettingsDrawer(
                         DrawerRow("弹幕显示区域", "‹ $areaLabel ›", onStepLeft = { viewModel.stepDanmakuArea(-1) }, onStepRight = { viewModel.stepDanmakuArea(1) }) { viewModel.stepDanmakuArea(1) }
                         DrawerRow("弹幕透明度", "‹ ${(settings.danmakuOpacity * 100).toInt()}% ›", onStepLeft = { viewModel.stepDanmakuOpacity(-1) }, onStepRight = { viewModel.stepDanmakuOpacity(1) }) { viewModel.stepDanmakuOpacity(1) }
                         DrawerRow("弹幕滚动速度", "‹ $speedLabel ›", onStepLeft = { viewModel.stepDanmakuSpeed(-1) }, onStepRight = { viewModel.stepDanmakuSpeed(1) }) { viewModel.stepDanmakuSpeed(1) }
+                        val offSec = settings.danmakuOffsetMs / 1000f
+                        val offLabel = if (settings.danmakuOffsetMs == 0) "0.0s（默认）" else String.format("%+.1fs", offSec)
+                        DrawerRow("弹幕时间偏移校准", "‹ $offLabel ›", onStepLeft = { viewModel.stepDanmakuOffset(-500) }, onStepRight = { viewModel.stepDanmakuOffset(500) }) { viewModel.stepDanmakuOffset(500) }
                         SubSectionTitle("界面与交互")
                         DrawerRow("切视频前 3 秒显示详情", if (settings.showDetailsOnSwitch) "开启" else "关闭") { viewModel.toggleShowDetailsOnSwitch() }
                         DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出") { viewModel.toggleConfirmOnExit() }

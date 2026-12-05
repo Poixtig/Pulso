@@ -106,10 +106,11 @@ class FeedPrebufferManager(
     private var activeKey: String? = null
     private var lastBatchKey: String? = null
     private val cachedKeys = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    private val inFlightKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     fun isCached(url: String?): Boolean = !url.isNullOrBlank() && cachedKeys.contains(cacheKeyFor(url))
     fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }
     fun prebufferQueue(urls: List<String>) {
-        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) }.take(3)
+        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) && !inFlightKeys.contains(cacheKeyFor(it)) }.take(3)
         if (clean.isEmpty()) return
         val batchKey = clean.joinToString("|") { cacheKeyFor(it) }
         val cleanKeys = clean.map { cacheKeyFor(it) }
@@ -119,14 +120,19 @@ class FeedPrebufferManager(
         activeJob = scope.launch(Dispatchers.IO) {
             for (u in clean) {
                 val k = cacheKeyFor(u)
+                if (!inFlightKeys.add(k)) continue
                 activeKey = k
                 val t0 = System.currentTimeMillis()
-                val res = runCatching {
-                    val ds = cacheDataSourceFactory.createDataSourceForDownloading()
-                    val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(1536L * 1024L).build()
-                    val w = CacheWriter(ds, spec, null, null)
-                    activeWriter = w
-                    w.cache()
+                val res = try {
+                    runCatching {
+                        val ds = cacheDataSourceFactory.createDataSourceForDownloading()
+                        val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(1536L * 1024L).build()
+                        val w = CacheWriter(ds, spec, null, null)
+                        activeWriter = w
+                        w.cache()
+                    }
+                } finally {
+                    inFlightKeys.remove(k)
                 }
                 val dt = System.currentTimeMillis() - t0
                 if (res.isSuccess) {

@@ -43,7 +43,7 @@ object DouyinStreamParser {
     fun parseDanmakuSegment(reader: Reader, startMs: Long, endMs: Long): StreamDanmakuSegment {
         var sc = -1
         val out = ArrayList<TimelineDanmaku>(48)
-        JsonReader(reader).use { r ->
+        JsonReader(java.io.BufferedReader(reader, 16384)).use { r ->
             r.isLenient = true
             if (r.peek() != JsonToken.BEGIN_OBJECT) return StreamDanmakuSegment(-1, startMs, endMs, emptyList())
             r.beginObject()
@@ -90,7 +90,7 @@ object DouyinStreamParser {
         var nextCur = 0
         var hasMore = false
         val out = ArrayList<String>(24)
-        JsonReader(reader).use { r ->
+        JsonReader(java.io.BufferedReader(reader, 16384)).use { r ->
             r.isLenient = true
             if (r.peek() != JsonToken.BEGIN_OBJECT) return StreamCommentsResult(-1, emptyList())
             r.beginObject()
@@ -133,7 +133,7 @@ object DouyinStreamParser {
         var totalFav = 0L
         var awemeCount = 0
         var foundUser = false
-        JsonReader(reader).use { r ->
+        JsonReader(java.io.BufferedReader(reader, 16384)).use { r ->
             r.isLenient = true
             if (r.peek() != JsonToken.BEGIN_OBJECT) return null
             r.beginObject()
@@ -172,7 +172,7 @@ object DouyinStreamParser {
         var nextCur = 0L
         var hasMore = false
         val items = ArrayList<ShortVideoItem>(20)
-        JsonReader(reader).use { r ->
+        JsonReader(java.io.BufferedReader(reader, 16384)).use { r ->
             r.isLenient = true
             if (r.peek() != JsonToken.BEGIN_OBJECT) return StreamAwemePage(-1, emptyList(), 0L, false)
             r.beginObject()
