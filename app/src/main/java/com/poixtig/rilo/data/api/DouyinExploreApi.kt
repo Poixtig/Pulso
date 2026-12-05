@@ -271,6 +271,11 @@ object DouyinExploreApi {
                         if (stage == 1) return ExplorePageResult(emptyList(), errorHint = lastErr, lastPageMs = dt, httpCode = resp.code)
                         return@use
                     }
+                    if (contentLen == 0L) {
+                        lastErr = "${label}返回空响应（请检查登录态或稍后重试）"
+                        RiloDiagnostics.log("Explore", "$label empty200 ${dt}ms stage=$stage sign=$signMode")
+                        return@use
+                    }
                     val stream = resp.body?.charStream() ?: return@use
                     val page = DouyinStreamParser.parseAwemeListPage(stream, qPref, cPref, cursorKey)
                     RiloDiagnostics.log("Explore", "$label ok ${dt}ms http=${resp.code} sc=${page.statusCode} gzip=$isGzip wireKb=$wireKb proto=$proto len=$contentLen items=${page.items.size} hasMore=${page.hasMore} nextCur=${page.nextCursor} sign=$signMode")
@@ -309,41 +314,9 @@ object DouyinExploreApi {
         secUid: String,
         maxCursor: Long = 0L,
         qPref: VideoQualityPref = VideoQualityPref.AUTO,
-        cPref: VideoCodecPref = VideoCodecPref.AUTO,
-        pageCount: Int = 35
+        cPref: VideoCodecPref = VideoCodecPref.AUTO
     ): ExplorePageResult = withContext(Dispatchers.IO) {
         if (secUid.isBlank()) return@withContext ExplorePageResult(emptyList(), errorHint = "当前视频缺少作者 ID")
-        val primary = executeProtectedAwemeList(
-            label = "AuthorPost",
-            path = "/aweme/v1/web/aweme/post/",
-            cursorKey = "max_cursor",
-            buildPairs = { webid, msToken, verifyFp ->
-                commonPairs(webid, msToken, verifyFp).apply {
-                    add("sec_user_id" to secUid)
-                    add("max_cursor" to maxCursor.toString())
-                    add("locate_query" to "false")
-                    add("show_live_replay_strategy" to "1")
-                    add("need_time_list" to if (maxCursor == 0L) "1" else "0")
-                    add("time_list_query" to "0")
-                    add("whale_cut_token" to "")
-                    add("cut_version" to "1")
-                    add("count" to pageCount.toString())
-                    add("publish_video_strategy_type" to "2")
-                }
-            },
-            referer = "${DouyinEndpoints.baseOrigin()}/user/$secUid",
-            httpClient = httpClient,
-            webBridge = webBridge,
-            sessionManager = sessionManager,
-            qPref = qPref,
-            cPref = cPref,
-            emptyHint = { sc ->
-                if (maxCursor > 0L) "未登录状态下仅支持查看第一页作品，登录后可浏览全部作品"
-                else "该作者暂无公开视频作品（sc=$sc）"
-            }
-        )
-        if (primary.items.isNotEmpty() || pageCount <= 20) return@withContext primary
-        RiloDiagnostics.log("Explore", "AuthorPost count=$pageCount empty/err, fallback count=20")
         executeProtectedAwemeList(
             label = "AuthorPost",
             path = "/aweme/v1/web/aweme/post/",
@@ -358,7 +331,7 @@ object DouyinExploreApi {
                     add("time_list_query" to "0")
                     add("whale_cut_token" to "")
                     add("cut_version" to "1")
-                    add("count" to "20")
+                    add("count" to "18")
                     add("publish_video_strategy_type" to "2")
                 }
             },
@@ -408,7 +381,10 @@ object DouyinExploreApi {
         res.copy(nextCursor = nextCur)
     }
 
-    /** Dual-channel Douyin like/unlike write API: native signed POST -> WebView fetch fallback. */
+    /**
+     * Session-safe WebView-only digg commit: NEVER sends raw unsigned OkHttp POST to digg,
+     * which would trigger Douyin bd_ticket_guard to revoke the user's login session!
+     */
     suspend fun commitDigg(
         httpClient: OkHttpClient,
         webBridge: DouyinWebBridge,
@@ -423,78 +399,282 @@ object DouyinExploreApi {
             RiloDiagnostics.log("Action", "Digg blocked guest aweme=${awemeId.takeLast(6)}")
             return@withContext DiggResult(false, channel = "guest", message = "请先登录后再点赞", needLogin = true)
         }
-        val t0 = System.currentTimeMillis()
+        val t1 = System.currentTimeMillis()
         val webid = sessionManager.getOrCreateWebId()
         val msToken = sessionManager.resolveMsToken(ck)
         val verifyFp = DouyinWebSign.pickVerifyFp(ck)
-        val uifid = DouyinWebSign.extractCookieValue(ck, "UIFID")
-            ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
-        val csrfToken = DouyinWebSign.extractCookieValue(ck, "tt_csrf_token").orEmpty()
-        val path = "/aweme/v1/web/commit/item/digg/"
         val pairs = commonPairs(webid, msToken, verifyFp).apply {
             add("aweme_id" to awemeId)
             add("item_type" to "0")
             add("type" to if (digg) "1" else "0")
         }
-        val signed = if (!uifid.isNullOrBlank()) {
-            DouyinWebSign.signProtectedUrl(path, pairs, uifid)
-        } else {
-            DouyinWebSign.signUnprotectedUrl(path, pairs)
+        val relUrl = "/aweme/v1/web/commit/item/digg/?" + pairs.joinToString("&") { (k, v) ->
+            "${java.net.URLEncoder.encode(k, "UTF-8")}=${java.net.URLEncoder.encode(v, "UTF-8")}"
         }
-        val emptyBody = ByteArray(0).toRequestBody(null)
-        val rb = Request.Builder()
-            .url(signed.fullUrl)
-            .post(emptyBody)
-            .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
-            .header("Referer", "${DouyinEndpoints.baseOrigin()}/video/$awemeId")
-            .header("Origin", DouyinEndpoints.baseOrigin())
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Accept-Language", "zh-CN,zh;q=0.9")
-            .header("Sec-Fetch-Site", "same-origin")
-            .header("Sec-Fetch-Mode", "cors")
-            .header("Sec-Fetch-Dest", "empty")
-            .header("Cookie", ck)
-        if (csrfToken.isNotBlank()) rb.header("x-secsdk-csrf-token", csrfToken)
-        signed.extraHeaders.forEach { (k, v) -> rb.header(k, v) }
-
-        var nativeErr = "HTTP 异常"
-        try {
-            httpClient.newCall(rb.build()).execute().use { resp ->
-                val dt = System.currentTimeMillis() - t0
-                val bodyStr = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
-                val sc = runCatching { org.json.JSONObject(bodyStr).optInt("status_code", -1) }.getOrNull()
-                if (resp.isSuccessful && sc == 0) {
-                    RiloDiagnostics.log("Action", "Digg ok channel=native http=${resp.code} sc=0 digg=$digg dt=${dt}ms aweme=${awemeId.takeLast(6)}")
-                    return@withContext DiggResult(true, channel = "native")
-                }
-                nativeErr = "http=${resp.code} sc=${sc ?: -1}"
-                RiloDiagnostics.log("Action", "Digg native fail $nativeErr dt=${dt}ms aweme=${awemeId.takeLast(6)} body=${bodyStr.take(80)}")
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            nativeErr = e.javaClass.simpleName
-            RiloDiagnostics.log("Action", "Digg native err $nativeErr aweme=${awemeId.takeLast(6)}")
-        }
-
-        // Channel 2: Lightweight WebView POST fetch fallback
-        val t1 = System.currentTimeMillis()
-        val relUrl = signed.fullUrl.removePrefix(DouyinEndpoints.baseOrigin())
         val wvRes = runCatching { webBridge.executePostFetch(relUrl, ck) }.getOrNull()
-        val dt2 = System.currentTimeMillis() - t1
+        val dt = System.currentTimeMillis() - t1
         if (!wvRes.isNullOrBlank()) {
             val parts = wvRes.split("|", limit = 2)
             val httpCode = parts.getOrNull(0)?.toIntOrNull() ?: 0
             val wvBody = parts.getOrNull(1).orEmpty()
             val sc = runCatching { org.json.JSONObject(wvBody).optInt("status_code", -1) }.getOrNull()
             if (httpCode in 200..299 && sc == 0) {
-                RiloDiagnostics.log("Action", "Digg ok channel=webview http=$httpCode sc=0 digg=$digg dt=${dt2}ms aweme=${awemeId.takeLast(6)}")
+                RiloDiagnostics.log("Action", "Digg ok channel=webview http=$httpCode sc=0 digg=$digg dt=${dt}ms aweme=${awemeId.takeLast(6)}")
                 return@withContext DiggResult(true, channel = "webview")
             }
-            RiloDiagnostics.log("Action", "Digg webview fail http=$httpCode sc=${sc ?: -1} dt=${dt2}ms aweme=${awemeId.takeLast(6)} body=${wvBody.take(80)}")
-            return@withContext DiggResult(false, channel = "webview", message = "点赞被风控拦截（$nativeErr / wv=$httpCode）")
+            RiloDiagnostics.log("Action", "Digg webview fail http=$httpCode sc=${sc ?: -1} dt=${dt}ms aweme=${awemeId.takeLast(6)} body=${wvBody.take(80)}")
+            val msg = if (sc == 8) "登录态已过期，请按菜单键重新扫码登录" else "点赞提交受限（sc=${sc ?: -1}）"
+            return@withContext DiggResult(false, channel = "webview", message = msg, needLogin = (sc == 8))
         }
-        RiloDiagnostics.log("Action", "Digg webview timeout dt=${dt2}ms aweme=${awemeId.takeLast(6)}")
-        DiggResult(false, channel = "webview", message = "点赞提交失败（$nativeErr），请稍后重试")
+        RiloDiagnostics.log("Action", "Digg webview timeout dt=${dt}ms aweme=${awemeId.takeLast(6)}")
+        DiggResult(false, channel = "webview", message = "点赞请求超时，请稍后重试")
+    }
+
+    data class SearchUsersResult(
+        val users: List<SearchUserItem>,
+        val nextCursor: Int = 0,
+        val hasMore: Boolean = false,
+        val errorHint: String? = null
+    )
+
+    suspend fun fetchRichComments(
+        httpClient: OkHttpClient,
+        sessionManager: DouyinSessionManager,
+        awemeId: String,
+        cursor: Int = 0,
+        count: Int = 20
+    ): StreamRichCommentsPage = withContext(Dispatchers.IO) {
+        if (awemeId.isBlank()) return@withContext StreamRichCommentsPage(-1, emptyList())
+        if (cursor == 0) {
+            RiloExploreCache.getCommentsPage0(awemeId)?.let { cached ->
+                RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=0 count=${cached.comments.size} cache_hit=true dt=0ms")
+                return@withContext cached
+            }
+        }
+        val t0 = System.currentTimeMillis()
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val webid = sessionManager.getOrCreateWebId()
+        val msToken = sessionManager.resolveMsToken(ck)
+        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        val pairs = commonPairs(webid, msToken, verifyFp).apply {
+            add("aweme_id" to awemeId)
+            add("cursor" to cursor.toString())
+            add("count" to count.toString())
+            add("item_type" to "0")
+        }
+        val signed = DouyinWebSign.signUnprotectedUrl("/aweme/v1/web/comment/list/", pairs)
+        val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", TAG_EXPLORE)
+        try {
+            httpClient.newCall(req).execute().use { resp ->
+                val dt = System.currentTimeMillis() - t0
+                if (!resp.isSuccessful) {
+                    RiloDiagnostics.log("Comments", "list fail aweme=${awemeId.takeLast(6)} cur=$cursor http=${resp.code} dt=${dt}ms")
+                    return@withContext StreamRichCommentsPage(-1, emptyList())
+                }
+                val stream = resp.body?.charStream() ?: return@withContext StreamRichCommentsPage(-1, emptyList())
+                val page = DouyinStreamParser.parseRichComments(stream)
+                if (cursor == 0 && page.statusCode == 0) RiloExploreCache.putCommentsPage0(awemeId, page)
+                RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} cache_hit=false dt=${dt}ms")
+                page
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            RiloDiagnostics.log("Comments", "list err aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
+            StreamRichCommentsPage(-1, emptyList())
+        }
+    }
+
+    suspend fun fetchCommentReplies(
+        httpClient: OkHttpClient,
+        sessionManager: DouyinSessionManager,
+        awemeId: String,
+        commentId: String,
+        cursor: Int = 0,
+        count: Int = 10
+    ): StreamRichCommentsPage = withContext(Dispatchers.IO) {
+        if (awemeId.isBlank() || commentId.isBlank()) return@withContext StreamRichCommentsPage(-1, emptyList())
+        val t0 = System.currentTimeMillis()
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val webid = sessionManager.getOrCreateWebId()
+        val msToken = sessionManager.resolveMsToken(ck)
+        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        val pairs = commonPairs(webid, msToken, verifyFp).apply {
+            add("item_id" to awemeId)
+            add("comment_id" to commentId)
+            add("cursor" to cursor.toString())
+            add("count" to count.toString())
+            add("item_type" to "0")
+        }
+        val signed = DouyinWebSign.signUnprotectedUrl("/aweme/v1/web/comment/list/reply/", pairs)
+        val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", TAG_EXPLORE)
+        try {
+            httpClient.newCall(req).execute().use { resp ->
+                val dt = System.currentTimeMillis() - t0
+                if (!resp.isSuccessful) {
+                    RiloDiagnostics.log("Comments", "reply fail cid=${commentId.takeLast(6)} http=${resp.code} dt=${dt}ms")
+                    return@withContext StreamRichCommentsPage(-1, emptyList())
+                }
+                val stream = resp.body?.charStream() ?: return@withContext StreamRichCommentsPage(-1, emptyList())
+                val page = DouyinStreamParser.parseRichComments(stream)
+                RiloDiagnostics.log("Comments", "reply aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt}ms")
+                page
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            RiloDiagnostics.log("Comments", "reply err cid=${commentId.takeLast(6)} ${e.javaClass.simpleName}")
+            StreamRichCommentsPage(-1, emptyList())
+        }
+    }
+
+    suspend fun fetchHotSearch(httpClient: OkHttpClient, sessionManager: DouyinSessionManager): List<String> = withContext(Dispatchers.IO) {
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val webid = sessionManager.getOrCreateWebId()
+        val msToken = sessionManager.resolveMsToken(ck)
+        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        val pairs = commonPairs(webid, msToken, verifyFp).apply {
+            add("detail_list" to "1")
+            add("source" to "6")
+        }
+        val signed = DouyinWebSign.signUnprotectedUrl("/aweme/v1/web/hot/search/list/", pairs)
+        val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/", TAG_EXPLORE)
+        runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                val arr = org.json.JSONObject(body).optJSONObject("data")?.optJSONArray("word_list") ?: return@use emptyList()
+                val out = ArrayList<String>(16)
+                for (i in 0 until minOf(arr.length(), 16)) {
+                    val w = arr.optJSONObject(i)?.optString("word").orEmpty().trim()
+                    if (w.isNotBlank()) out.add(w)
+                }
+                out
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchSearchSuggest(httpClient: OkHttpClient, sessionManager: DouyinSessionManager, keyword: String): List<String> = withContext(Dispatchers.IO) {
+        if (keyword.isBlank()) return@withContext emptyList()
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val webid = sessionManager.getOrCreateWebId()
+        val msToken = sessionManager.resolveMsToken(ck)
+        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        val pairs = commonPairs(webid, msToken, verifyFp).apply {
+            add("keyword" to keyword)
+            add("source" to "aweme_video_web")
+            add("from_group_id" to "")
+        }
+        val signed = DouyinWebSign.signUnprotectedUrl("/aweme/v1/web/search/sug/", pairs)
+        val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/", TAG_EXPLORE)
+        runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                val arr = org.json.JSONObject(body).optJSONArray("sug_list") ?: return@use emptyList()
+                val out = ArrayList<String>(10)
+                for (i in 0 until minOf(arr.length(), 10)) {
+                    val w = arr.optJSONObject(i)?.optString("content").orEmpty().trim()
+                    if (w.isNotBlank()) out.add(w)
+                }
+                out
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun searchVideos(
+        httpClient: OkHttpClient,
+        webBridge: DouyinWebBridge,
+        sessionManager: DouyinSessionManager,
+        keyword: String,
+        offset: Int = 0,
+        tab: String = "general",
+        qPref: VideoQualityPref = VideoQualityPref.AUTO,
+        cPref: VideoCodecPref = VideoCodecPref.AUTO
+    ): ExplorePageResult = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val webid = sessionManager.getOrCreateWebId()
+        val msToken = sessionManager.resolveMsToken(ck)
+        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        val uifid = DouyinWebSign.extractCookieValue(ck, "UIFID") ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
+        val path = if (tab == "video") "/aweme/v1/web/search/item/" else "/aweme/v1/web/general/search/single/"
+        val pairs = commonPairs(webid, msToken, verifyFp).apply {
+            add("search_channel" to if (tab == "video") "aweme_video_web" else "aweme_general")
+            add("keyword" to keyword)
+            add("search_source" to "normal_search")
+            add("query_correct_type" to "1")
+            add("is_filter_search" to "0")
+            add("offset" to offset.toString())
+            add("count" to "15")
+        }
+        val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
+        else DouyinWebSign.signUnprotectedUrl(path, pairs)
+        val referer = "${DouyinEndpoints.baseOrigin()}/search/${java.net.URLEncoder.encode(keyword, "UTF-8")}"
+        val req = buildOkHttpRequest(signed.fullUrl, ck, referer, TAG_EXPLORE, signed.extraHeaders)
+        try {
+            httpClient.newCall(req).execute().use { resp ->
+                val dt = System.currentTimeMillis() - t0
+                if (!resp.isSuccessful) {
+                    RiloDiagnostics.log("Search", "tab=$tab q=$keyword fail http=${resp.code} dt=${dt}ms")
+                    return@withContext ExplorePageResult(emptyList(), errorHint = "搜索请求受限 (HTTP ${resp.code})")
+                }
+                val stream = resp.body?.charStream() ?: return@withContext ExplorePageResult(emptyList(), errorHint = "搜索响应为空")
+                val page = DouyinStreamParser.parseSearchVideosPage(stream, qPref, cPref)
+                RiloDiagnostics.log("Search", "tab=$tab q=$keyword count=${page.items.size} sc=${page.statusCode} dt=${dt}ms")
+                ExplorePageResult(page.items, page.nextCursor, page.hasMore, if (page.items.isEmpty()) "未找到相关视频" else null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            RiloDiagnostics.log("Search", "tab=$tab q=$keyword err ${e.javaClass.simpleName}")
+            ExplorePageResult(emptyList(), errorHint = "搜索网络异常：${e.message?.take(40) ?: "请重试"}")
+        }
+    }
+
+    suspend fun searchUsers(
+        httpClient: OkHttpClient,
+        webBridge: DouyinWebBridge,
+        sessionManager: DouyinSessionManager,
+        keyword: String,
+        offset: Int = 0
+    ): SearchUsersResult = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val webid = sessionManager.getOrCreateWebId()
+        val msToken = sessionManager.resolveMsToken(ck)
+        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        val uifid = DouyinWebSign.extractCookieValue(ck, "UIFID") ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
+        val path = "/aweme/v1/web/discover/search/"
+        val pairs = commonPairs(webid, msToken, verifyFp).apply {
+            add("search_channel" to "aweme_user_web")
+            add("keyword" to keyword)
+            add("search_source" to "normal_search")
+            add("query_correct_type" to "1")
+            add("offset" to offset.toString())
+            add("count" to "15")
+        }
+        val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
+        else DouyinWebSign.signUnprotectedUrl(path, pairs)
+        val referer = "${DouyinEndpoints.baseOrigin()}/search/${java.net.URLEncoder.encode(keyword, "UTF-8")}"
+        val req = buildOkHttpRequest(signed.fullUrl, ck, referer, TAG_EXPLORE, signed.extraHeaders)
+        try {
+            httpClient.newCall(req).execute().use { resp ->
+                val dt = System.currentTimeMillis() - t0
+                if (!resp.isSuccessful) {
+                    RiloDiagnostics.log("Search", "tab=user q=$keyword fail http=${resp.code} dt=${dt}ms")
+                    return@withContext SearchUsersResult(emptyList(), errorHint = "用户搜索受限 (HTTP ${resp.code})")
+                }
+                val stream = resp.body?.charStream() ?: return@withContext SearchUsersResult(emptyList(), errorHint = "搜索响应为空")
+                val page = DouyinStreamParser.parseSearchUsersPage(stream)
+                RiloDiagnostics.log("Search", "tab=user q=$keyword count=${page.users.size} sc=${page.statusCode} dt=${dt}ms")
+                SearchUsersResult(page.users, page.nextCursor, page.hasMore, if (page.users.isEmpty()) "未找到匹配用户" else null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            RiloDiagnostics.log("Search", "tab=user q=$keyword err ${e.javaClass.simpleName}")
+            SearchUsersResult(emptyList(), errorHint = "搜索网络异常")
+        }
     }
 }

@@ -13,6 +13,45 @@ data class StreamAwemePage(
     val hasMore: Boolean
 )
 
+data class CommentItem(
+    val cid: String,
+    val text: String,
+    val userNickname: String,
+    val avatarUrl: String = "",
+    val diggCount: Long = 0L,
+    val createTimeSec: Long = 0L,
+    val ipLabel: String = "",
+    val isAuthor: Boolean = false,
+    val isAuthorDigged: Boolean = false,
+    val isTop: Boolean = false,
+    val replyTotal: Int = 0,
+    val imageThumbUrl: String = "",
+    val imageFullUrl: String = ""
+)
+
+data class StreamRichCommentsPage(
+    val statusCode: Int,
+    val comments: List<CommentItem>,
+    val nextCursor: Int = 0,
+    val hasMore: Boolean = false,
+    val total: Long = 0L
+)
+
+data class SearchUserItem(
+    val secUid: String,
+    val nickname: String,
+    val avatarUrl: String = "",
+    val followerCount: Long = 0L,
+    val signature: String = ""
+)
+
+data class StreamSearchUsersPage(
+    val statusCode: Int,
+    val users: List<SearchUserItem>,
+    val nextCursor: Int = 0,
+    val hasMore: Boolean = false
+)
+
 data class StreamCommentsResult(
     val statusCode: Int,
     val comments: List<String>,
@@ -501,4 +540,231 @@ object DouyinStreamParser {
         JsonToken.NULL -> { r.nextNull(); false }
         else -> { r.skipValue(); false }
     }
+
+    fun parseRichComments(reader: Reader): StreamRichCommentsPage {
+        var sc = -1
+        var nextCur = 0
+        var hasMore = false
+        var total = 0L
+        val out = ArrayList<CommentItem>(24)
+        JsonReader(java.io.BufferedReader(reader, 16384)).use { r ->
+            r.isLenient = true
+            if (r.peek() != JsonToken.BEGIN_OBJECT) return StreamRichCommentsPage(-1, emptyList())
+            r.beginObject()
+            while (r.hasNext()) {
+                when (r.nextName()) {
+                    "status_code" -> sc = nextIntSafe(r, -1)
+                    "cursor" -> nextCur = nextIntSafe(r, 0)
+                    "has_more" -> hasMore = nextBoolOrIntSafe(r)
+                    "total" -> total = nextLongSafe(r, 0L)
+                    "comments" -> {
+                        if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                            r.beginArray()
+                            while (r.hasNext()) {
+                                if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                                    readRichComment(r)?.let { out.add(it) }
+                                } else r.skipValue()
+                            }
+                            r.endArray()
+                        } else r.skipValue()
+                    }
+                    else -> r.skipValue()
+                }
+            }
+            r.endObject()
+        }
+        return StreamRichCommentsPage(sc, out, nextCur, hasMore, total)
+    }
+
+    private fun readRichComment(r: JsonReader): CommentItem? {
+        var cid = ""
+        var text = ""
+        var nick = ""
+        var avatar = ""
+        var digg = 0L
+        var createTime = 0L
+        var ipLabel = ""
+        var isAuthor = false
+        var isAuthorDigged = false
+        var isTop = false
+        var replyTotal = 0
+        var imgThumb = ""
+        var imgFull = ""
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "cid" -> cid = nextStringSafe(r)
+                "text" -> text = nextStringSafe(r).trim()
+                "digg_count" -> digg = nextLongSafe(r, 0L)
+                "create_time" -> createTime = nextLongSafe(r, 0L)
+                "ip_label" -> ipLabel = nextStringSafe(r).trim()
+                "is_author_digged" -> isAuthorDigged = nextBoolOrIntSafe(r)
+                "stick_position" -> if (nextIntSafe(r, 0) > 0) isTop = true
+                "reply_comment_total" -> replyTotal = nextIntSafe(r, 0)
+                "label_text" -> {
+                    val lt = nextStringSafe(r)
+                    if (lt.contains("作者")) isAuthor = true
+                }
+                "user" -> {
+                    if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                        r.beginObject()
+                        while (r.hasNext()) {
+                            when (r.nextName()) {
+                                "nickname" -> nick = nextStringSafe(r)
+                                "avatar_thumb" -> avatar = readFirstUrlFromObj(r)
+                                else -> r.skipValue()
+                            }
+                        }
+                        r.endObject()
+                    } else r.skipValue()
+                }
+                "image_list" -> {
+                    if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                        r.beginArray()
+                        while (r.hasNext()) {
+                            if (r.peek() == JsonToken.BEGIN_OBJECT && imgThumb.isBlank()) {
+                                r.beginObject()
+                                while (r.hasNext()) {
+                                    when (r.nextName()) {
+                                        "medium_url" -> if (imgThumb.isBlank()) imgThumb = readFirstUrlFromObj(r) else r.skipValue()
+                                        "origin_url" -> if (imgFull.isBlank()) imgFull = readFirstUrlFromObj(r) else r.skipValue()
+                                        else -> r.skipValue()
+                                    }
+                                }
+                                r.endObject()
+                            } else r.skipValue()
+                        }
+                        r.endArray()
+                    } else r.skipValue()
+                }
+                else -> r.skipValue()
+            }
+        }
+        r.endObject()
+        if (imgThumb.isBlank() && imgFull.isNotBlank()) imgThumb = imgFull
+        if (imgFull.isBlank() && imgThumb.isNotBlank()) imgFull = imgThumb
+        if (cid.isBlank() && text.isBlank() && imgThumb.isBlank()) return null
+        return CommentItem(cid, text, nick, avatar, digg, createTime, ipLabel, isAuthor, isAuthorDigged, isTop, replyTotal, imgThumb, imgFull)
+    }
+
+    fun parseSearchVideosPage(
+        reader: Reader,
+        qPref: VideoQualityPref,
+        cPref: VideoCodecPref
+    ): StreamAwemePage {
+        var sc = -1
+        var nextCur = 0L
+        var hasMore = false
+        val out = ArrayList<ShortVideoItem>(20)
+        JsonReader(java.io.BufferedReader(reader, 16384)).use { r ->
+            r.isLenient = true
+            if (r.peek() != JsonToken.BEGIN_OBJECT) return StreamAwemePage(-1, emptyList(), 0L, false)
+            r.beginObject()
+            while (r.hasNext()) {
+                when (r.nextName()) {
+                    "status_code" -> sc = nextIntSafe(r, -1)
+                    "cursor" -> nextCur = nextLongSafe(r, 0L)
+                    "has_more" -> hasMore = nextBoolOrIntSafe(r)
+                    "data" -> {
+                        if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                            r.beginArray()
+                            while (r.hasNext()) {
+                                if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                                    r.beginObject()
+                                    while (r.hasNext()) {
+                                        when (r.nextName()) {
+                                            "aweme_info" -> {
+                                                if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                                                    readAwemeItem(r, qPref, cPref)?.let { out.add(it) }
+                                                } else r.skipValue()
+                                            }
+                                            else -> r.skipValue()
+                                        }
+                                    }
+                                    r.endObject()
+                                } else r.skipValue()
+                            }
+                            r.endArray()
+                        } else r.skipValue()
+                    }
+                    "aweme_list" -> {
+                        if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                            r.beginArray()
+                            while (r.hasNext()) {
+                                if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                                    readAwemeItem(r, qPref, cPref)?.let { out.add(it) }
+                                } else r.skipValue()
+                            }
+                            r.endArray()
+                        } else r.skipValue()
+                    }
+                    else -> r.skipValue()
+                }
+            }
+            r.endObject()
+        }
+        return StreamAwemePage(sc, out, nextCur, hasMore)
+    }
+
+    fun parseSearchUsersPage(reader: Reader): StreamSearchUsersPage {
+        var sc = -1
+        var nextCur = 0
+        var hasMore = false
+        val out = ArrayList<SearchUserItem>(20)
+        JsonReader(java.io.BufferedReader(reader, 16384)).use { r ->
+            r.isLenient = true
+            if (r.peek() != JsonToken.BEGIN_OBJECT) return StreamSearchUsersPage(-1, emptyList())
+            r.beginObject()
+            while (r.hasNext()) {
+                when (r.nextName()) {
+                    "status_code" -> sc = nextIntSafe(r, -1)
+                    "cursor" -> nextCur = nextIntSafe(r, 0)
+                    "has_more" -> hasMore = nextBoolOrIntSafe(r)
+                    "user_list" -> {
+                        if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                            r.beginArray()
+                            while (r.hasNext()) {
+                                if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                                    r.beginObject()
+                                    while (r.hasNext()) {
+                                        when (r.nextName()) {
+                                            "user_info" -> {
+                                                if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                                                    var secUid = ""
+                                                    var nick = ""
+                                                    var avatar = ""
+                                                    var followers = 0L
+                                                    var sig = ""
+                                                    r.beginObject()
+                                                    while (r.hasNext()) {
+                                                        when (r.nextName()) {
+                                                            "sec_uid" -> secUid = nextStringSafe(r)
+                                                            "nickname" -> nick = nextStringSafe(r)
+                                                            "signature" -> sig = nextStringSafe(r).trim()
+                                                            "follower_count" -> followers = nextLongSafe(r, 0L)
+                                                            "avatar_thumb" -> avatar = readFirstUrlFromObj(r)
+                                                            else -> r.skipValue()
+                                                        }
+                                                    }
+                                                    r.endObject()
+                                                    if (secUid.isNotBlank()) out.add(SearchUserItem(secUid, nick, avatar, followers, sig))
+                                                } else r.skipValue()
+                                            }
+                                            else -> r.skipValue()
+                                        }
+                                    }
+                                    r.endObject()
+                                } else r.skipValue()
+                            }
+                            r.endArray()
+                        } else r.skipValue()
+                    }
+                    else -> r.skipValue()
+                }
+            }
+            r.endObject()
+        }
+        return StreamSearchUsersPage(sc, out, nextCur, hasMore)
+    }
+
 }

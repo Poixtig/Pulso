@@ -25,6 +25,7 @@ object RiloExploreCache {
     private val authorListCache = LruCache<String, Entry<CachedExploreList>>(16)
     private val mixListCache = LruCache<String, Entry<CachedExploreList>>(16)
     private val danmakuSegCache = LruCache<String, Entry<StreamDanmakuSegment>>(40)
+    private val commentsPage0Cache = LruCache<String, Entry<StreamRichCommentsPage>>(8)
 
     @Volatile var lastPrefetchMs: Long = 0L
     @Volatile var prefetchBackoffUntilMs: Long = 0L
@@ -78,10 +79,22 @@ object RiloExploreCache {
         }
     }
 
+    fun getCommentsPage0(awemeId: String): StreamRichCommentsPage? {
+        val e = commentsPage0Cache.get(awemeId) ?: return null
+        return if (System.currentTimeMillis() < e.expireAtMs) e.value else { commentsPage0Cache.remove(awemeId); null }
+    }
+
+    fun putCommentsPage0(awemeId: String, page: StreamRichCommentsPage) {
+        if (awemeId.isNotBlank() && page.statusCode == 0) {
+            commentsPage0Cache.put(awemeId, Entry(page, System.currentTimeMillis() + PAGE_TTL_MS))
+        }
+    }
+
     fun clearAll() {
         profileCache.evictAll()
         authorListCache.evictAll()
         mixListCache.evictAll()
         danmakuSegCache.evictAll()
+        commentsPage0Cache.evictAll()
     }
 }

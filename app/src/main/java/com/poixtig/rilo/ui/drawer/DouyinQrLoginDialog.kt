@@ -215,7 +215,7 @@ fun DouyinQrLoginDialog(
                             runCatching {
                                 val bytes = Base64.decode(clean, Base64.DEFAULT)
                                 val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                if (bmp != null) {
+                                if (bmp != null && bmp.width >= 160 && bmp.height >= 160) {
                                     uiScope.launch {
                                         qrBitmap = bmp.asImageBitmap()
                                         lastQrHash = h
