@@ -620,7 +620,7 @@ class FeedViewModel(
             var pagesLoaded = 0
             while (pagesLoaded < 3 && _screenState.value.exploreHasMore && _screenState.value.exploreItems.size < 120 && exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
                 if (pagesLoaded > 0) delay(450L)
-                val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrElse { break }
+                val page = runCatching { com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref) }.getOrNull() ?: break
                 if (page.items.isEmpty()) {
                     _screenState.value = _screenState.value.copy(exploreHasMore = false)
                     break
