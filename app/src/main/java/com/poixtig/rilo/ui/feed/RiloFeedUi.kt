@@ -48,6 +48,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -126,6 +128,9 @@ data class FeedScreenState(
     val isDownloadingUpdate: Boolean = false,
     val updateProgress: Int = 0,
     val isCheckingAuth: Boolean = false,
+    val likeChargeProgress: Float = 0f,
+    val likePulseLiked: Boolean? = null,
+    val isTempDoubleSpeed: Boolean = false,
     val isCheckingUpdate: Boolean = false,
     val infoDialogTitle: String? = null,
     val infoDialogBody: String? = null,
@@ -269,7 +274,7 @@ class FeedViewModel(
         }
     }
 
-    fun nextVideo() {
+    fun nextVideo() { resetTempDoubleSpeedIfActive();
         val s = _screenState.value
         if (s.items.isEmpty()) { loadMore(resetQueue = true); return }
         val n = s.currentIndex + 1
@@ -282,7 +287,7 @@ class FeedViewModel(
         }
     }
 
-    fun previousVideo() {
+    fun previousVideo() { resetTempDoubleSpeedIfActive();
         val s = _screenState.value
         val p = s.currentIndex - 1
         if (p in s.items.indices) playAt(p, s.items[p]) else showToast("已经是第一条视频")
@@ -544,29 +549,49 @@ class FeedViewModel(
         authorAutoLoadJob?.cancel()
         val curState = _screenState.value
         if (!curState.exploreHasMore || curState.exploreIsMix || exploreTargetId != targetId) return
-        val maxItems = 240
-        val maxPages = 13
+        val knownTotal = curState.exploreAuthorProfile?.awemeCount ?: 0
+        val isRegularAuthor = knownTotal in 1..400
+        val maxItems = if (isRegularAuthor) 420 else 240
+        val maxPages = if (isRegularAuthor) 15 else 8
         if (curState.exploreItems.size >= maxItems) {
             _screenState.value = curState.copy(isAutoLoadingExplore = false, exploreAutoLoadCapped = true)
-            val total = curState.exploreAuthorProfile?.awemeCount ?: 0
-            RiloDiagnostics.log("Explore", "author_auto_load(${curState.exploreItems.size}/$total, capped=true)")
+            RiloDiagnostics.log("Explore", "author_load_speed(pages=0, total_items=${curState.exploreItems.size}, total_ms=0, gzip=true, capped=true)")
             return
         }
         _screenState.value = curState.copy(isAutoLoadingExplore = true, exploreAutoLoadCapped = false)
         authorAutoLoadJob = scope.launch(Dispatchers.IO) {
+            val tStart = System.currentTimeMillis()
             val s = preferences.settings.value
             var pages = 0
             var capped = false
+            var lastGzip = false
+            var lastWireKb = -1L
+            var lastProto = ""
+            var consecutiveErrors = 0
+            var nextDelayMs = 120L
             while (pages < maxPages && exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
                 val stNow = _screenState.value
                 if (!stNow.exploreHasMore) break
-                if (stNow.exploreItems.size >= maxItems) { capped = true; break }
-                delay(400L)
+                val liveTotal = stNow.exploreAuthorProfile?.awemeCount ?: knownTotal
+                val effMaxItems = if (liveTotal in 1..400) 420 else 240
+                if (stNow.exploreItems.size >= effMaxItems) { capped = true; break }
+                delay(nextDelayMs)
                 if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
                 val page = runCatching {
-                    com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref)
-                }.getOrNull() ?: break
+                    com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref, pageCount = 35)
+                }.getOrNull()
                 if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
+                if (page == null || page.httpCode == 403 || page.httpCode == 429) {
+                    consecutiveErrors++
+                    if (consecutiveErrors > 2) break
+                    nextDelayMs = when (consecutiveErrors) { 1 -> 600L; else -> 1500L }
+                    continue
+                }
+                consecutiveErrors = 0
+                lastGzip = page.isGzip
+                lastWireKb = page.wireKb
+                lastProto = page.protocol
+                nextDelayMs = if (page.lastPageMs >= 1500L) 250L else 120L
                 if (page.items.isEmpty()) {
                     val curItems = _screenState.value.exploreItems
                     com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, curItems, exploreNextCursor, false)
@@ -579,14 +604,14 @@ class FeedViewModel(
                 com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, merged, exploreNextCursor, page.hasMore)
                 _screenState.value = _screenState.value.copy(exploreItems = merged, exploreHasMore = page.hasMore)
                 pages++
-                if (merged.size >= maxItems && page.hasMore) { capped = true; break }
+                if (merged.size >= effMaxItems && page.hasMore) { capped = true; break }
             }
             if (pages >= maxPages && _screenState.value.exploreHasMore) capped = true
             if (exploreTargetId == targetId) {
                 val finalItems = _screenState.value.exploreItems
-                val total = _screenState.value.exploreAuthorProfile?.awemeCount ?: 0
+                val totalMs = System.currentTimeMillis() - tStart
                 _screenState.value = _screenState.value.copy(isAutoLoadingExplore = false, exploreAutoLoadCapped = capped)
-                RiloDiagnostics.log("Explore", "author_auto_load(${finalItems.size}/$total, capped=$capped, pages=$pages)")
+                RiloDiagnostics.log("Explore", "author_load_speed(pages=$pages, total_items=${finalItems.size}, total_ms=$totalMs, gzip=$lastGzip, wire_kb=$lastWireKb, proto=$lastProto, capped=$capped)")
             }
         }
     }
@@ -837,6 +862,70 @@ class FeedViewModel(
     fun confirmExit() { _screenState.value = _screenState.value.copy(showExitDialog = false); onRequestExitApp() }
     fun switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; playerHost.pauseForBackground(); _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null); closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
     fun manualRefreshPool() { dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel); closeDrawer(); showToast("正在刷新推荐池..."); loadMore(resetQueue = true) }
+    private var likePulseJob: Job? = null
+    private var savedBaseSpeedBeforeTemp2x: Float = 1.0f
+
+    fun setLikeChargeProgress(p: Float) {
+        val c = p.coerceIn(0f, 1f)
+        if (_screenState.value.likeChargeProgress != c) {
+            _screenState.value = _screenState.value.copy(likeChargeProgress = c)
+        }
+    }
+
+    fun toggleTempDoubleSpeed() {
+        val st = _screenState.value
+        if (st.isTempDoubleSpeed) {
+            val restore = savedBaseSpeedBeforeTemp2x
+            playerHost.applySpeed(restore)
+            _screenState.value = st.copy(isTempDoubleSpeed = false)
+            showToast("已恢复 ${if (restore == 1.0f) "1.0x" else "${restore}x"} 播放")
+            RiloDiagnostics.log("Action", "Temp2x OFF restore=$restore")
+        } else {
+            savedBaseSpeedBeforeTemp2x = preferences.settings.value.playbackSpeed
+            playerHost.applySpeed(2.0f)
+            _screenState.value = st.copy(isTempDoubleSpeed = true)
+            showToast("已开启 2.0x 倍速（再次双击右键恢复）")
+            RiloDiagnostics.log("Action", "Temp2x ON base=$savedBaseSpeedBeforeTemp2x")
+        }
+    }
+
+    fun resetTempDoubleSpeedIfActive() {
+        if (_screenState.value.isTempDoubleSpeed) {
+            playerHost.applySpeed(savedBaseSpeedBeforeTemp2x)
+            _screenState.value = _screenState.value.copy(isTempDoubleSpeed = false)
+        }
+    }
+
+    fun toggleLikeCurrentVideo(app: com.poixtig.rilo.RiloApp) {
+        val st = _screenState.value
+        val cur = st.currentItem ?: return
+        val targetLike = !cur.isLiked
+        val newCount = (cur.likeCount + if (targetLike) 1L else -1L).coerceAtLeast(0L)
+        // Optimistic UI update
+        val updatedItems = st.items.map {
+            if (it.awemeId == cur.awemeId) it.copy(isLiked = targetLike, likeCount = newCount) else it
+        }
+        _screenState.value = st.copy(items = updatedItems, likeChargeProgress = 0f, likePulseLiked = targetLike)
+        likePulseJob?.cancel()
+        likePulseJob = scope.launch { delay(900L); _screenState.value = _screenState.value.copy(likePulseLiked = null) }
+        showToast(if (targetLike) "已点赞 ❤️" else "已取消点赞")
+
+        scope.launch {
+            val res = com.poixtig.rilo.data.api.DouyinExploreApi.commitDigg(
+                app.httpClient, app.webBridge, app.sessionManager, cur.awemeId, targetLike
+            )
+            if (!res.success) {
+                // Rollback optimistic update
+                val nowSt = _screenState.value
+                val rolledBack = nowSt.items.map {
+                    if (it.awemeId == cur.awemeId) it.copy(isLiked = cur.isLiked, likeCount = cur.likeCount) else it
+                }
+                _screenState.value = nowSt.copy(items = rolledBack)
+                showToast(res.message.ifBlank { "点赞失败，已恢复原状态" })
+            }
+        }
+    }
+
     fun cyclePlaybackSpeed() {
         val list = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
         val cur = preferences.settings.value.playbackSpeed
@@ -914,12 +1003,50 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
 
     val cur = screenState.currentItem
     val tint = remember(cur?.awemeId) { AmbientColorExtractor.sideTintFor(cur?.awemeId.orEmpty()) }
+    val keyScope = rememberCoroutineScope()
+    var centerDownAt by remember { mutableStateOf(0L) }
+    var centerLongFired by remember { mutableStateOf(false) }
+    var centerHoldJob by remember { mutableStateOf<Job?>(null) }
+    var lastRightTapMs by remember { mutableStateOf(0L) }
+    var rightWasLongSeek by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize()
             .background(Brush.horizontalGradient(listOf(tint, RiloColors.Obsidian, RiloColors.Obsidian, tint)))
             .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = ev.nativeKeyEvent.keyCode
+                // Handle KeyUp for Center (short-press pause vs long-press like) and Right (double-tap 2x vs long-press seek)
+                if (ev.type == KeyEventType.KeyUp) {
+                    if (!hasModalOverlay && !isPausedQuickBar && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
+                        centerHoldJob?.cancel()
+                        centerHoldJob = null
+                        viewModel.setLikeChargeProgress(0f)
+                        val fired = centerLongFired
+                        centerLongFired = false
+                        val heldMs = if (centerDownAt > 0L) System.currentTimeMillis() - centerDownAt else 0L
+                        centerDownAt = 0L
+                        if (!fired && heldMs in 1L..449L) {
+                            viewModel.togglePlayPause()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (!hasModalOverlay && !isPausedQuickBar && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        if (!rightWasLongSeek) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastRightTapMs in 40L..350L) {
+                                lastRightTapMs = 0L
+                                viewModel.toggleTempDoubleSpeed()
+                            } else {
+                                lastRightTapMs = now
+                            }
+                        } else {
+                            lastRightTapMs = 0L
+                        }
+                        rightWasLongSeek = false
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_BACK) {
                     if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
                     if (isPausedQuickBar) { viewModel.togglePlayPause(); return@onPreviewKeyEvent true }
@@ -937,8 +1064,30 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> { viewModel.nextVideo(); true }
                     KeyEvent.KEYCODE_DPAD_UP -> { viewModel.previousVideo(); true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { viewModel.togglePlayPause(); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { viewModel.seekStep(true, ev.nativeKeyEvent.repeatCount); true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        if (ev.nativeKeyEvent.repeatCount == 0) {
+                            centerDownAt = System.currentTimeMillis()
+                            centerLongFired = false
+                            centerHoldJob?.cancel()
+                            centerHoldJob = keyScope.launch {
+                                delay(180L)
+                                val steps = 9
+                                for (sIdx in 1..steps) {
+                                    viewModel.setLikeChargeProgress(sIdx.toFloat() / steps.toFloat())
+                                    delay(30L)
+                                }
+                                centerLongFired = true
+                                val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
+                                viewModel.toggleLikeCurrentVideo(app)
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (ev.nativeKeyEvent.repeatCount > 0) rightWasLongSeek = true
+                        viewModel.seekStep(true, ev.nativeKeyEvent.repeatCount)
+                        true
+                    }
                     KeyEvent.KEYCODE_DPAD_LEFT -> { viewModel.seekStep(false, ev.nativeKeyEvent.repeatCount); true }
                     else -> false
                 }
@@ -1115,6 +1264,54 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 42.dp)
             )
         }
+        if (screenState.isTempDoubleSpeed && !isPausedQuickBar && !hasModalOverlay) {
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 26.dp)
+                    .background(Color(0xCC12161E), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(Modifier.size(7.dp).background(RiloColors.CinemaRed, CircleShape))
+                Text("2.0x 倍速中 · 双击右键恢复", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        if (screenState.likeChargeProgress > 0f || screenState.likePulseLiked != null) {
+            val charge = screenState.likeChargeProgress
+            val pulsed = screenState.likePulseLiked
+            val pulseScale by animateFloatAsState(
+                targetValue = if (pulsed != null) 1.18f else 0.96f + charge * 0.14f,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                label = "like_pulse_scale"
+            )
+            Box(
+                Modifier.align(Alignment.Center).scale(pulseScale)
+                    .size(96.dp)
+                    .background(Color(0xCC11151C), CircleShape)
+                    .border(2.5.dp, if (pulsed == true || charge > 0f) RiloColors.CinemaRed else Color(0x66FFFFFF), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (pulsed == false) "♡" else "♥",
+                        color = if (pulsed == false) Color(0xCCFFFFFF) else RiloColors.CinemaRed,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = when {
+                            pulsed == true -> "已点赞"
+                            pulsed == false -> "已取消"
+                            else -> "长按点赞"
+                        },
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
         if (isPausedQuickBar && cur != null) {
             QuickPauseActionBar(
                 item = cur,
@@ -1126,7 +1323,6 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onCycleAutoplay = { viewModel.stepAutoplayMode(1) },
-                onSettings = { viewModel.openDrawer() },
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 36.dp)
             )
         }
@@ -1231,7 +1427,6 @@ private fun QuickPauseActionBar(
     onMix: () -> Unit,
     onToggleDanmaku: () -> Unit,
     onCycleAutoplay: () -> Unit,
-    onSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val resumeFocus = remember { FocusRequester() }
@@ -1250,7 +1445,7 @@ private fun QuickPauseActionBar(
         if (item.mixId.isNotBlank()) QuickBarChip("合集剧集", primary = false, modifier = Modifier, onClick = onMix)
         QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
         if (showAutoplayDirection) QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
-        QuickBarChip("更多设置", primary = false, modifier = Modifier, onClick = onSettings)
+
     }
 }
 

@@ -396,6 +396,17 @@ class DouyinWebBridge(private val appContext: Context) {
         return res?.takeIf { it.length >= 24 }
     }
 
+    /** Lightweight POST fetch inside mounted 1x1 WebView for write-API (digg) 403 fallback. */
+    suspend fun executePostFetch(relativeUrl: String, cookieHeader: String): String? {
+        if (!ensureWarmedUp(cookieHeader)) return null
+        val id = seq.getAndIncrement()
+        val def = CompletableDeferred<String>()
+        pending[id] = def
+        val js = "(function(){try{fetch(" + JSONObject.quote(relativeUrl) + ",{method:'POST',credentials:'include',headers:{'Accept':'application/json, text/plain, */*'}}).then(function(r){return r.text().then(function(t){window.RiloBridge.onResult(" + id + ",r.status+'|'+t.slice(0,240));});}).catch(function(e){window.RiloBridge.onResult(" + id + ",'0|'+String(e));});}catch(e){window.RiloBridge.onResult(" + id + ",'0|'+String(e));}})();"
+        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+        return withTimeoutOrNull(4_000L) { def.await() }
+    }
+
     private fun destroyInternal() {
         pending.values.forEach { it.cancel() }; pending.clear()
         webView?.let { wv -> (wv.parent as? android.view.ViewGroup)?.removeView(wv); wv.destroy() }
