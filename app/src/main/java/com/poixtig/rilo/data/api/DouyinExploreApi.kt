@@ -487,6 +487,7 @@ object DouyinExploreApi {
 
     suspend fun fetchCommentReplies(
         httpClient: OkHttpClient,
+        webBridge: DouyinWebBridge,
         sessionManager: DouyinSessionManager,
         awemeId: String,
         commentId: String,
@@ -495,10 +496,19 @@ object DouyinExploreApi {
     ): StreamRichCommentsPage = withContext(Dispatchers.IO) {
         if (awemeId.isBlank() || commentId.isBlank()) return@withContext StreamRichCommentsPage(-1, emptyList())
         val t0 = System.currentTimeMillis()
-        val ck = sessionManager.buildEffectiveCookieHeader()
+        var ck = sessionManager.buildEffectiveCookieHeader()
         val webid = sessionManager.getOrCreateWebId()
         val msToken = sessionManager.resolveMsToken(ck)
         val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        var uifid = DouyinWebSign.extractCookieValue(ck, "UIFID")
+            ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
+        if (uifid.isNullOrBlank()) {
+            webBridge.ensureWarmedUp(ck)
+            ck = sessionManager.buildEffectiveCookieHeader()
+            uifid = DouyinWebSign.extractCookieValue(ck, "UIFID")
+                ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
+        }
+        val path = "/aweme/v1/web/comment/list/reply/"
         val pairs = commonPairs(webid, msToken, verifyFp).apply {
             add("item_id" to awemeId)
             add("comment_id" to commentId)
@@ -506,26 +516,43 @@ object DouyinExploreApi {
             add("count" to count.toString())
             add("item_type" to "0")
         }
-        val signed = DouyinWebSign.signUnprotectedUrl("/aweme/v1/web/comment/list/reply/", pairs)
-        val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", TAG_EXPLORE)
+        val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
+        else DouyinWebSign.signUnprotectedUrl(path, pairs)
+        val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", TAG_EXPLORE, signed.extraHeaders)
         try {
             httpClient.newCall(req).execute().use { resp ->
                 val dt = System.currentTimeMillis() - t0
-                if (!resp.isSuccessful) {
-                    RiloDiagnostics.log("Comments", "reply fail cid=${commentId.takeLast(6)} http=${resp.code} dt=${dt}ms")
-                    return@withContext StreamRichCommentsPage(-1, emptyList())
+                val clen = resp.body?.contentLength() ?: -1L
+                if (resp.isSuccessful && clen != 0L) {
+                    val stream = resp.body?.charStream()
+                    if (stream != null) {
+                        val page = runCatching { DouyinStreamParser.parseRichComments(stream) }.getOrNull()
+                        if (page != null && (page.statusCode == 0 || page.comments.isNotEmpty())) {
+                            RiloDiagnostics.log("Comments", "reply ok channel=native aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt}ms")
+                            return@withContext page
+                        }
+                    }
                 }
-                val stream = resp.body?.charStream() ?: return@withContext StreamRichCommentsPage(-1, emptyList())
-                val page = DouyinStreamParser.parseRichComments(stream)
-                RiloDiagnostics.log("Comments", "reply aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt}ms")
-                page
+                RiloDiagnostics.log("Comments", "reply native empty/fail cid=${commentId.takeLast(6)} http=${resp.code} clen=$clen dt=${dt}ms, trying webview")
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            RiloDiagnostics.log("Comments", "reply err cid=${commentId.takeLast(6)} ${e.javaClass.simpleName}")
-            StreamRichCommentsPage(-1, emptyList())
+            RiloDiagnostics.log("Comments", "reply native err cid=${commentId.takeLast(6)} ${e.javaClass.simpleName}, trying webview")
         }
+        val t1 = System.currentTimeMillis()
+        val relUrl = signed.fullUrl.removePrefix(DouyinEndpoints.baseOrigin())
+        val wvBody = runCatching { webBridge.executeXhr(relUrl, "GET", null, ck) }.getOrNull()
+        val dt2 = System.currentTimeMillis() - t1
+        if (!wvBody.isNullOrBlank()) {
+            val page = runCatching { DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody)) }.getOrNull()
+            if (page != null) {
+                RiloDiagnostics.log("Comments", "reply ok channel=webview aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt2}ms")
+                return@withContext page
+            }
+        }
+        RiloDiagnostics.log("Comments", "reply exhausted cid=${commentId.takeLast(6)} dt=${System.currentTimeMillis() - t0}ms")
+        StreamRichCommentsPage(-1, emptyList())
     }
 
     suspend fun fetchHotSearch(httpClient: OkHttpClient, sessionManager: DouyinSessionManager): List<String> = withContext(Dispatchers.IO) {

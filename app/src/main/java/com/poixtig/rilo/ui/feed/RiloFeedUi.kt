@@ -357,9 +357,8 @@ class FeedViewModel(
     fun seekStep(forward: Boolean, repeat: Int) {
         val rawDurMs = playerHost.uiState.value.durationMs.takeIf { it > 0L } ?: (_screenState.value.currentItem?.durationMs ?: 60_000L)
         val durSec = (rawDurMs / 1000f).coerceAtLeast(10f)
-        val maxStepSec = (durSec * 0.018f).coerceIn(2.5f, 15.0f)
-        val slope = ((maxStepSec - 1.0f) / 32f).coerceAtLeast(0.12f)
-        val stepSec = if (repeat == 0) 3.0f else (1.0f + repeat * slope).coerceIn(1.0f, maxStepSec)
+        val maxStepSec = (durSec * 0.025f).coerceIn(3.0f, 15.0f)
+        val stepSec = (1.0f + (repeat / 2) * 1.0f).coerceIn(1.0f, maxStepSec)
         val step = (stepSec * 1000f).toLong()
         val lvl = when { stepSec >= maxStepSec * 0.65f -> 3; stepSec >= 2.2f -> 2; else -> 1 }
         val now = System.currentTimeMillis()
@@ -878,7 +877,7 @@ class FeedViewModel(
         val loading = com.poixtig.rilo.ui.drawer.ReplyThreadState(expanded = true, isLoading = true)
         _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to loading))
         scope.launch(Dispatchers.IO) {
-            val page = com.poixtig.rilo.data.api.DouyinExploreApi.fetchCommentReplies(app.httpClient, app.sessionManager, awemeId, comment.cid, 0, 10)
+            val page = com.poixtig.rilo.data.api.DouyinExploreApi.fetchCommentReplies(app.httpClient, app.webBridge, app.sessionManager, awemeId, comment.cid, 0, 10)
             if (commentTargetAwemeId != awemeId) return@launch
             val updated = com.poixtig.rilo.ui.drawer.ReplyThreadState(
                 replies = page.comments,
@@ -898,7 +897,7 @@ class FeedViewModel(
         val awemeId = commentTargetAwemeId
         _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to curThread.copy(isLoading = true)))
         scope.launch(Dispatchers.IO) {
-            val page = com.poixtig.rilo.data.api.DouyinExploreApi.fetchCommentReplies(app.httpClient, app.sessionManager, awemeId, comment.cid, curThread.nextCursor, 10)
+            val page = com.poixtig.rilo.data.api.DouyinExploreApi.fetchCommentReplies(app.httpClient, app.webBridge, app.sessionManager, awemeId, comment.cid, curThread.nextCursor, 10)
             if (commentTargetAwemeId != awemeId) return@launch
             val seen = curThread.replies.map { it.cid }.toHashSet()
             val merged = curThread.replies + page.comments.filter { it.cid !in seen }
@@ -1229,6 +1228,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     var centerHoldJob by remember { mutableStateOf<Job?>(null) }
     var lastLeftTapMs by remember { mutableStateOf(0L) }
     var leftWasLongSeek by remember { mutableStateOf(false) }
+    var lastRightTapMs by remember { mutableStateOf(0L) }
+    var rightWasLongSeek by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize()
             .background(Brush.horizontalGradient(listOf(tint, RiloColors.Obsidian, RiloColors.Obsidian, tint)))
@@ -1250,7 +1251,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     if (!hasModalOverlay && !isPausedQuickBar && code == KeyEvent.KEYCODE_DPAD_LEFT) {
                         if (!leftWasLongSeek) {
                             val now = System.currentTimeMillis()
-                            if (now - lastLeftTapMs in 40L..350L) {
+                            if (lastLeftTapMs > 0L && (now - lastLeftTapMs) in 40L..600L) {
                                 lastLeftTapMs = 0L
                                 viewModel.toggleTempDoubleSpeed()
                             } else {
@@ -1260,6 +1261,21 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             lastLeftTapMs = 0L
                         }
                         leftWasLongSeek = false
+                        return@onPreviewKeyEvent true
+                    }
+                    if (!hasModalOverlay && !isPausedQuickBar && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        if (!rightWasLongSeek) {
+                            val now = System.currentTimeMillis()
+                            if (lastRightTapMs > 0L && (now - lastRightTapMs) in 40L..600L) {
+                                lastRightTapMs = 0L
+                                viewModel.toggleDanmaku()
+                            } else {
+                                lastRightTapMs = now
+                            }
+                        } else {
+                            lastRightTapMs = 0L
+                        }
+                        rightWasLongSeek = false
                         return@onPreviewKeyEvent true
                     }
                     return@onPreviewKeyEvent false
@@ -1303,7 +1319,10 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        viewModel.seekStep(true, ev.nativeKeyEvent.repeatCount)
+                        if (ev.nativeKeyEvent.repeatCount > 0) {
+                            rightWasLongSeek = true
+                            viewModel.seekStep(true, ev.nativeKeyEvent.repeatCount - 1)
+                        }
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1513,6 +1532,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             QuickPauseActionBar(
                 item = cur,
                 danmakuEnabled = settings.danmakuEnabled,
+                isTempDoubleSpeed = screenState.isTempDoubleSpeed,
                 showAutoplayDirection = screenState.playContext != PlayContext.FEED,
                 autoplayShortLabel = settings.autoplayMode.shortLabel,
                 resumeFocus = resumeBtnFocus,
@@ -1522,6 +1542,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onLike = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.toggleLikeCurrentVideo(app) },
                 onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
+                onCancelTemp2x = { viewModel.toggleTempDoubleSpeed() },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onCycleAutoplay = { viewModel.stepAutoplayMode(1) },
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 32.dp)
@@ -1691,6 +1712,7 @@ private fun TopLeftSearchCircleButton(modifier: Modifier, onClick: () -> Unit) {
 private fun QuickPauseActionBar(
     item: ShortVideoItem,
     danmakuEnabled: Boolean,
+    isTempDoubleSpeed: Boolean,
     showAutoplayDirection: Boolean,
     autoplayShortLabel: String,
     resumeFocus: FocusRequester,
@@ -1700,6 +1722,7 @@ private fun QuickPauseActionBar(
     onLike: () -> Unit,
     onAuthor: () -> Unit,
     onMix: () -> Unit,
+    onCancelTemp2x: () -> Unit,
     onToggleDanmaku: () -> Unit,
     onCycleAutoplay: () -> Unit,
     modifier: Modifier = Modifier
@@ -1723,6 +1746,7 @@ private fun QuickPauseActionBar(
             modifier = Modifier.focusRequester(resumeFocus).focusProperties { left = searchBtnFocus },
             onClick = onResume
         )
+        if (isTempDoubleSpeed) QuickBarChip("恢复 1.0x", primary = false, modifier = Modifier, onClick = onCancelTemp2x)
         QuickBarChip(commentLabel, primary = false, modifier = Modifier, onClick = onComments)
         QuickBarChip(likeLabel, primary = false, modifier = Modifier, onClick = onLike)
         if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)

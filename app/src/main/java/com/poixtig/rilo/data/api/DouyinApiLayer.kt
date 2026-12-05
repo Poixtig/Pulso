@@ -404,7 +404,7 @@ class DouyinWebBridge(private val appContext: Context) {
         pending[id] = def
         val js = "(function(){try{fetch(" + JSONObject.quote(relativeUrl) + ",{method:'POST',credentials:'include',headers:{'Accept':'application/json, text/plain, */*'}}).then(function(r){return r.text().then(function(t){window.RiloBridge.onResult(" + id + ",r.status+'|'+t.slice(0,240));});}).catch(function(e){window.RiloBridge.onResult(" + id + ",'0|'+String(e));});}catch(e){window.RiloBridge.onResult(" + id + ",'0|'+String(e));}})();"
         withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
-        return withTimeoutOrNull(4_000L) { def.await() }
+        return withTimeoutOrNull(8_000L) { def.await() }
     }
 
     private fun destroyInternal() {
