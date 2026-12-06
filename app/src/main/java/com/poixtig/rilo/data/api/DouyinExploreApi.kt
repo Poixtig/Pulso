@@ -792,7 +792,7 @@ object DouyinExploreApi {
         if (html.length < 200) return emptyList()
         val out = ArrayList<DouyinLiveRoom>(20)
         val seen = HashSet<String>()
-        val rdRegex = Regex("<script[^>]*id="RENDER_DATA"[^>]*>([^<]+)</script>")
+        val rdRegex = Regex("""<script[^>]*id="RENDER_DATA"[^>]*>([^<]+)</script>""")
         val rdMatch = rdRegex.find(html)
         if (rdMatch != null) {
             val decoded = runCatching { java.net.URLDecoder.decode(rdMatch.groupValues[1], "UTF-8") }.getOrDefault("")
@@ -802,7 +802,7 @@ object DouyinExploreApi {
             }
         }
         if (out.isNotEmpty()) return out
-        val unescaped = html.replace("\"", """).replace("\\/", "/").replace("\u0026", "&")
+        val unescaped = html.replace("\\\"", "\"").replace("\\/", "/").replace("\\u0026", "&")
         val found2 = parseLiveRoomsFromArbitraryJson(unescaped)
         for (r in found2) if (seen.add(r.roomId)) out.add(r)
         return out
@@ -811,11 +811,18 @@ object DouyinExploreApi {
     private fun parseLiveRoomsFromArbitraryJson(text: String): List<DouyinLiveRoom> {
         val out = ArrayList<DouyinLiveRoom>(24)
         val seen = HashSet<String>()
-        val hlsRegex = Regex("https?://[^"'\\\s]+\.m3u8[^"'\\\s]*")
-        val flvRegex = Regex("https?://[^"'\\\s]+\.flv[^"'\\\s]*")
+        val hlsRegex = Regex("""https?://[^"'\\\s]+\.m3u8[^"'\\\s]*""")
+        val flvRegex = Regex("""https?://[^"'\\\s]+\.flv[^"'\\\s]*""")
+        val ridRegex1 = Regex(""""id_str"\s*:\s*"(\d+)"""")
+        val ridRegex2 = Regex(""""room_id"\s*:\s*"?(\d+)"?""")
+        val titleRegex = Regex(""""title"\s*:\s*"([^"]{1,60})"""")
+        val nickRegex = Regex(""""nickname"\s*:\s*"([^"]{1,40})"""")
+        val coverRegex = Regex(""""cover"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"""")
+        val avatarRegex = Regex(""""avatar_thumb"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"""")
+        val viewerRegex = Regex(""""display_short"\s*:\s*"([^"]{1,20})"""")
         var idx = 0
         while (idx < text.length && out.size < 24) {
-            val hit = text.indexOf(""stream_url"", idx)
+            val hit = text.indexOf("\"stream_url\"", idx)
             if (hit < 0) break
             val winStart = (hit - 1200).coerceAtLeast(0)
             val winEnd = (hit + 3200).coerceAtMost(text.length)
@@ -824,15 +831,15 @@ object DouyinExploreApi {
             val flv = flvRegex.findAll(chunk).map { it.value }.distinct().toList()
             val cands = (hls + flv).distinct()
             if (cands.isNotEmpty()) {
-                val rid = Regex(""id_str"\s*:\s*"(\d+)"").find(chunk)?.groupValues?.get(1)
-                    ?: Regex(""room_id"\s*:\s*"?(\d+)"?").find(chunk)?.groupValues?.get(1)
+                val rid = ridRegex1.find(chunk)?.groupValues?.get(1)
+                    ?: ridRegex2.find(chunk)?.groupValues?.get(1)
                     ?: "ssr_${out.size}"
                 if (seen.add(rid)) {
-                    val title = Regex(""title"\s*:\s*"([^"]{1,60})"").find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音热门直播" }
-                    val nick = Regex(""nickname"\s*:\s*"([^"]{1,40})"").find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音主播" }
-                    val cover = Regex(""cover"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"").find(chunk)?.groupValues?.get(1).orEmpty()
-                    val avatar = Regex(""avatar_thumb"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"").find(chunk)?.groupValues?.get(1).orEmpty()
-                    val viewers = Regex(""display_short"\s*:\s*"([^"]{1,20})"").find(chunk)?.groupValues?.get(1).orEmpty()
+                    val title = titleRegex.find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音热门直播" }
+                    val nick = nickRegex.find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音主播" }
+                    val cover = coverRegex.find(chunk)?.groupValues?.get(1).orEmpty()
+                    val avatar = avatarRegex.find(chunk)?.groupValues?.get(1).orEmpty()
+                    val viewers = viewerRegex.find(chunk)?.groupValues?.get(1).orEmpty()
                     out.add(DouyinLiveRoom(rid, title, nick, avatar, cover, viewers, cands.first(), cands.drop(1)))
                 }
             }
