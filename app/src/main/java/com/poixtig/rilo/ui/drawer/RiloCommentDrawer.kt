@@ -34,6 +34,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.poixtig.rilo.data.api.CommentItem
 import com.poixtig.rilo.ui.feed.DanmakuCleaner
+import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.theme.LocalRiloPalette
 import kotlinx.coroutines.delay
 
@@ -370,6 +371,10 @@ private fun RootCommentRow(
                         }
                     }
                     Text(timeIp, color = p.textMuted, fontSize = 10.5.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        HeartVectorIcon(color = p.textMuted, filled = false, size = 11.dp)
+                        Text(formatCommentNum(comment.diggCount), color = p.textMuted, fontSize = 10.5.sp)
+                    }
 
                 }
             }
@@ -445,6 +450,10 @@ private fun SubReplyRow(reply: CommentItem) {
                             overflow = TextOverflow.Ellipsis
                         )
                         if (reply.isAuthor) CommentBadge("作者", p.douyinRed)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        HeartVectorIcon(color = p.textMuted, filled = false, size = 10.dp)
+                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 10.sp)
                     }
 
                 }

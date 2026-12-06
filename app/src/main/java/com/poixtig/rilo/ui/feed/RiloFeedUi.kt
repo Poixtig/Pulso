@@ -93,6 +93,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.poixtig.rilo.ui.icons.CommentVectorIcon
 import com.poixtig.rilo.ui.icons.StarVectorIcon
+import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.icons.MenuVectorIcon
 import com.poixtig.rilo.ui.icons.PauseVectorIcon
 import com.poixtig.rilo.data.prefs.VideoCodecPref
@@ -781,7 +782,7 @@ class FeedViewModel(
         )
         if (cached != null) return
         commentJob = scope.launch(Dispatchers.IO) {
-            val page = com.poixtig.rilo.data.api.DouyinExploreApi.fetchRichComments(app.httpClient, app.sessionManager, cur.awemeId, 0, 20)
+            val page = com.poixtig.rilo.data.api.DouyinExploreApi.fetchRichComments(app.httpClient, app.webBridge, app.sessionManager, cur.awemeId, 0, 20)
             if (commentTargetAwemeId != cur.awemeId || !_screenState.value.commentDrawerOpen) return@launch
             commentNextCursor = page.nextCursor
             _screenState.value = _screenState.value.copy(
@@ -801,7 +802,7 @@ class FeedViewModel(
         if (awemeId.isBlank()) return
         _screenState.value = st.copy(isLoadingMoreComments = true)
         scope.launch(Dispatchers.IO) {
-            val page = com.poixtig.rilo.data.api.DouyinExploreApi.fetchRichComments(app.httpClient, app.sessionManager, awemeId, commentNextCursor, 20)
+            val page = com.poixtig.rilo.data.api.DouyinExploreApi.fetchRichComments(app.httpClient, app.webBridge, app.sessionManager, awemeId, commentNextCursor, 20)
             if (commentTargetAwemeId != awemeId || !_screenState.value.commentDrawerOpen) return@launch
             commentNextCursor = page.nextCursor
             val seen = _screenState.value.commentItems.map { it.cid }.toHashSet()
@@ -1544,6 +1545,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         } else {
                             Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
+                    // Read-only Like Count Display (pure counter on HUD rail, no broken click action)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
+                            HeartVectorIcon(RiloColors.CinemaRed, filled = true, size = 20.dp)
+                        }
+                        Text(formatCount(v.likeCount), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                     // Collect (vector star)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {

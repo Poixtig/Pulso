@@ -62,6 +62,7 @@ import coil.request.ImageRequest
 import coil.size.Size
 import com.poixtig.rilo.data.api.AuthorProfileInfo
 import com.poixtig.rilo.data.api.ShortVideoItem
+import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.delay
 
@@ -468,7 +469,14 @@ private fun ExploreGridCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Spacer(Modifier.width(1.dp))
+                Row(
+                    modifier = if (highlightLikes) Modifier.background(RiloColors.CinemaRed.copy(alpha = 0.85f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 2.dp) else Modifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HeartVectorIcon(Color.White, filled = true, size = 11.dp)
+                    Text(fmtStat(item.likeCount), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
                 val pub = fmtPubDate(item.createTimeSec)
                 if (pub.isNotBlank()) Text(pub, color = Color(0xDDFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }

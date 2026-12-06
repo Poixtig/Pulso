@@ -90,33 +90,42 @@ object RiloUpdater {
         val allCands = buildManifestCandidates()
         val proxyCands = allCands.filter { it.first.startsWith("国内镜像(") }
         val fallbackCands = allCands.filter { !it.first.startsWith("国内镜像(") }
+        val cacheBust = System.currentTimeMillis()
         val racedWinner = coroutineScope {
             val winner = CompletableDeferred<Pair<String, UpdateCheckOutcome>?>()
+            val wonFlag = java.util.concurrent.atomic.AtomicBoolean(false)
             val remaining = java.util.concurrent.atomic.AtomicInteger(proxyCands.size)
             val jobs = proxyCands.map { (label, url) ->
                 async(Dispatchers.IO) {
                     val r = runCatching {
-                        val req = Request.Builder().url(url).get().header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}").build()
+                        val bustedUrl = if (url.contains("?")) "$url&t=$cacheBust" else "$url?t=$cacheBust"
+                        val req = Request.Builder().url(bustedUrl).get()
+                            .header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}")
+                            .header("Cache-Control", "no-cache, no-store")
+                            .build()
                         client.newCall(req).execute().use { resp ->
                             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                             val obj = JSONObject(resp.body?.string().orEmpty())
-                            val tag = obj.optString("tag").trim()
-                            val ver = obj.optString("version").trim().ifBlank { obj.optString("versionName").trim() }.ifBlank { tag.removePrefix("v") }
-                            val notes = obj.optString("notes").ifBlank { "包含性能优化与问题修复。" }
-                            val apkName = obj.optString("apkName").ifBlank { "Rilo-$ver-tv-armeabi-v7a.apk" }
-                            val apkUrl = HttpUrl.Builder().scheme("https").host("github.com").encodedPath("/Poixtig/Rilo/releases/download/$tag/$apkName").build().toString()
-                            if (ver.isBlank() || apkUrl.isBlank()) throw IllegalStateException("版本字段缺失")
-                            val updateInfo = if (compareVersions(ver, BuildConfig.VERSION_NAME) > 0) UpdateReleaseInfo(tag, ver, notes, apkName, apkUrl, label) else null
+                            val ver = obj.optString("version").trim().ifBlank { obj.optString("versionName").trim() }.ifBlank { obj.optString("tag").trim().removePrefix("v") }
+                            val tag = obj.optString("tag").trim().takeIf { it.removePrefix("v") == ver } ?: "v$ver"
+                            val notes = obj.optString("notes").ifBlank { obj.optString("releaseNotes").ifBlank { "包含性能优化与问题修复。" } }
+                            val apkName = "Rilo-$ver-tv-armeabi-v7a.apk"
+                            val rawUrl = obj.optString("apkUrl").trim().takeIf { it.contains(ver) && it.endsWith(".apk") }
+                                ?: HttpUrl.Builder().scheme("https").host("github.com").encodedPath("/Poixtig/Rilo/releases/download/$tag/$apkName").build().toString()
+                            if (ver.isBlank() || rawUrl.isBlank()) throw IllegalStateException("版本字段缺失")
+                            val updateInfo = if (compareVersions(ver, BuildConfig.VERSION_NAME) > 0) UpdateReleaseInfo(tag, ver, notes, apkName, rawUrl, label) else null
                             UpdateCheckOutcome(updateInfo, label, ver)
                         }
                     }
                     if (r.isSuccess) {
-                        val host = label.substringAfter("(").substringBefore(")")
-                        fastestProxyHost = host
-                        RiloDiagnostics.log("Update", "Fastest mirror won: $label remote=${r.getOrThrow().remoteVersion}")
-                        winner.complete(label to r.getOrThrow())
+                        if (wonFlag.compareAndSet(false, true)) {
+                            val host = label.substringAfter("(").substringBefore(")")
+                            fastestProxyHost = host
+                            RiloDiagnostics.log("Update", "Fastest mirror won: $label remote=${r.getOrThrow().remoteVersion}")
+                            winner.complete(label to r.getOrThrow())
+                        }
                     } else {
-                        if (remaining.decrementAndGet() == 0) winner.complete(null)
+                        if (remaining.decrementAndGet() == 0 && wonFlag.compareAndSet(false, true)) winner.complete(null)
                     }
                 }
             }

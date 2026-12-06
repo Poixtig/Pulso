@@ -439,6 +439,7 @@ object DouyinExploreApi {
 
     suspend fun fetchRichComments(
         httpClient: OkHttpClient,
+        webBridge: DouyinWebBridge,
         sessionManager: DouyinSessionManager,
         awemeId: String,
         cursor: Int = 0,
@@ -491,6 +492,25 @@ object DouyinExploreApi {
             } catch (e: Exception) {
                 RiloDiagnostics.log("Comments", "list err stage=$idx aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
             }
+        }
+        // Stage 2 fallback: WebView real bdms/a_bogus signed XHR GET when native signing gets empty 200 (clen=0)
+        try {
+            val relUrl = "$path?${DouyinWebSign.encodePairs(pairs)}"
+            val wvBody = webBridge.signedFetch(relUrl, "GET", null, ck)
+            val dt = System.currentTimeMillis() - t0
+            if (!wvBody.isNullOrBlank()) {
+                val page = DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody))
+                if (page.statusCode == 0 || page.comments.isNotEmpty()) {
+                    if (cursor == 0 && page.statusCode == 0) RiloExploreCache.putCommentsPage0(awemeId, page)
+                    RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} stage=webview dt=${dt}ms")
+                    return@withContext page
+                }
+            }
+            RiloDiagnostics.log("Comments", "list empty/fail stage=webview aweme=${awemeId.takeLast(6)} cur=$cursor len=${wvBody?.length ?: -1} dt=${dt}ms")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            RiloDiagnostics.log("Comments", "list err stage=webview aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
         }
         StreamRichCommentsPage(-1, emptyList())
     }

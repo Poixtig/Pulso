@@ -1,12 +1,12 @@
 {
-  "tag": "v2.1.0",
-  "version": "2.1.1",
-  "versionCode": 38,
-  "versionName": "2.1.0",
-  "apkName": "Rilo-2.1.0-tv-armeabi-v7a.apk",
+  "tag": "v2.1.2",
+  "version": "2.1.2",
+  "versionCode": 39,
+  "versionName": "2.1.2",
+  "apkName": "Rilo-2.1.2-tv-armeabi-v7a.apk",
   "releaseDate": "2026-12-06",
-  "releaseNotes": "### Rilo TV v2.1.0 全面重构更新日志（P0 全量修复 + 抖音原版图标/双色球动效 + 60fps 独立线程弹幕 + 极简底部暂停控制栏）\n- **修复视频流博主头像不显示**：补齐 `ShortVideoItem.authorAvatarUrl` 解析（优先 `avatar_thumb / avatar_medium`），右侧互动栏实时加载真实博主头像（限定 `96×96` `RGB_565` 低内存缓存）；\n- **修复视频解码失败 (`ERROR_CODE_DECODING_FAILED`)**：过滤电视硬件不兼容的 10-bit / HDR 码率，修复 `h264FallbackUrl` 与主线路重名导致降级失效的 Bug，解码报错时自动无缝切换 H.264 线路并续播；\n- **修复推荐流与账号脱节及高重复率**：已登录状态下推荐流（`ch=recommend`）同步优先走 WebView 签名桥与完整 Cookie 态，拉取绑定当前账号画像的个性化推荐；\n- **修复作者主页卡顿 8.8 秒**：彻底取消进主页自动连拉 6 页的循环，改为严格单页按需懒加载；\n- **重绘抖音官方原版风格图标与动效**：全新绘制深色底三层青红故障音符桌面图标与横版 TV Banner；彻底移除丑陋开屏动画（启动直进主视频流）；缓冲与快进动效全面重绘为抖音标志性红青双色小球交错动效与三色箭头脉冲；\n- **重构极简底部暂停控制栏**：移除原顶部杂乱三栏，参照 Brio 改为底部一体化极简控制条（左侧「继续播放 · 点赞 · 评论 · 作者主页 · 合集」，右侧「搜索 · 弹幕 · 设置」），观感清爽跟手；\n- **60fps 独立渲染线程弹幕引擎**：将弹幕层重构为独立高优先级 `HandlerThread` + `TextureView.lockHardwareCanvas()` + LRU 位图纹理缓存，根治 28fps 掉帧。",
-  "notes": "Rilo TV v2.1.1 更新日志：\n1. 恢复并重构暂停时的作品详情展示：仿 Brio 底部一体化暂停栏，清晰呈现博主真实头像、作者名、发布时间、完整视频文案、合集与分辨率/编码标签及实时播放进度条。\n2. 彻底移除所有失效的点赞按钮与红心图标（覆盖右侧互动栏、暂停控制栏、搜索卡片、作者/合集抽屉与评论区），界面更纯粹简洁。\n3. 重构弹幕渲染管线：弃用易产生双线性模糊与帧率撕裂的 TextureView Bitmap 方案，回归主窗口 VSync 同步的硬件 RenderNode 原生矢量绘制，移除高开销阴影模糊着色器改用锐利双层描边并像素对齐，彻底解决弹幕模糊与帧率不匹配问题。",
-  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v2.1.1/Rilo-2.1.1-tv-armeabi-v7a.apk",
+  "notes": "Rilo TV v2.1.2 更新日志：\n1. 修复评论区加载失败（http=200 clen=0）：在原生签名接口被风控返回空包时，自动降级走 WebView 实时签名桥（signedFetch）拉取评论列表，恢复稳定加载。\n2. 恢复全站只读点赞计数显示：视频右侧 HUD 悬浮栏、搜索卡片、作者/合集卡片与评论区重新展示点赞数量，同时保持移除暂停栏中易超时的失效点赞按钮。\n3. 修复应用内更新推旧包与重复触发问题：彻底同步 latest.json 的 tag/apkName/apkUrl 字段，新增镜像防缓存时间戳与单胜者锁，杜绝反复推送旧版本。\n4. 优化加载与快进动效流畅度：重写 RiloBrandMotion 为纯绘制阶段零重组动画，移除电视 GPU 掉帧元凶 BlendMode.Screen 离屏合成与逐帧 Path 分配。\n5. 全新「小电视 × 抖音音符」原创图标与纯图形居中横版封面：采用与小电视一致的极简白底圆润矢量画风融合抖音三色音符，横版 TV Banner 去除文字并居中放大 Logo。",
+  "releaseNotes": "Rilo TV v2.1.2 更新日志：\n1. 修复评论区加载失败（http=200 clen=0）：在原生签名接口被风控返回空包时，自动降级走 WebView 实时签名桥（signedFetch）拉取评论列表，恢复稳定加载。\n2. 恢复全站只读点赞计数显示：视频右侧 HUD 悬浮栏、搜索卡片、作者/合集卡片与评论区重新展示点赞数量，同时保持移除暂停栏中易超时的失效点赞按钮。\n3. 修复应用内更新推旧包与重复触发问题：彻底同步 latest.json 的 tag/apkName/apkUrl 字段，新增镜像防缓存时间戳与单胜者锁，杜绝反复推送旧版本。\n4. 优化加载与快进动效流畅度：重写 RiloBrandMotion 为纯绘制阶段零重组动画，移除电视 GPU 掉帧元凶 BlendMode.Screen 离屏合成与逐帧 Path 分配。\n5. 全新「小电视 × 抖音音符」原创图标与纯图形居中横版封面：采用与小电视一致的极简白底圆润矢量画风融合抖音三色音符，横版 TV Banner 去除文字并居中放大 Logo。",
+  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v2.1.2/Rilo-2.1.2-tv-armeabi-v7a.apk",
   "sha256": ""
 }

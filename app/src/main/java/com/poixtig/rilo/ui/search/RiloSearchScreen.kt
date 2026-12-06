@@ -47,6 +47,7 @@ import com.poixtig.rilo.data.api.SearchUserItem
 import com.poixtig.rilo.data.api.ShortVideoItem
 import com.poixtig.rilo.data.prefs.VideoCodecPref
 import com.poixtig.rilo.data.prefs.VideoQualityPref
+import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.theme.LocalRiloPalette
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.Job
@@ -482,6 +483,14 @@ private fun SearchVideoCard(item: ShortVideoItem, onClick: () -> Unit) {
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                HeartVectorIcon(Color(0xFFFE2C55), filled = true, size = 10.dp)
+                Text(formatSearchNum(item.likeCount), color = Color.White, fontSize = 10.sp)
             }
         }
         Text(
