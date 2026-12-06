@@ -63,16 +63,36 @@ object RiloDiagnostics {
             .replace(Regex("ghp_[A-Za-z0-9_]+"), "ghp_***")
     }
 
+    fun computeQoeSummary(lines: List<String>): String {
+        if (lines.isEmpty()) return "samples=0"
+        val ffRegex = Regex("firstFrame=(\\d+)ms preloaded=(true|false)")
+        var ffSum = 0L; var ffCount = 0; var preHits = 0; var http403 = 0
+        for (l in lines) {
+            ffRegex.find(l)?.let { m ->
+                ffSum += m.groupValues[1].toLongOrNull() ?: 0L
+                ffCount++
+                if (m.groupValues[2] == "true") preHits++
+            }
+            if (l.contains("httpCode=403") || l.contains("httpExpired=true")) http403++
+        }
+        val avgFf = if (ffCount > 0) ffSum / ffCount else 0L
+        val hitPct = if (ffCount > 0) (preHits * 100) / ffCount else 0
+        return "samples=$ffCount avgFirstFrame=${avgFf}ms preloadHit=${hitPct}% http403=$http403"
+    }
+
     fun buildReport(context: Context): String {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val heapMb = am?.memoryClass ?: 0
-        val logs = synchronized(buffer) { buffer.joinToString("\n") }
+        val logList = synchronized(buffer) { buffer.toList() }
+        val qoeLine = computeQoeSummary(logList)
+        val logs = logList.joinToString("\n")
         return buildString {
             appendLine("### Rilo TV 运行与崩溃诊断日志（已脱敏）")
             appendLine("- 应用版本: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
             appendLine("- 设备型号: ${Build.MANUFACTURER} ${Build.MODEL} (board=${Build.BOARD}, hw=${Build.HARDWARE})")
             appendLine("- ABI / 系统: ${Build.SUPPORTED_ABIS.joinToString()} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("- Dalvik Heap 上限: ${heapMb} MB")
+            appendLine("- 本地 QoE 汇总: $qoeLine")
             appendLine()
             if (lastCrashSummary.isNotBlank()) {
                 appendLine("#### 上次未捕获崩溃堆栈")

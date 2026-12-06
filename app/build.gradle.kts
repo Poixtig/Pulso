@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
-val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "2.4.2"
-val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 50
+val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "2.5.0"
+val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 51
 android {
     namespace = "com.poixtig.rilo"
     compileSdk = 36
@@ -69,4 +69,5 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
     implementation(libs.coil.compose)
+    testImplementation("junit:junit:4.13.2")
 }

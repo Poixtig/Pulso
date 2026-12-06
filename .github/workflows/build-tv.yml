@@ -32,6 +32,9 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      - name: Run Core Unit Tests
+        run: gradle :app:testReleaseUnitTest --stacktrace
+
       - name: Assemble 32-bit armeabi-v7a Release APK
         run: |
           VERSION="${{ github.event.inputs.version_name || '0.3.0' }}"
