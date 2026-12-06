@@ -34,7 +34,16 @@ data class UpdateCheckOutcome(
 )
 
 object RiloUpdater {
-    private val chinaProxyHosts = listOf(listOf("gh-proxy","net").joinToString("."), listOf("ghfast","top").joinToString("."), listOf("ghproxy","net").joinToString("."), listOf("gh-proxy","com").joinToString("."))
+    private val chinaProxyHosts = listOf(
+        "gh-proxy.com",
+        "gh-proxy.net",
+        "gh-proxy.org",
+        "ghfast.top",
+        "ghproxy.net",
+        "mirror.ghproxy.com",
+        "gh.llkk.cc",
+        "github.moeyy.xyz"
+    )
     @Volatile private var fastestProxyHost: String? = null
     private val autoCheckDone = java.util.concurrent.atomic.AtomicBoolean(false)
     fun claimAutoCheckOnce(): Boolean = autoCheckDone.compareAndSet(false, true)
@@ -53,7 +62,11 @@ object RiloUpdater {
         for (proxy in chinaProxyHosts) {
             list.add("国内镜像($proxy)" to ("https" + "://$proxy/$rawGh"))
         }
+        val fastlyJsDelivr = HttpUrl.Builder().scheme("https").host("fastly.jsdelivr.net")
+            .encodedPath("/gh/Poixtig/Rilo@main/latest.json").build().toString()
         list.add("jsDelivr 国内直连" to jsDelivr)
+        list.add("Fastly jsDelivr 镜像" to fastlyJsDelivr)
+        list.add("GitHub Raw 直连" to rawGh)
         list.add("GitHub API 直连" to apiGh)
         return list
     }
@@ -88,7 +101,7 @@ object RiloUpdater {
                             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                             val obj = JSONObject(resp.body?.string().orEmpty())
                             val tag = obj.optString("tag").trim()
-                            val ver = obj.optString("version").trim().ifBlank { tag.removePrefix("v") }
+                            val ver = obj.optString("version").trim().ifBlank { obj.optString("versionName").trim() }.ifBlank { tag.removePrefix("v") }
                             val notes = obj.optString("notes").ifBlank { "包含性能优化与问题修复。" }
                             val apkName = obj.optString("apkName").ifBlank { "Rilo-$ver-tv-armeabi-v7a.apk" }
                             val apkUrl = HttpUrl.Builder().scheme("https").host("github.com").encodedPath("/Poixtig/Rilo/releases/download/$tag/$apkName").build().toString()

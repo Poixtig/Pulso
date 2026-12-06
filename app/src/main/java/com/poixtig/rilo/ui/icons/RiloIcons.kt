@@ -148,3 +148,50 @@ fun CategoryVectorIcon(kind: String, color: Color, size: Dp = 18.dp, modifier: M
         }
     }
 }
+
+
+@Composable
+fun CommentVectorIcon(color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height
+        val sw = (w * 0.09f).coerceAtLeast(1.8f)
+        val p = Path().apply {
+            moveTo(w * 0.16f, h * 0.24f)
+            quadraticTo(w * 0.16f, h * 0.14f, w * 0.28f, h * 0.14f)
+            lineTo(w * 0.72f, h * 0.14f)
+            quadraticTo(w * 0.84f, h * 0.14f, w * 0.84f, h * 0.24f)
+            lineTo(w * 0.84f, h * 0.62f)
+            quadraticTo(w * 0.84f, h * 0.72f, w * 0.72f, h * 0.72f)
+            lineTo(w * 0.44f, h * 0.72f)
+            lineTo(w * 0.26f, h * 0.86f)
+            lineTo(w * 0.28f, h * 0.72f)
+            quadraticTo(w * 0.16f, h * 0.72f, w * 0.16f, h * 0.62f)
+            close()
+        }
+        drawPath(p, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val r = (w * 0.055f).coerceAtLeast(1.3f)
+        drawCircle(color, r, Offset(w * 0.36f, h * 0.44f))
+        drawCircle(color, r, Offset(w * 0.50f, h * 0.44f))
+        drawCircle(color, r, Offset(w * 0.64f, h * 0.44f))
+    }
+}
+
+@Composable
+fun StarVectorIcon(color: Color, filled: Boolean = false, size: Dp = 20.dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val cx = this.size.width / 2f; val cy = this.size.height / 2f
+        val outerR = this.size.minDimension * 0.42f
+        val innerR = this.size.minDimension * 0.19f
+        val star = Path()
+        for (k in 0 until 10) {
+            val rad = if (k % 2 == 0) outerR else innerR
+            val a = (-90.0 + k * 36.0) * kotlin.math.PI / 180.0
+            val sx = cx + (kotlin.math.cos(a) * rad).toFloat()
+            val sy = cy + (kotlin.math.sin(a) * rad).toFloat()
+            if (k == 0) star.moveTo(sx, sy) else star.lineTo(sx, sy)
+        }
+        star.close()
+        if (filled) drawPath(star, color = color, style = Fill)
+        else drawPath(star, color = color, style = Stroke(width = (this.size.minDimension * 0.09f).coerceAtLeast(1.8f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}

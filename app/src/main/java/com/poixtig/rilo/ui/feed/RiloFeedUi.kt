@@ -81,7 +81,13 @@ import com.poixtig.rilo.ui.drawer.UpdateDialog
 import com.poixtig.rilo.update.RiloUpdater
 import com.poixtig.rilo.update.UpdateReleaseInfo
 import com.poixtig.rilo.ui.drawer.RiloSettingsDrawer
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.poixtig.rilo.ui.icons.CommentVectorIcon
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
+import com.poixtig.rilo.ui.icons.StarVectorIcon
 import com.poixtig.rilo.ui.icons.MenuVectorIcon
 import com.poixtig.rilo.ui.icons.PauseVectorIcon
 import com.poixtig.rilo.data.prefs.VideoCodecPref
@@ -249,7 +255,7 @@ class FeedViewModel(
                     RiloDiagnostics.log("Feed", "Empty batch: $reason")
                     _screenState.value = _screenState.value.copy(items = merged, feedError = reason)
                 } else {
-                    val curIdx = if (resetQueue) 0 else _screenState.value.currentIndex
+                    val curIdx = if (resetQueue) 0 else (_screenState.value.currentIndex - trimShift).coerceAtLeast(0)
                     val shouldAdvance = pendingAdvanceAfterLoad && !resetQueue && (curIdx + 1) < merged.size
                     val targetIdx = if (shouldAdvance) curIdx + 1 else curIdx
                     pendingAdvanceAfterLoad = false
@@ -1391,15 +1397,57 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
     ) {
         val ratio = (if (playerState.videoHeight > 0) playerState.videoWidth.toFloat() / playerState.videoHeight else 9f / 16f).coerceIn(0.42f, 2.4f)
-        val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
-            else Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
-        Box(surfaceMod.focusRequester(focusReq).focusable()) {
-            if (settings.useTextureViewFallback) {
-                AndroidView(factory = { ctx -> TextureView(ctx).also { playerHost.exoPlayer.setVideoTextureView(it) } },
-                    onRelease = { playerHost.exoPlayer.clearVideoTextureView(it) }, modifier = Modifier.fillMaxSize())
-            } else {
-                AndroidView(factory = { ctx -> SurfaceView(ctx).also { playerHost.exoPlayer.setVideoSurfaceView(it) } },
-                    onRelease = { playerHost.exoPlayer.clearVideoSurfaceView(it) }, modifier = Modifier.fillMaxSize())
+        val isPortraitVideo = ratio < 1.15f
+        val commentRightShift by animateDpAsState(
+            targetValue = if (screenState.commentDrawerOpen) 380.dp else 0.dp,
+            animationSpec = tween(220),
+            label = "comment_shift"
+        )
+
+        // Atmospheric low-res cover ambient fill for 9:16 portrait videos (zero RenderEffect blur, 60fps safe!)
+        val bgCoverUrl = cur?.coverUrl.orEmpty()
+        if (isPortraitVideo && bgCoverUrl.isNotBlank()) {
+            val ambientReq = remember(bgCoverUrl) {
+                ImageRequest.Builder(ctx).data(bgCoverUrl).size(96, 170).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
+            }
+            AsyncImage(
+                model = ambientReq,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.22f }
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xD80A0C12), Color(0x660A0C12), Color(0x660A0C12), Color(0xD80A0C12))
+                    )
+                )
+            )
+        }
+
+        Box(Modifier.fillMaxSize().padding(end = commentRightShift)) {
+            val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
+                else Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
+            Box(surfaceMod.focusRequester(focusReq).focusable()) {
+                if (settings.useTextureViewFallback) {
+                    AndroidView(factory = { ctx -> TextureView(ctx).also { playerHost.exoPlayer.setVideoTextureView(it) } },
+                        onRelease = { playerHost.exoPlayer.clearVideoTextureView(it) }, modifier = Modifier.fillMaxSize())
+                } else {
+                    AndroidView(factory = { ctx -> SurfaceView(ctx).also { playerHost.exoPlayer.setVideoSurfaceView(it) } },
+                        onRelease = { playerHost.exoPlayer.clearVideoSurfaceView(it) }, modifier = Modifier.fillMaxSize())
+                }
+                // Zero-black-flash cover curtain while waiting for first video frame!
+                AnimatedVisibility(
+                    visible = !playerState.firstFrameRendered && bgCoverUrl.isNotBlank(),
+                    enter = fadeIn(tween(60)),
+                    exit = fadeOut(tween(130)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    val coverReq = remember(bgCoverUrl) {
+                        ImageRequest.Builder(ctx).data(bgCoverUrl).size(540, 960).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
+                    }
+                    AsyncImage(model = coverReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
             }
         }
 
@@ -1461,12 +1509,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 Text("${formatMs(dispPos)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
-        if (isSceneBPlayingBuffer && !screenState.seekBarActive) {
-            Row(Modifier.align(Alignment.Center).background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RiloNetworkBufferLoader(size = 20.dp)
-                Text("缓冲中", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-        }
+
 
         // Unified vector Play/Pause center indicator (zero Emoji)
         val showPausedBadge = false
@@ -1497,27 +1540,42 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")
                     }
                 }
-                Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 240.dp)) {
+                val leftInfoMod = if (isPortraitVideo) {
+                    Modifier.align(Alignment.BottomStart).width(280.dp).padding(start = 32.dp, bottom = 44.dp)
+                } else {
+                    Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 240.dp)
+                }
+                Column(leftInfoMod) {
                     if (isPausedQuickBar && screenState.activeSubFeedTitle != null) {
                         ObsidianCapsule("${screenState.activeSubFeedTitle} · 返回键回推荐", accentDot = true)
                         Spacer(Modifier.height(8.dp))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis); val pub = formatPublishTime(v.createTimeSec); if (pub.isNotBlank()) Text("· $pub", color = RiloColors.TextMuted, fontSize = 13.sp) }
-                    if (v.desc.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(v.desc, color = RiloColors.TextSecondary, fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("@${v.authorName}", color = RiloColors.TextPrimary, fontSize = if (isPortraitVideo) 20.sp else 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        val pub = formatPublishTime(v.createTimeSec)
+                        if (pub.isNotBlank()) Text("· $pub", color = RiloColors.TextMuted, fontSize = 12.sp)
+                    }
+                    if (v.desc.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(v.desc, color = RiloColors.TextSecondary, fontSize = if (isPortraitVideo) 15.sp else 18.sp, lineHeight = if (isPortraitVideo) 21.sp else 24.sp, maxLines = if (isPortraitVideo) 3 else 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (v.mixName.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        ObsidianCapsule("合集 · ${v.mixName}", accentDot = true)
+                    }
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
                         if (settings.playbackSpeed != 1.0f) ObsidianCapsule("${settings.playbackSpeed}x")
-                        ObsidianCapsule(if (screenState.playContext == PlayContext.FEED) (if (settings.autoAdvanceNext) "自动连播" else "单条循环") else "连播：${settings.autoplayMode.shortLabel}")
                     }
                 }
-                // Authentic Douyin vertical right-side floating action rail
+                // Authentic Douyin vertical right-side floating action rail (100% pure vector icons, zero Emoji!)
                 Column(
                     Modifier.align(Alignment.BottomEnd).padding(end = 38.dp, bottom = 44.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Author badge
+                    // Author avatar badge
                     Box(
                         Modifier.size(44.dp)
                             .background(Color(0xCC161823), CircleShape)
@@ -1526,32 +1584,30 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     ) {
                         Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
-                    // Like counter (hollow white unless liked)
+                    // Like (vector heart)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(
-                            Modifier.size(40.dp).background(Color(0x99161823), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
                             HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else Color.White, filled = v.isLiked, size = 20.dp)
                         }
                         Text(formatCount(v.likeCount), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    // Comment counter (long-press OK hint)
+                    // Collect (vector star)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(
-                            Modifier.size(40.dp).background(Color(0x99161823), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("💬", fontSize = 16.sp)
+                        Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
+                            StarVectorIcon(if (v.isCollected) Color(0xFFFACE15) else Color.White, filled = v.isCollected, size = 20.dp)
                         }
-                        Text("长按OK评论", color = Color(0xCCFFFFFF), fontSize = 10.sp)
+                        Text(if (v.collectCount > 0L) formatCount(v.collectCount) else "收藏", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    // Menu hint
+                    // Comment (vector bubble + real count)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(
-                            Modifier.size(36.dp).background(Color(0x99161823), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
+                            CommentVectorIcon(Color.White, size = 20.dp)
+                        }
+                        Text(if (v.commentCount > 0L) formatCount(v.commentCount) else "评论", color = Color(0xEEFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    // Menu (vector lines)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.size(36.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
                             MenuVectorIcon(Color(0xDDFFFFFF), 16.dp)
                         }
                         Text("菜单", color = Color(0xAAFFFFFF), fontSize = 10.sp)

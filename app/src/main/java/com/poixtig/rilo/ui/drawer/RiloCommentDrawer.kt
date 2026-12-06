@@ -1,5 +1,6 @@
 package com.poixtig.rilo.ui.drawer
 
+import android.graphics.Bitmap
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +34,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.poixtig.rilo.data.api.CommentItem
 import com.poixtig.rilo.ui.feed.DanmakuCleaner
+import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.theme.LocalRiloPalette
 import kotlinx.coroutines.delay
 
@@ -43,6 +45,19 @@ data class ReplyThreadState(
     val nextCursor: Int = 0,
     val hasMore: Boolean = false
 )
+
+private sealed interface RiloCommentRow {
+    val rowKey: String
+    data class Root(val comment: CommentItem, val thread: ReplyThreadState?, val index: Int) : RiloCommentRow {
+        override val rowKey: String = "root_${comment.cid}_$index"
+    }
+    data class SubReply(val parent: CommentItem, val reply: CommentItem, val subIdx: Int) : RiloCommentRow {
+        override val rowKey: String = "sub_${parent.cid}_${reply.cid}_$subIdx"
+    }
+    data class ReplyFooter(val parent: CommentItem, val thread: ReplyThreadState) : RiloCommentRow {
+        override val rowKey: String = "foot_${parent.cid}"
+    }
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -72,14 +87,32 @@ fun RiloCommentDrawer(
         else if (!error.isNullOrBlank()) runCatching { retryFocus.requestFocus() }
     }
 
+    // Flatten root comments + expanded sub-replies into 1-by-1 focusable LazyColumn rows (zero DPAD_DOWN jump-to-bottom!)
+    val flatRows by remember(comments, replyThreads) {
+        derivedStateOf {
+            val out = ArrayList<RiloCommentRow>(comments.size + 16)
+            comments.forEachIndexed { idx, c ->
+                val th = replyThreads[c.cid]
+                out.add(RiloCommentRow.Root(c, th, idx))
+                if (c.replyTotal > 0 && th?.expanded == true) {
+                    th.replies.forEachIndexed { si, rep ->
+                        out.add(RiloCommentRow.SubReply(c, rep, si))
+                    }
+                    out.add(RiloCommentRow.ReplyFooter(c, th))
+                }
+            }
+            out
+        }
+    }
+
     val nearBottom by remember {
         derivedStateOf {
             val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val total = listState.layoutInfo.totalItemsCount
-            total > 0 && last >= total - 4
+            total > 0 && last >= total - 5
         }
     }
-    LaunchedEffect(nearBottom, comments.size) {
+    LaunchedEffect(nearBottom, flatRows.size) {
         if (nearBottom && hasMore && !isLoading && !isLoadingMore) onLoadMore()
     }
 
@@ -103,7 +136,6 @@ fun RiloCommentDrawer(
                 false
             }
     ) {
-        // Authentic Douyin PC / Tablet right-side comment sheet (42% width, adapts to Dark & Light theme)
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -111,7 +143,7 @@ fun RiloCommentDrawer(
                 .fillMaxWidth(0.42f)
                 .background(p.panelBg)
                 .border(1.dp, p.border)
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -130,11 +162,11 @@ fun RiloCommentDrawer(
                         Text("加载中...", color = p.textMuted, fontSize = 12.sp)
                     }
                 }
-                Text("左键 / 返回关闭", color = p.textMuted, fontSize = 11.sp)
+                Text("上下逐条浏览 · 左键关闭", color = p.textMuted, fontSize = 11.sp)
             }
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
             Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
+            Spacer(Modifier.height(8.dp))
 
             when {
                 isLoading && comments.isEmpty() -> {
@@ -174,28 +206,50 @@ fun RiloCommentDrawer(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
                         contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
-                        itemsIndexed(comments, key = { idx, c -> "${c.cid}_$idx" }, contentType = { _, _ -> "comment" }) { idx, c ->
-                            val thread = replyThreads[c.cid]
-                            CommentCardItem(
-                                comment = c,
-                                thread = thread,
-                                modifier = if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                                onToggleReplies = { onToggleReplies(c) },
-                                onLoadMoreReplies = { onLoadMoreReplies(c) },
-                                onOpenImage = { url -> previewImageUrl = url }
-                            )
+                        itemsIndexed(
+                            items = flatRows,
+                            key = { _, row -> row.rowKey },
+                            contentType = { _, row ->
+                                when (row) {
+                                    is RiloCommentRow.Root -> "root"
+                                    is RiloCommentRow.SubReply -> "sub"
+                                    is RiloCommentRow.ReplyFooter -> "foot"
+                                }
+                            }
+                        ) { idx, row ->
+                            when (row) {
+                                is RiloCommentRow.Root -> {
+                                    RootCommentRow(
+                                        comment = row.comment,
+                                        thread = row.thread,
+                                        modifier = if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                                        onToggleReplies = { onToggleReplies(row.comment) },
+                                        onOpenImage = { url -> previewImageUrl = url }
+                                    )
+                                }
+                                is RiloCommentRow.SubReply -> {
+                                    SubReplyRow(reply = row.reply)
+                                }
+                                is RiloCommentRow.ReplyFooter -> {
+                                    ReplyFooterRow(
+                                        thread = row.thread,
+                                        onLoadMoreReplies = { onLoadMoreReplies(row.parent) },
+                                        onCollapse = { onToggleReplies(row.parent) }
+                                    )
+                                }
+                            }
                         }
                         if (isLoadingMore) {
-                            item(key = "loading_more") {
+                            item(key = "loading_more", contentType = "footer") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                                     Text("加载更多评论...", color = p.textMuted, fontSize = 12.sp)
                                 }
                             }
                         } else if (!hasMore && comments.isNotEmpty()) {
-                            item(key = "end_footer") {
+                            item(key = "end_footer", contentType = "footer") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                                     Text("暂时没有更多了 · 共 ${comments.size} 条", color = p.textMuted, fontSize = 11.sp)
                                 }
@@ -209,9 +263,12 @@ fun RiloCommentDrawer(
         // Fullscreen comment image preview lightbox
         previewImageUrl?.let { imgUrl ->
             val ctx = LocalContext.current
+            val req = remember(imgUrl) {
+                ImageRequest.Builder(ctx).data(imgUrl).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
+            }
             Box(Modifier.fillMaxSize().background(Color(0xE80A0B0F)), contentAlignment = Alignment.Center) {
                 AsyncImage(
-                    model = ImageRequest.Builder(ctx).data(imgUrl).crossfade(false).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build(),
+                    model = req,
                     contentDescription = null, contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(0.78f).clip(RoundedCornerShape(14.dp))
                 )
@@ -223,55 +280,54 @@ fun RiloCommentDrawer(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun CommentCardItem(
+private fun RootCommentRow(
     comment: CommentItem,
     thread: ReplyThreadState?,
     modifier: Modifier,
     onToggleReplies: () -> Unit,
-    onLoadMoreReplies: () -> Unit,
     onOpenImage: (String) -> Unit
 ) {
     val p = LocalRiloPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val displayText = remember(comment.text) {
-        DanmakuCleaner.replaceDouyinEmoticons(comment.text).ifBlank { comment.text }
+        DanmakuCleaner.replaceDouyinEmoticons(comment.text).ifBlank { comment.text }.trim()
     }
+    val avatarReq = remember(comment.avatarUrl) {
+        if (comment.avatarUrl.isNotBlank()) ImageRequest.Builder(ctx).data(comment.avatarUrl).size(60, 60).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build() else null
+    }
+
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    if (comment.imageFullUrl.isNotBlank() && comment.replyTotal <= 0) {
+                        onOpenImage(comment.imageFullUrl); true
+                    } else if (comment.replyTotal > 0) {
+                        onToggleReplies(); true
+                    } else false
+                } else false
+            }
             .background(if (focused) p.cardFocusedBg else p.cardBg, RoundedCornerShape(12.dp))
             .border(if (focused) 1.5.dp else 1.dp, if (focused) p.douyinRed else p.border, RoundedCornerShape(12.dp))
-            .padding(12.dp)
+            .padding(11.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .onFocusChanged { focused = it.isFocused }
-                .focusable()
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                        if (comment.imageFullUrl.isNotBlank() && comment.replyTotal <= 0) {
-                            onOpenImage(comment.imageFullUrl); true
-                        } else if (comment.replyTotal > 0) {
-                            onToggleReplies(); true
-                        } else false
-                    } else false
-                },
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (comment.avatarUrl.isNotBlank()) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (avatarReq != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(ctx).data(comment.avatarUrl).size(64, 64).crossfade(false).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build(),
+                    model = avatarReq,
                     contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(30.dp).clip(CircleShape).background(p.chipBg).border(1.dp, p.border, CircleShape)
+                    modifier = Modifier.size(28.dp).clip(CircleShape).background(p.chipBg).border(1.dp, p.border, CircleShape)
                 )
             } else {
-                Box(Modifier.size(30.dp).clip(CircleShape).background(p.chipBg))
+                Box(Modifier.size(28.dp).clip(CircleShape).background(p.chipBg))
             }
 
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = comment.userNickname.ifBlank { "抖音用户" },
@@ -288,82 +344,141 @@ private fun CommentCardItem(
                 }
 
                 if (displayText.isNotBlank()) {
-                    Text(text = displayText, color = p.textPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text(text = displayText, color = p.textPrimary, fontSize = 13.5.sp, lineHeight = 19.sp)
                 }
 
                 if (comment.imageThumbUrl.isNotBlank()) {
-                    var imgF by remember { mutableStateOf(false) }
+                    val thumbReq = remember(comment.imageThumbUrl) {
+                        ImageRequest.Builder(ctx).data(comment.imageThumbUrl).size(144, 144).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
+                    }
                     AsyncImage(
-                        model = ImageRequest.Builder(ctx).data(comment.imageThumbUrl).size(160, 160).crossfade(false).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build(),
+                        model = thumbReq,
                         contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.padding(top = 4.dp).size(72.dp).clip(RoundedCornerShape(8.dp))
-                            .border(if (imgF) 2.dp else 1.dp, if (imgF) p.douyinRed else p.border, RoundedCornerShape(8.dp))
-                            .onFocusChanged { imgF = it.isFocused }.focusable()
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                    onOpenImage(comment.imageFullUrl.ifBlank { comment.imageThumbUrl }); true
-                                } else false
-                            }
+                        modifier = Modifier.padding(top = 3.dp).size(68.dp).clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, p.border, RoundedCornerShape(8.dp))
                     )
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val timeIp = buildString {
-                        append(formatRelativeTime(comment.createTimeSec))
-                        if (comment.ipLabel.isNotBlank()) append(" · ${comment.ipLabel}")
+                    val timeIp = remember(comment.createTimeSec, comment.ipLabel) {
+                        buildString {
+                            append(formatRelativeTime(comment.createTimeSec))
+                            if (comment.ipLabel.isNotBlank()) append(" · ${comment.ipLabel}")
+                        }
                     }
-                    Text(timeIp, color = p.textMuted, fontSize = 11.sp)
-                    // Neutral hollow heart matching native Douyin unliked state
-                    Text("♡ ${formatCommentNum(comment.diggCount)}", color = p.textMuted, fontSize = 11.sp)
+                    Text(timeIp, color = p.textMuted, fontSize = 10.5.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        HeartVectorIcon(color = p.textMuted, filled = false, size = 11.dp)
+                        Text(formatCommentNum(comment.diggCount), color = p.textMuted, fontSize = 10.5.sp)
+                    }
                 }
             }
         }
 
-        // Authentic Douyin nested sub-replies (楼中楼)
         if (comment.replyTotal > 0) {
-            Spacer(Modifier.height(6.dp))
-            if (thread?.expanded == true) {
-                Row(Modifier.fillMaxWidth().padding(start = 34.dp)) {
-                    Box(Modifier.width(2.dp).height(24.dp).background(p.douyinRed.copy(alpha = 0.45f), RoundedCornerShape(1.dp)))
-                    Spacer(Modifier.width(8.dp))
-                    Column(
-                        modifier = Modifier.weight(1f).background(p.replyBg, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        thread.replies.forEach { rep ->
-                            val repText = remember(rep.text) { DanmakuCleaner.replaceDouyinEmoticons(rep.text).ifBlank { rep.text } }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(rep.userNickname.ifBlank { "用户" }, color = p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                    if (rep.isAuthor) CommentBadge("作者", p.douyinRed)
-                                    Text("♡ ${formatCommentNum(rep.diggCount)}", color = p.textMuted, fontSize = 10.sp)
-                                }
-                                Text(repText, color = p.textPrimary, fontSize = 13.sp, lineHeight = 18.sp)
-                            }
-                        }
-                        if (thread.isLoading) {
-                            Text("加载回复中...", color = p.textMuted, fontSize = 11.sp)
-                        } else if (thread.replies.isEmpty()) {
-                            Text("暂未获取到回复，可点击收起后重试", color = p.textMuted, fontSize = 11.sp)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (thread.hasMore && !thread.isLoading) ReplyActionChip("展开更多回复", onClick = onLoadMoreReplies)
-                            ReplyActionChip("收起", onClick = onToggleReplies)
-                        }
+            val hint = when {
+                thread?.isLoading == true && thread.expanded != true -> "正在展开回复..."
+                thread?.expanded == true -> "按确认键收起回复 ▲"
+                else -> "按确认键展开 ${comment.replyTotal} 条回复 ▾"
+            }
+            Text(hint, color = p.douyinRed, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SubReplyRow(reply: CommentItem) {
+    val p = LocalRiloPalette.current
+    val ctx = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
+    val repText = remember(reply.text) {
+        DanmakuCleaner.replaceDouyinEmoticons(reply.text).ifBlank { reply.text }.trim()
+    }
+    val subAvatarReq = remember(reply.avatarUrl) {
+        if (reply.avatarUrl.isNotBlank()) ImageRequest.Builder(ctx).data(reply.avatarUrl).size(44, 44).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build() else null
+    }
+
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            Modifier.padding(top = 6.dp)
+                .width(2.dp)
+                .height(34.dp)
+                .background(if (focused) p.douyinRed else p.douyinRed.copy(alpha = 0.35f), RoundedCornerShape(1.dp))
+        )
+        Row(
+            Modifier.weight(1f)
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .background(if (focused) p.cardFocusedBg else p.replyBg, RoundedCornerShape(10.dp))
+                .border(if (focused) 1.5.dp else 0.8.dp, if (focused) p.douyinRed else p.border, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            if (subAvatarReq != null) {
+                AsyncImage(
+                    model = subAvatarReq,
+                    contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(22.dp).clip(CircleShape).background(p.chipBg)
+                )
+            } else {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(p.chipBg))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
+                        Text(
+                            reply.userNickname.ifBlank { "用户" },
+                            color = p.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (reply.isAuthor) CommentBadge("作者", p.douyinRed)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        HeartVectorIcon(color = p.textMuted, filled = false, size = 10.dp)
+                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 10.sp)
                     }
                 }
-            } else {
-                Box(Modifier.padding(start = 38.dp)) {
-                    ReplyActionChip(
-                        label = if (thread?.isLoading == true) "正在展开回复..." else "—— 展开 ${comment.replyTotal} 条回复 ▾",
-                        onClick = onToggleReplies
-                    )
-                }
+                Text(repText, color = p.textPrimary, fontSize = 12.5.sp, lineHeight = 17.5.sp)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ReplyFooterRow(
+    thread: ReplyThreadState,
+    onLoadMoreReplies: () -> Unit,
+    onCollapse: () -> Unit
+) {
+    val p = LocalRiloPalette.current
+    Row(
+        Modifier.fillMaxWidth().padding(start = 34.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (thread.isLoading) {
+            Text("加载回复中...", color = p.textMuted, fontSize = 11.sp)
+        } else {
+            if (thread.hasMore) ReplyActionChip("展开更多回复 ▾", onClick = onLoadMoreReplies)
+            ReplyActionChip("收起回复 ▲", onClick = onCollapse)
         }
     }
 }
