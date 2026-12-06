@@ -346,7 +346,7 @@ class FeedViewModel(
             val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> list.getOrNull(index + off)?.videoUrl }
             playerHost.prebufferManager.prebufferQueue(nextUrls)
         }
-        if (preferences.settings.value.showDetailsOnSwitch) revealHud()
+        revealHud()
     }
 
     fun togglePlayPause() {
@@ -1279,6 +1279,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     return@onPreviewKeyEvent viewModel.handleBackPress()
                 }
                 if (code == KeyEvent.KEYCODE_MENU) {
+                    if (screenState.exploreTitle != null) return@onPreviewKeyEvent false
+                    if (screenState.searchScreenOpen || screenState.liveScreenOpen) return@onPreviewKeyEvent false
                     if (screenState.commentDrawerOpen) viewModel.closeCommentDrawer()
                     if (screenState.drawerOpen) viewModel.closeDrawer() else viewModel.openDrawer()
                     return@onPreviewKeyEvent true
@@ -1607,11 +1609,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         label = if (v.shareCount > 0L) formatCount(v.shareCount) else "分享",
                         onClick = { shareDialogItem = v }
                     ) { ShareVectorIcon(Color.White, size = 26.dp) }
-                    // Menu (focusable -> opens Menu)
-                    RightRailActionItem(
-                        label = "菜单",
-                        onClick = { viewModel.openDrawer() }
-                    ) { MenuVectorIcon(Color.White, 22.dp) }
+                    // Right rail kept strictly clean to native 5 items (Avatar, Like, Comment, Collect, Share)
                 }
             }
         }
@@ -2068,21 +2066,7 @@ private fun QuickPauseActionBar(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (isTempDoubleSpeed) QuickBarChip("恢复 1.0x", primary = false, modifier = Modifier, onClick = onCancelTemp2x)
-                run {
-                    var sf by remember { mutableStateOf(false) }
-                    Box(
-                        Modifier.focusRequester(searchBtnFocus).size(36.dp)
-                            .background(if (sf) RiloColors.ItemFocused else RiloColors.ItemIdle, CircleShape)
-                            .border(if (sf) 1.5.dp else 1.dp, if (sf) RiloColors.BorderFocused else RiloColors.BorderHairline, CircleShape)
-                            .onFocusChanged { sf = it.isFocused }.focusable()
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                    onSearch(); true
-                                } else false
-                            },
-                        contentAlignment = Alignment.Center
-                    ) { SearchVectorIcon(Color.White, 17.dp) }
-                }
+                // Duplicate search button removed (keep top-right standalone magnifying glass icon)
                 QuickBarChip(if (cleanScreenMode) "清屏：开" else "清屏", primary = cleanScreenMode, modifier = Modifier, onClick = onToggleCleanScreen)
                 QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
                 if (showAutoplayDirection) QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)

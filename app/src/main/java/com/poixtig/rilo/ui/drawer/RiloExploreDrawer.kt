@@ -65,6 +65,7 @@ import com.poixtig.rilo.data.api.ShortVideoItem
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class AuthorSortMode(val label: String) {
     LATEST("最新"),
@@ -132,8 +133,10 @@ fun RiloExploreDrawer(
     }
 
     val gridState = rememberLazyGridState()
+    val drawerScope = rememberCoroutineScope()
     var focusedIdx by remember(title) { mutableIntStateOf(-1) }
     val cardFocusMap = remember(title) { mutableMapOf<Int, FocusRequester>() }
+    val sortFocusRequester = remember { FocusRequester() }
     val emptyFocus = remember { FocusRequester() }
 
     LaunchedEffect(displayItems.isEmpty(), isLoading, error, title) {
@@ -154,8 +157,19 @@ fun RiloExploreDrawer(
         modifier = Modifier.fillMaxSize()
             .background(Color(0xE80A0C11))
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    onDismiss(); true
+                if (ev.type == KeyEventType.KeyDown) {
+                    when (ev.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_BACK -> { onDismiss(); true }
+                        KeyEvent.KEYCODE_MENU -> {
+                            drawerScope.launch {
+                                runCatching { gridState.animateScrollToItem(0) }
+                                delay(60)
+                                runCatching { sortFocusRequester.requestFocus() }
+                            }
+                            true
+                        }
+                        else -> false
+                    }
                 } else false
             }
     ) {
@@ -243,13 +257,20 @@ fun RiloExploreDrawer(
                         }
                     }
                 } else if (!isMixMode && displayItems.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AuthorSortMode.entries.forEach { mode ->
-                            HeaderActionPill(mode.label, selected = authorSort == mode) {
-                                authorSort = mode
-                                focusedIdx = 0
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AuthorSortMode.entries.forEachIndexed { idx, mode ->
+                                HeaderActionPill(
+                                    label = mode.label,
+                                    selected = authorSort == mode,
+                                    modifier = if (idx == 0) Modifier.focusRequester(sortFocusRequester) else Modifier
+                                ) {
+                                    authorSort = mode
+                                    focusedIdx = 0
+                                }
                             }
                         }
+                        Text("按菜单键返回排序栏", color = RiloColors.TextMuted, fontSize = 11.sp)
                     }
                 }
             }
@@ -318,34 +339,17 @@ fun RiloExploreDrawer(
                             focusRequester = cardFocusMap.getOrPut(idx) { FocusRequester() },
                             onFocused = {
                                 focusedIdx = idx
-                                if ((isMixMode || isAutoLoadCapped) && hasMore && !isLoadingMore && !isAutoLoading && idx >= displayItems.size - 8) {
+                                if (hasMore && !isLoadingMore && !isAutoLoading && idx >= displayItems.size - 8) {
                                     onLoadMore()
                                 }
                             },
                             onClick = { onSelect(displayItems, idx) }
                         )
                     }
-                    if (hasMore && !isAutoLoading) {
+                    if (isLoadingMore || isAutoLoading) {
                         item(span = { GridItemSpan(4) }) {
-                            var moreFocused by remember { mutableStateOf(false) }
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                                    .background(if (moreFocused) RiloColors.ItemFocusedWhite else Color(0xFF1A1F2B), RoundedCornerShape(14.dp))
-                                    .border(if (moreFocused) 2.dp else 1.dp, if (moreFocused) Color.White else Color(0x28FFFFFF), RoundedCornerShape(14.dp))
-                                    .onFocusChanged { moreFocused = it.isFocused }.focusable()
-                                    .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                            if (!isLoadingMore) onLoadMore(); true
-                                        } else false
-                                    }
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (isLoadingMore) "正在加载更多作品..." else "继续加载更早作品",
-                                    color = if (moreFocused) RiloColors.TextOnWhite else RiloColors.TextPrimary,
-                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold
-                                )
+                            Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                Text("正在自动加载更多作品...", color = RiloColors.TextMuted, fontSize = 13.sp)
                             }
                         }
                     }
@@ -357,7 +361,7 @@ fun RiloExploreDrawer(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun HeaderActionPill(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun HeaderActionPill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, spring(0.74f, Spring.StiffnessMedium), label = "hdr_pill")
     val bg = when {
@@ -368,7 +372,7 @@ private fun HeaderActionPill(label: String, selected: Boolean, onClick: () -> Un
     }
     val fg = if (focused && !selected) RiloColors.TextOnWhite else Color.White
     Box(
-        modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale)
+        modifier = modifier.graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
             .background(bg, RoundedCornerShape(12.dp))
             .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) Color(0x44FFFFFF) else Color(0x2EFFFFFF), RoundedCornerShape(12.dp))

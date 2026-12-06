@@ -788,22 +788,36 @@ object DouyinExploreApi {
         return out
     }
 
+    private fun unescapeMultiPass(raw: String): String {
+        var cur = raw
+            .replace("\\u002F", "/")
+            .replace("\\u002f", "/")
+            .replace("\\u0026", "&")
+            .replace("\\/", "/")
+        repeat(3) {
+            cur = cur.replace("\\\\\"", "\"").replace("\\\"", "\"")
+        }
+        return cur
+    }
+
     private fun extractLiveRoomsFromSsrHtml(html: String): List<DouyinLiveRoom> {
         if (html.length < 200) return emptyList()
-        val out = ArrayList<DouyinLiveRoom>(20)
+        val out = ArrayList<DouyinLiveRoom>(24)
         val seen = HashSet<String>()
+        // 1. Try URL-encoded RENDER_DATA script if present
         val rdRegex = Regex("""<script[^>]*id="RENDER_DATA"[^>]*>([^<]+)</script>""")
         val rdMatch = rdRegex.find(html)
         if (rdMatch != null) {
             val decoded = runCatching { java.net.URLDecoder.decode(rdMatch.groupValues[1], "UTF-8") }.getOrDefault("")
             if (decoded.isNotBlank()) {
-                val found = parseLiveRoomsFromArbitraryJson(decoded)
+                val found = parseLiveRoomsFromArbitraryJson(unescapeMultiPass(decoded))
                 for (r in found) if (seen.add(r.roomId)) out.add(r)
             }
         }
         if (out.isNotEmpty()) return out
-        val unescaped = html.replace("\\\"", "\"").replace("\\/", "/").replace("\\u0026", "&")
-        val found2 = parseLiveRoomsFromArbitraryJson(unescaped)
+        // 2. Multi-pass unescape for self.__pace_f / Next.js hydrated payloads
+        val clean = unescapeMultiPass(html)
+        val found2 = parseLiveRoomsFromArbitraryJson(clean)
         for (r in found2) if (seen.add(r.roomId)) out.add(r)
         return out
     }
@@ -811,39 +825,52 @@ object DouyinExploreApi {
     private fun parseLiveRoomsFromArbitraryJson(text: String): List<DouyinLiveRoom> {
         val out = ArrayList<DouyinLiveRoom>(24)
         val seen = HashSet<String>()
-        val hlsRegex = Regex("""https?://[^"'\\\s]+\.m3u8[^"'\\\s]*""")
-        val flvRegex = Regex("""https?://[^"'\\\s]+\.flv[^"'\\\s]*""")
-        val ridRegex1 = Regex(""""id_str"\s*:\s*"(\d+)"""")
-        val ridRegex2 = Regex(""""room_id"\s*:\s*"?(\d+)"?""")
+        val hlsRegex = Regex("""https?://[^"'\\\s<>]+\.m3u8[^"'\\\s<>]*""")
+        val flvRegex = Regex("""https?://[^"'\\\s<>]+\.flv[^"'\\\s<>]*""")
+        val ridRegex1 = Regex(""""id_str"\s*:\s*"(\d{6,})"""")
+        val ridRegex2 = Regex(""""room_id(?:_str)?"\s*:\s*"?(\d{6,})"?""")
+        val ridRegex3 = Regex(""""web_rid"\s*:\s*"(\d{4,})"""")
         val titleRegex = Regex(""""title"\s*:\s*"([^"]{1,60})"""")
         val nickRegex = Regex(""""nickname"\s*:\s*"([^"]{1,40})"""")
         val coverRegex = Regex(""""cover"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"""")
         val avatarRegex = Regex(""""avatar_thumb"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"""")
         val viewerRegex = Regex(""""display_short"\s*:\s*"([^"]{1,20})"""")
-        var idx = 0
-        while (idx < text.length && out.size < 24) {
-            val hit = text.indexOf("\"stream_url\"", idx)
-            if (hit < 0) break
-            val winStart = (hit - 1200).coerceAtLeast(0)
-            val winEnd = (hit + 3200).coerceAtMost(text.length)
+
+        // Collect anchors from stream_url, hls_pull_url_map, flv_pull_url, or direct douyinliving stream URLs
+        val anchors = ArrayList<Int>(48)
+        for (needle in listOf("\"hls_pull_url_map\"", "\"flv_pull_url\"", "\"stream_url\"", "douyinliving.com/")) {
+            var pos = 0
+            while (pos < text.length && anchors.size < 80) {
+                val h = text.indexOf(needle, pos)
+                if (h < 0) break
+                if (anchors.none { kotlin.math.abs(it - h) < 800 }) anchors.add(h)
+                pos = h + 800
+            }
+            if (anchors.size >= 24) break
+        }
+        anchors.sort()
+
+        for (hit in anchors) {
+            if (out.size >= 24) break
+            val winStart = (hit - 1800).coerceAtLeast(0)
+            val winEnd = (hit + 3600).coerceAtMost(text.length)
             val chunk = text.substring(winStart, winEnd)
-            val hls = hlsRegex.findAll(chunk).map { it.value }.distinct().toList()
+            val hls = hlsRegex.findAll(chunk).map { it.value }.filter { !it.contains("preview") }.distinct().toList()
             val flv = flvRegex.findAll(chunk).map { it.value }.distinct().toList()
             val cands = (hls + flv).distinct()
-            if (cands.isNotEmpty()) {
-                val rid = ridRegex1.find(chunk)?.groupValues?.get(1)
-                    ?: ridRegex2.find(chunk)?.groupValues?.get(1)
-                    ?: "ssr_${out.size}"
-                if (seen.add(rid)) {
-                    val title = titleRegex.find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音热门直播" }
-                    val nick = nickRegex.find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音主播" }
-                    val cover = coverRegex.find(chunk)?.groupValues?.get(1).orEmpty()
-                    val avatar = avatarRegex.find(chunk)?.groupValues?.get(1).orEmpty()
-                    val viewers = viewerRegex.find(chunk)?.groupValues?.get(1).orEmpty()
-                    out.add(DouyinLiveRoom(rid, title, nick, avatar, cover, viewers, cands.first(), cands.drop(1)))
-                }
+            if (cands.isEmpty()) continue
+            val rid = ridRegex1.find(chunk)?.groupValues?.get(1)
+                ?: ridRegex2.find(chunk)?.groupValues?.get(1)
+                ?: ridRegex3.find(chunk)?.groupValues?.get(1)
+                ?: "ssr_${out.size}"
+            if (seen.add(rid)) {
+                val title = titleRegex.find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音热门直播" }
+                val nick = nickRegex.find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音主播" }
+                val cover = coverRegex.find(chunk)?.groupValues?.get(1).orEmpty()
+                val avatar = avatarRegex.find(chunk)?.groupValues?.get(1).orEmpty()
+                val viewers = viewerRegex.find(chunk)?.groupValues?.get(1).orEmpty()
+                out.add(DouyinLiveRoom(rid, title, nick, avatar, cover, viewers, cands.first(), cands.drop(1)))
             }
-            idx = hit + 64
         }
         return out
     }
@@ -860,62 +887,42 @@ object DouyinExploreApi {
         val msToken = sessionManager.resolveMsToken(ck)
         val verifyFp = DouyinWebSign.pickVerifyFp(ck)
 
-        // Source 1: Same-origin www.douyin.com live feed (zero CORS!)
-        val mainPairs = commonPairs(webid, msToken, verifyFp).apply {
-            add("count" to "20")
-            add("offset" to offset.toString())
-            add("channel_id" to "94")
-            add("req_from" to "2")
-        }
-        val mainPath = "/aweme/v1/web/live/feed/"
-        val mainSigned = DouyinWebSign.signUnprotectedUrl(mainPath, mainPairs)
-        val mainReq = buildOkHttpRequest(mainSigned.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/", TAG_EXPLORE)
-        val mainRes = runCatching {
-            httpClient.newCall(mainReq).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                val rooms = if (resp.isSuccessful) parseLiveRoomsJson(body).ifEmpty { parseLiveRoomsFromArbitraryJson(body) } else emptyList()
-                val prev = if (rooms.isEmpty()) " prev=${body.replace('\n', ' ').replace('\r', ' ').take(180)}" else ""
-                RiloDiagnostics.log("Live", "fetch src=main_live_native http=${resp.code} len=${body.length} rooms=${rooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
-                rooms
-            }
-        }.getOrDefault(emptyList())
-        if (mainRes.isNotEmpty()) return@withContext mainRes
-
-        if (webBridge != null) {
-            val rel = "$mainPath?${DouyinWebSign.encodePairs(mainPairs)}"
-            val wvBody = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
-                runCatching { webBridge.signedFetch(rel, "GET", null, ck) }.getOrNull()
-            }.orEmpty()
-            val wvRooms = parseLiveRoomsJson(wvBody).ifEmpty { parseLiveRoomsFromArbitraryJson(wvBody) }
-            val prev = if (wvRooms.isEmpty()) " prev=${wvBody.replace('\n', ' ').replace('\r', ' ').take(180)}" else ""
-            RiloDiagnostics.log("Live", "fetch src=main_live_wv len=${wvBody.length} rooms=${wvRooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
-            if (wvRooms.isNotEmpty()) return@withContext wvRooms
-        }
-
-        // Source 2: live.douyin.com SSR HTML initial rooms + handshake cookies
-        runCatching {
-            val ssrReq = okhttp3.Request.Builder().url("https://live.douyin.com/")
-                .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "zh-CN,zh;q=0.9")
-                .apply { if (ck.isNotBlank()) header("Cookie", ck) }
-                .get().build()
-            httpClient.newCall(ssrReq).execute().use { resp ->
-                val setCookies = resp.headers("Set-Cookie").mapNotNull { it.substringBefore(";").trim().takeIf { p -> p.contains("=") } }
-                if (setCookies.isNotEmpty()) {
-                    ck = if (ck.isBlank()) setCookies.joinToString("; ") else "$ck; ${setCookies.joinToString("; ")}"
+        // Source 1 (Primary): live.douyin.com SSR HTML initial rooms (multi-pass unescaped) + handshake cookies
+        for ((tag, pageUrl) in listOf("live_ssr_home" to "https://live.douyin.com/", "live_ssr_game" to "https://live.douyin.com/categorynew/4_103")) {
+            runCatching {
+                val ssrReq = okhttp3.Request.Builder().url(pageUrl)
+                    .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .header("Accept-Language", "zh-CN,zh;q=0.9")
+                    .apply { if (ck.isNotBlank()) header("Cookie", ck) }
+                    .get().build()
+                httpClient.newCall(ssrReq).execute().use { resp ->
+                    val setCookies = resp.headers("Set-Cookie").mapNotNull { it.substringBefore(";").trim().takeIf { p -> p.contains("=") } }
+                    if (setCookies.isNotEmpty()) {
+                        ck = if (ck.isBlank()) setCookies.joinToString("; ") else "$ck; ${setCookies.joinToString("; ")}"
+                    }
+                    val html = resp.body?.string().orEmpty()
+                    val ssrRooms = extractLiveRoomsFromSsrHtml(html)
+                    if (ssrRooms.isEmpty()) {
+                        val un = unescapeMultiPass(html)
+                        val probeKey = listOf("douyinliving", "hls_pull_url", "flv_pull_url", "web_rid", "__pace_f")
+                            .firstOrNull { un.contains(it) }
+                        val probePos = probeKey?.let { un.indexOf(it) } ?: -1
+                        val hint = if (probePos >= 0) {
+                            " probe=$probeKey@" + probePos + ":" + un.substring((probePos - 40).coerceAtLeast(0), (probePos + 160).coerceAtMost(un.length)).replace('\n', ' ').replace('\r', ' ')
+                        } else " probe=none"
+                        RiloDiagnostics.log("Live", "fetch src=$tag http=${resp.code} len=${html.length} rooms=0 dt=${System.currentTimeMillis() - t0}ms$hint")
+                    } else {
+                        RiloDiagnostics.log("Live", "fetch src=$tag http=${resp.code} len=${html.length} rooms=${ssrRooms.size} dt=${System.currentTimeMillis() - t0}ms")
+                        return@withContext ssrRooms
+                    }
                 }
-                val html = resp.body?.string().orEmpty()
-                val ssrRooms = extractLiveRoomsFromSsrHtml(html)
-                val prev = if (ssrRooms.isEmpty()) " prev=${html.replace('\n', ' ').replace('\r', ' ').take(180)}" else ""
-                RiloDiagnostics.log("Live", "fetch src=live_ssr http=${resp.code} len=${html.length} rooms=${ssrRooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
-                if (ssrRooms.isNotEmpty()) return@withContext ssrRooms
+            }.onFailure { e ->
+                RiloDiagnostics.log("Live", "fetch src=$tag err=${e.javaClass.simpleName}: ${e.message?.take(60)}")
             }
-        }.onFailure { e ->
-            RiloDiagnostics.log("Live", "fetch src=live_ssr err=${e.javaClass.simpleName}: ${e.message?.take(60)}")
         }
 
-        // Source 3: Signed live.douyin.com partition endpoints with msToken + a_bogus
+        // Source 2: Signed live.douyin.com partition endpoints with msToken + a_bogus + handshake cookies
         for ((tag, partId) in listOf("partition_720" to "720", "partition_1" to "1")) {
             val pPairs = commonPairs(webid, msToken, verifyFp).apply {
                 add("aid" to "6383")

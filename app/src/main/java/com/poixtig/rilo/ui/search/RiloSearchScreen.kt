@@ -82,9 +82,20 @@ private fun loadSearchHistory(ctx: Context): List<String> {
 }
 
 private fun saveSearchHistory(ctx: Context, kw: String): List<String> {
-    val next = (listOf(kw) + loadSearchHistory(ctx).filter { it != kw }).take(10)
+    val next = (listOf(kw) + loadSearchHistory(ctx).filter { it != kw }).take(12)
     ctx.getSharedPreferences(SEARCH_HISTORY_PREF, Context.MODE_PRIVATE).edit().putString(SEARCH_HISTORY_KEY, next.joinToString("\n")).apply()
     return next
+}
+
+private fun deleteSearchHistoryItem(ctx: Context, kw: String): List<String> {
+    val next = loadSearchHistory(ctx).filter { it != kw }
+    ctx.getSharedPreferences(SEARCH_HISTORY_PREF, Context.MODE_PRIVATE).edit().putString(SEARCH_HISTORY_KEY, next.joinToString("\n")).apply()
+    return next
+}
+
+private fun clearSearchHistory(ctx: Context): List<String> {
+    ctx.getSharedPreferences(SEARCH_HISTORY_PREF, Context.MODE_PRIVATE).edit().remove(SEARCH_HISTORY_KEY).apply()
+    return emptyList()
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -170,13 +181,13 @@ fun RiloSearchScreen(
         loading = true; loadingMore = false; errorMsg = null; nextOffset = 0; hasMore = false
         searchJob = scope.launch {
             try {
-                runCatching { gridState.scrollToItem(0) }
                 if (tab == SearchTab.USER) {
-                    val r = kotlinx.coroutines.withTimeoutOrNull(14_000L) {
+                    val r = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
                         DouyinExploreApi.searchUsers(app.httpClient, app.webBridge, app.sessionManager, kw, 0)
                     }
                     if (r == null) {
-                        users = emptyList(); errorMsg = "搜索请求超时，请按确认键重试"
+                        com.poixtig.rilo.diag.RiloDiagnostics.log("Search", "ui timeout 10s tab=user kw=$kw")
+                        users = emptyList(); errorMsg = "搜索请求超时（10s），请重试"
                     } else {
                         users = r.users
                         nextOffset = r.nextCursor
@@ -184,11 +195,12 @@ fun RiloSearchScreen(
                         errorMsg = r.errorHint ?: if (r.users.isEmpty()) "未找到相关博主" else null
                     }
                 } else {
-                    val r = kotlinx.coroutines.withTimeoutOrNull(14_000L) {
+                    val r = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
                         DouyinExploreApi.searchVideos(app.httpClient, app.webBridge, app.sessionManager, kw, 0, tab.key, sort.code, qualityPref, codecPref)
                     }
                     if (r == null) {
-                        videos = emptyList(); errorMsg = "搜索请求超时，请按确认键重试"
+                        com.poixtig.rilo.diag.RiloDiagnostics.log("Search", "ui timeout 10s tab=${tab.key} kw=$kw")
+                        videos = emptyList(); errorMsg = "搜索请求超时（10s），请重试"
                     } else {
                         videos = r.items
                         nextOffset = r.nextCursor.toInt()
@@ -196,6 +208,11 @@ fun RiloSearchScreen(
                         errorMsg = r.errorHint ?: if (r.items.isEmpty()) "未找到相关视频" else null
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Search", "ui err ${e.javaClass.simpleName}: ${e.message?.take(60)}")
+                errorMsg = "搜索异常：${e.message?.take(40) ?: "请重试"}"
             } finally {
                 loading = false
             }
@@ -368,10 +385,48 @@ fun RiloSearchScreen(
                     }
                     if (history.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("搜索历史", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("搜索历史", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    Text("按菜单键删除单条", color = RiloColors.TextMuted, fontSize = 11.sp)
+                                }
+                                SearchPill("清空全部") {
+                                    history = clearSearchHistory(ctx)
+                                }
+                            }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(history.size) { i ->
-                                    SearchPill(history[i]) { runSearch(history[i], SearchTab.VIDEO, SearchSortMode.DEFAULT) }
+                                items(history.size, key = { history[it] }) { i ->
+                                    val hItem = history[i]
+                                    var hfItem by remember { mutableStateOf(false) }
+                                    Row(
+                                        Modifier
+                                            .background(if (hfItem) RiloColors.ItemFocused else Color(0xFF222430), RoundedCornerShape(999.dp))
+                                            .border(if (hfItem) 1.5.dp else 1.dp, if (hfItem) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(999.dp))
+                                            .onFocusChanged { hfItem = it.isFocused }.focusable()
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                                                    when (ev.nativeKeyEvent.keyCode) {
+                                                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                                            runSearch(hItem, SearchTab.VIDEO, SearchSortMode.DEFAULT); true
+                                                        }
+                                                        KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> {
+                                                            history = deleteSearchHistoryItem(ctx, hItem); true
+                                                        }
+                                                        else -> false
+                                                    }
+                                                } else false
+                                            }
+                                            .padding(horizontal = 13.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(hItem, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (hfItem) Text("×", color = RiloColors.TextMuted, fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }
