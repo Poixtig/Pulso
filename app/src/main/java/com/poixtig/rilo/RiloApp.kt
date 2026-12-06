@@ -68,6 +68,9 @@ class RiloApp : Application() {
         val db = RiloDatabase.getInstance(this)
         dedupEngine = ThreeLayerDedupEngine(feedApi, sessionManager, db.watchedAwemeDao(), db.cachedFeedDao(), preferences)
         singlePlayerHost = SinglePlayerHost(this, httpClient, preferences, appScope)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { java.io.File(cacheDir, "updates/rilo-update.apk").takeIf { it.exists() }?.delete() }
+        }
     }
 
     override fun onTerminate() {

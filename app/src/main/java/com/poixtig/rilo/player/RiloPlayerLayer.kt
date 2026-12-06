@@ -118,6 +118,7 @@ class FeedPrebufferManager(
         cancel()
         lastBatchKey = batchKey
         activeJob = scope.launch(Dispatchers.IO) {
+            delay(250L)
             for (u in clean) {
                 val k = cacheKeyFor(u)
                 if (!inFlightKeys.add(k)) continue
@@ -194,6 +195,9 @@ class SinglePlayerHost(
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext, renderersFactory)
         .setLoadControl(loadControl)
         .setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory))
+        .experimentalSetDynamicSchedulingEnabled(true)
+        .setStuckBufferingDetectionTimeoutMs(12_000)
+        .setStuckPlayingDetectionTimeoutMs(8_000)
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
             true
@@ -312,6 +316,7 @@ class SinglePlayerHost(
         exoPlayer.playWhenReady = true
     }
     fun setPlaying(play: Boolean) { exoPlayer.playWhenReady = play; if (!play) exoPlayer.pause() }
+    fun setScrubbingMode(enabled: Boolean) { runCatching { exoPlayer.isScrubbingModeEnabled = enabled } }
     fun seekToMs(targetMs: Long) {
         val d = exoPlayer.duration.coerceAtLeast(0L)
         val t = if (d > 0L) targetMs.coerceIn(0L, d) else targetMs.coerceAtLeast(0L)

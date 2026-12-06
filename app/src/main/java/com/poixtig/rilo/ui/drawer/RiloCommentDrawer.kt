@@ -300,7 +300,7 @@ fun RiloCommentDrawer(
             val lbFocus = remember { FocusRequester() }
             LaunchedEffect(imgUrl) { delay(30); runCatching { lbFocus.requestFocus() } }
             val req = remember(imgUrl) {
-                ImageRequest.Builder(ctx).data(imgUrl).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
+                ImageRequest.Builder(ctx).data(imgUrl).size(1280, 1280).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
             }
             Box(
                 Modifier.fillMaxSize().background(Color(0xEB0A0B0F))

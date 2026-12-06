@@ -340,7 +340,7 @@ class FeedViewModel(
     private fun playAt(index: Int, item: ShortVideoItem) {
         if (_screenState.value.currentItem?.awemeId != item.awemeId) saveOutgoingPosition()
         hudJob?.cancel()
-        pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()
+        pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel(); playerHost.setScrubbingMode(false)
         val stNow = _screenState.value
         val trimmedItems = if (stNow.playContext == PlayContext.FEED && stNow.items.size > 120 && index > 80) stNow.items.drop(40) else stNow.items
         val trimmedIdx = if (trimmedItems !== stNow.items) (index - 40).coerceAtLeast(0) else index
@@ -351,9 +351,9 @@ class FeedViewModel(
         if (preferences.settings.value.preloadEnabled) {
             val list = _screenState.value.items
             val nextUrls = buildList {
-                list.getOrNull(index + 1)?.videoUrl?.let { add(it) }
-                list.getOrNull(index + 2)?.videoUrl?.let { add(it) }
-                list.getOrNull(index - 1)?.videoUrl?.let { add(it) }
+                list.getOrNull(trimmedIdx + 1)?.videoUrl?.let { add(it) }
+                list.getOrNull(trimmedIdx + 2)?.videoUrl?.let { add(it) }
+                list.getOrNull(trimmedIdx - 1)?.videoUrl?.let { add(it) }
             }
             playerHost.prebufferManager.prebufferQueue(nextUrls)
         }
@@ -361,12 +361,23 @@ class FeedViewModel(
     }
 
     fun togglePlayPause() {
+        if (_screenState.value.dlnaCastActive) {
+            if (playerHost.uiState.value.errorMessage != null && _screenState.value.dlnaCastUrl.isNotBlank()) {
+                playerHost.playExternalUrl(_screenState.value.dlnaCastUrl)
+                return
+            }
+            playerHost.setScrubbingMode(false)
+            val playing = playerHost.togglePlayPause()
+            _screenState.value = _screenState.value.copy(isUserPaused = !playing)
+            return
+        }
         if (_screenState.value.feedError != null || playerHost.uiState.value.isHttpStatusError) {
             scope.launch { dedupEngine.clearUnseenCache() }
             dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel)
             loadMore(resetQueue = true)
             return
         }
+        playerHost.setScrubbingMode(false)
         val playing = playerHost.togglePlayPause()
         pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()
         hudJob?.cancel()
@@ -399,6 +410,7 @@ class FeedViewModel(
             seekBarActive = true, seekCapsuleVisible = true, seekForward = forward,
             seekSpeedLevel = lvl, seekStepSec = stepSec, seekPreviewMs = targetMs, hudVisible = false
         )
+        if (repeat >= 1) playerHost.setScrubbingMode(true)
         if (repeat == 0 || (now - lastSeekCommitMs) >= 180L) {
             lastSeekCommitMs = now
             playerHost.exoPlayer.seekTo(targetMs)
@@ -406,6 +418,7 @@ class FeedViewModel(
         seekCommitJob?.cancel()
         seekCommitJob = scope.launch {
             delay(150L)
+            playerHost.setScrubbingMode(false)
             val finalTarget = pendingSeekTargetMs
             if (finalTarget >= 0L) {
                 lastSeekCommitMs = System.currentTimeMillis()
@@ -505,6 +518,7 @@ class FeedViewModel(
     }
     private fun handleVideoEnded() {
         val st = _screenState.value
+        if (st.dlnaCastActive) return
         val mode = preferences.settings.value.autoplayMode
         if (mode == com.poixtig.rilo.data.prefs.AutoplayMode.OFF || st.autoplayCancelledForCurrent) return
         val inSubFeed = st.playContext != PlayContext.FEED
@@ -1167,6 +1181,7 @@ class FeedViewModel(
     }
 
     fun closeDrawer() {
+        lanCookieServer.stop()
         _screenState.value = _screenState.value.copy(drawerOpen = false)
         revealHud()
     }
@@ -1363,6 +1378,7 @@ class FeedViewModel(
     }
     fun showToast(m: String) { _screenState.value = _screenState.value.copy(toastMessage = m); toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.value = _screenState.value.copy(toastMessage = null) } }
     private fun showSym(s: String) { _screenState.value = _screenState.value.copy(centerActionSymbol = s); symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.value = _screenState.value.copy(centerActionSymbol = null) } }
+    private var wasPlayingBeforeStop = false
     fun onStart() {
         if (preferences.settings.value.dlnaCastEnabled) {
             dlnaReceiver.start()
@@ -1370,8 +1386,19 @@ class FeedViewModel(
         } else {
             _screenState.value = _screenState.value.copy(dlnaStatusText = "已关闭")
         }
+        val st = _screenState.value
+        if (wasPlayingBeforeStop && !st.isUserPaused && !st.drawerOpen && !st.searchScreenOpen && !st.showQrLogin) {
+            wasPlayingBeforeStop = false
+            playerHost.setPlaying(true)
+        }
     }
-    fun onStop() { playerHost.pauseForBackground(); lanCookieServer.stop(); dlnaReceiver.stop() }
+    fun onStop() {
+        wasPlayingBeforeStop = playerHost.uiState.value.isPlaying
+        playerHost.setScrubbingMode(false)
+        playerHost.pauseForBackground()
+        lanCookieServer.stop()
+        dlnaReceiver.stop()
+    }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -1408,6 +1435,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val keyScope = rememberCoroutineScope()
     val searchBtnFocus = remember { FocusRequester() }
     val resumeBtnFocus = remember { FocusRequester() }
+    val topChannelFocus = remember { FocusRequester() }
+    DisposableEffect(playerState.isPlaying) {
+        val win = (ctx as? android.app.Activity)?.window
+        if (playerState.isPlaying) win?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     var centerDownAt by remember { mutableStateOf(0L) }
     var centerLongFired by remember { mutableStateOf(false) }
     var centerHoldJob by remember { mutableStateOf<Job?>(null) }
@@ -1495,12 +1529,14 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (screenState.dlnaCastActive) return@onPreviewKeyEvent true
                         val rep = ev.nativeKeyEvent.repeatCount
                         val now = System.currentTimeMillis()
                         if (rep == 0 || now - lastVertRepeatMs >= 480L) { lastVertRepeatMs = now; viewModel.nextVideo() }
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (screenState.dlnaCastActive) return@onPreviewKeyEvent true
                         val rep = ev.nativeKeyEvent.repeatCount
                         val now = System.currentTimeMillis()
                         if (rep == 0 || now - lastVertRepeatMs >= 480L) { lastVertRepeatMs = now; viewModel.previousVideo() }
@@ -1511,11 +1547,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             centerDownAt = System.currentTimeMillis()
                             centerLongFired = false
                             centerHoldJob?.cancel()
-                            centerHoldJob = keyScope.launch {
-                                delay(400L)
-                                centerLongFired = true
-                                val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
-                                viewModel.openCommentDrawer(app)
+                            if (!screenState.dlnaCastActive) {
+                                centerHoldJob = keyScope.launch {
+                                    delay(400L)
+                                    centerLongFired = true
+                                    val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
+                                    viewModel.openCommentDrawer(app)
+                                }
                             }
                         }
                         true
@@ -1599,7 +1637,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 durationMs = if (playerState.durationMs > 0L) playerState.durationMs else item.durationMs,
                 firstFrameRendered = playerState.firstFrameRendered,
                 exoPlayer = playerHost.exoPlayer,
-                enabled = settings.danmakuEnabled && !cleanScreenMode,
+                enabled = settings.danmakuEnabled && !cleanScreenMode && !screenState.dlnaCastActive,
                 isPlaying = playerState.isPlaying,
                 opacity = settings.danmakuOpacity,
                 areaRatio = settings.danmakuAreaRatio,
@@ -1832,7 +1870,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val inSub = screenState.playContext != PlayContext.FEED
         val effUp = settings.autoplayMode == com.poixtig.rilo.data.prefs.AutoplayMode.UP && inSub
         val nextPreviewItem = if (effUp) screenState.items.getOrNull(screenState.currentIndex - 1) else screenState.items.getOrNull(screenState.currentIndex + 1)
-        if (!hasModalOverlay && !isPausedQuickBar && !screenState.autoplayCancelledForCurrent && settings.autoplayMode != com.poixtig.rilo.data.prefs.AutoplayMode.OFF && playerState.isPlaying && nextPreviewItem != null && rawDur > 5_000L) {
+        if (!hasModalOverlay && !screenState.dlnaCastActive && !isPausedQuickBar && !screenState.autoplayCancelledForCurrent && settings.autoplayMode != com.poixtig.rilo.data.prefs.AutoplayMode.OFF && playerState.isPlaying && nextPreviewItem != null && rawDur > 5_000L) {
             ScopedAutoplayPreviewPill(
                 positionFlow = playerHost.positionMs,
                 rawDur = rawDur,
@@ -1922,16 +1960,21 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-        // Top-left Channel Switcher during Pause (推荐 / 关注 / 精选)
+        // Top-left Channel Switcher during Pause (推荐 / 关注 / 精选) with deterministic DPAD_DOWN back to bottom bar
         if (isPausedQuickBar && !screenState.dlnaCastActive && cur != null) {
+            val downToBarMod = Modifier.onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    runCatching { resumeBtnFocus.requestFocus() }; true
+                } else false
+            }
             Row(
                 Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                QuickBarChip("推荐", primary = (settings.activeChannel == FeedChannel.RECOMMEND), modifier = Modifier) { viewModel.switchChannel(FeedChannel.RECOMMEND) }
-                QuickBarChip("关注", primary = (settings.activeChannel == FeedChannel.FOLLOW), modifier = Modifier) { viewModel.switchChannel(FeedChannel.FOLLOW) }
-                QuickBarChip("精选", primary = (settings.activeChannel == FeedChannel.FEATURED), modifier = Modifier) { viewModel.switchChannel(FeedChannel.FEATURED) }
+                QuickBarChip("推荐", primary = (settings.activeChannel == FeedChannel.RECOMMEND), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.RECOMMEND) Modifier.focusRequester(topChannelFocus) else Modifier)) { viewModel.switchChannel(FeedChannel.RECOMMEND) }
+                QuickBarChip("关注", primary = (settings.activeChannel == FeedChannel.FOLLOW), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FOLLOW) Modifier.focusRequester(topChannelFocus) else Modifier)) { viewModel.switchChannel(FeedChannel.FOLLOW) }
+                QuickBarChip("精选", primary = (settings.activeChannel == FeedChannel.FEATURED), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FEATURED) Modifier.focusRequester(topChannelFocus) else Modifier)) { viewModel.switchChannel(FeedChannel.FEATURED) }
             }
         }
         // Brio-inspired sleek unified Bottom Pause Detail & Control Bar
@@ -1962,6 +2005,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onCancelTemp2x = { viewModel.toggleTempDoubleSpeed() },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onCycleAutoplay = { viewModel.stepAutoplayMode(1) },
+                onFocusUpToChannels = { runCatching { topChannelFocus.requestFocus() } },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             )
         }
@@ -1983,7 +2027,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             )
         }
         LaunchedEffect(playerState.isHttpStatusError, cur?.awemeId) {
-            if (playerState.isHttpStatusError && cur != null) {
+            if (playerState.isHttpStatusError && !screenState.dlnaCastActive && cur != null) {
                 val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
                 viewModel.recoverExpiredCurrentVideo(app)
             }
@@ -2170,6 +2214,7 @@ private fun QuickPauseActionBar(
     onCancelTemp2x: () -> Unit,
     onToggleDanmaku: () -> Unit,
     onCycleAutoplay: () -> Unit,
+    onFocusUpToChannels: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
@@ -2264,8 +2309,16 @@ private fun QuickPauseActionBar(
             }
         }
 
-        // 3. Unified Single-Row Control Chips (No broken Like button!)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        // 3. Unified Single-Row Control Chips (DPAD_UP jumps deterministically to top-left channels!)
+        Row(
+            Modifier.fillMaxWidth().onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    onFocusUpToChannels(); true
+                } else false
+            },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 QuickBarChip("继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0x2EFFFFFF)))
