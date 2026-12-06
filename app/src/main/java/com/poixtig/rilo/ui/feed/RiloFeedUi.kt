@@ -876,6 +876,19 @@ class FeedViewModel(
         if (!playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
     }
 
+    fun openLiveScreen() {
+        if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+        _screenState.value = _screenState.value.copy(
+            isUserPaused = false, hudVisible = false, drawerOpen = false,
+            commentDrawerOpen = false, searchScreenOpen = false, liveScreenOpen = true
+        )
+    }
+
+    fun closeLiveScreen() {
+        _screenState.value = _screenState.value.copy(liveScreenOpen = false)
+        if (!playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+    }
+
     fun playFromSearch(list: List<ShortVideoItem>, index: Int, title: String) {
         if (list.isEmpty()) return
         val st = _screenState.value
@@ -1245,10 +1258,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_BACK) {
-                    if (screenState.liveScreenOpen) {
-            com.poixtig.rilo.ui.live.RiloLiveScreen(onDismiss = { viewModel.closeLiveScreen() })
-        }
-                if (screenState.searchScreenOpen) { viewModel.closeSearchScreen(); return@onPreviewKeyEvent true }
+                    if (screenState.liveScreenOpen) { viewModel.closeLiveScreen(); return@onPreviewKeyEvent true }
+                    if (screenState.searchScreenOpen) { viewModel.closeSearchScreen(); return@onPreviewKeyEvent true }
                     if (screenState.commentDrawerOpen) { viewModel.closeCommentDrawer(); return@onPreviewKeyEvent true }
                     if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
                     if (isPausedQuickBar) { viewModel.togglePlayPause(); return@onPreviewKeyEvent true }
@@ -1656,6 +1667,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onLoadMoreReplies = { c -> viewModel.loadMoreCommentReplies(app, c) },
                 onDismiss = { viewModel.closeCommentDrawer() }
             )
+        }
+        if (screenState.liveScreenOpen) {
+            com.poixtig.rilo.ui.live.RiloLiveScreen(onDismiss = { viewModel.closeLiveScreen() })
         }
         if (screenState.searchScreenOpen) {
             val app = ctx.applicationContext as com.poixtig.rilo.RiloApp

@@ -57,7 +57,7 @@ class RiloApp : Application() {
             coil.ImageLoader.Builder(this)
                 .okHttpClient(coilClient)
                 .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizeBytes(16L * 1024L * 1024L).build() }
+                .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizeBytes(16 * 1024 * 1024).build() }
                 .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("rilo_img_cache")).maxSizeBytes(40L * 1024L * 1024L).build() }
                 .respectCacheHeaders(false)
                 .build()
