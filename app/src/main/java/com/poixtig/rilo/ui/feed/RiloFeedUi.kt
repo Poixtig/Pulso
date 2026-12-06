@@ -91,7 +91,6 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.poixtig.rilo.ui.icons.CommentVectorIcon
-import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.icons.StarVectorIcon
 import com.poixtig.rilo.ui.icons.MenuVectorIcon
 import com.poixtig.rilo.ui.icons.PauseVectorIcon
@@ -1406,7 +1405,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 speedLevel = settings.danmakuSpeedLevel,
                 dedupEnabled = settings.danmakuDedupEnabled,
                 mergeCount = settings.danmakuMergeCount,
-                offsetMs = settings.danmakuOffsetMs.toLong()
+                offsetMs = settings.danmakuOffsetMs
             )
         }
         LaunchedEffect(cur?.awemeId) {
@@ -1545,13 +1544,6 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    // Like (vector heart)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
-                            HeartVectorIcon(if (v.isLiked) RiloColors.CinemaRed else Color.White, filled = v.isLiked, size = 20.dp)
-                        }
-                        Text(formatCount(v.likeCount), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
                     // Collect (vector star)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
@@ -1578,7 +1570,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
 
         val rawDur = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-        val showBottomProgress = screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer
+        val showBottomProgress = !isPausedQuickBar && (screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer)
         if (cur != null) {
             ScopedBottomProgressBar(
                 visible = showBottomProgress,
@@ -1625,10 +1617,15 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 Text("2.0x 倍速中 · 双击左键恢复", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
-        // Brio-inspired sleek unified Bottom Pause Control Bar (replaces cluttered top floating bar!)
+        // Brio-inspired sleek unified Bottom Pause Detail & Control Bar
         if (isPausedQuickBar && cur != null) {
             QuickPauseActionBar(
                 item = cur,
+                activeSubFeedTitle = screenState.activeSubFeedTitle,
+                playbackSpeed = settings.playbackSpeed,
+                positionFlow = playerHost.positionMs,
+                seekPreviewMs = screenState.seekPreviewMs,
+                rawDur = rawDur,
                 danmakuEnabled = settings.danmakuEnabled,
                 isTempDoubleSpeed = screenState.isTempDoubleSpeed,
                 showAutoplayDirection = screenState.playContext != PlayContext.FEED,
@@ -1636,7 +1633,6 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 resumeFocus = resumeBtnFocus,
                 searchBtnFocus = searchBtnFocus,
                 onResume = { viewModel.togglePlayPause() },
-                onLike = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.toggleLikeCurrentVideo(app) },
                 onComment = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) },
                 onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
@@ -1820,6 +1816,11 @@ private fun TopLeftSearchCircleButton(modifier: Modifier, onClick: () -> Unit) {
 @Composable
 private fun QuickPauseActionBar(
     item: ShortVideoItem,
+    activeSubFeedTitle: String?,
+    playbackSpeed: Float,
+    positionFlow: StateFlow<Long>,
+    seekPreviewMs: Long,
+    rawDur: Long,
     danmakuEnabled: Boolean,
     isTempDoubleSpeed: Boolean,
     showAutoplayDirection: Boolean,
@@ -1827,7 +1828,6 @@ private fun QuickPauseActionBar(
     resumeFocus: FocusRequester,
     searchBtnFocus: FocusRequester,
     onResume: () -> Unit,
-    onLike: () -> Unit,
     onComment: () -> Unit,
     onAuthor: () -> Unit,
     onMix: () -> Unit,
@@ -1838,18 +1838,103 @@ private fun QuickPauseActionBar(
     onCycleAutoplay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ctx = LocalContext.current
+    val posMs by positionFlow.collectAsState()
+    val livePosMs = if (seekPreviewMs >= 0L) seekPreviewMs else posMs
+    val frac = (livePosMs.toFloat() / rawDur.coerceAtLeast(1L)).coerceIn(0f, 1f)
     LaunchedEffect(Unit) { delay(50); runCatching { resumeFocus.requestFocus() } }
+
     Column(
         modifier = modifier
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0C0E14), Color(0xF50C0E14))))
-            .padding(start = 32.dp, end = 32.dp, top = 26.dp, bottom = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0C12), Color(0xF50A0C12))))
+            .padding(start = 40.dp, end = 40.dp, top = 42.dp, bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 1. Brio-style Work Details Header (Avatar + Author + Time + Tags + Description)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    Modifier.size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xCC161823), CircleShape)
+                        .border(1.5.dp, RiloColors.CinemaRed, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (item.authorAvatarUrl.isNotBlank()) {
+                        val avReq = remember(item.authorAvatarUrl) {
+                            ImageRequest.Builder(ctx).data(item.authorAvatarUrl).size(96, 96)
+                                .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
+                        }
+                        AsyncImage(model = avReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Text(item.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text(
+                    "@${item.authorName}",
+                    color = RiloColors.TextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val pub = formatPublishTime(item.createTimeSec)
+                if (pub.isNotBlank()) {
+                    Text("· $pub", color = RiloColors.TextMuted, fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(4.dp))
+                if (activeSubFeedTitle != null) {
+                    ObsidianCapsule("$activeSubFeedTitle · 返回回推荐", accentDot = true)
+                }
+                if (item.mixName.isNotBlank()) {
+                    ObsidianCapsule("合集 · ${item.mixName}", accentDot = true)
+                }
+                ObsidianCapsule(item.resolutionLabel)
+                ObsidianCapsule(item.codecLabel)
+                if (playbackSpeed != 1.0f) {
+                    ObsidianCapsule("${playbackSpeed}x")
+                }
+            }
+            if (item.desc.isNotBlank()) {
+                Text(
+                    item.desc,
+                    color = Color(0xE6FFFFFF),
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // 2. Slim Playback Progress Bar + Timestamp
+        if (rawDur > 0L) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.weight(1f).height(3.dp).background(Color(0x38FFFFFF), RoundedCornerShape(2.dp))) {
+                    Box(Modifier.fillMaxWidth(frac).height(3.dp).background(RiloColors.CinemaRed, RoundedCornerShape(2.dp)))
+                }
+                Text(
+                    "${formatMs(livePosMs)} / ${formatMs(rawDur)}",
+                    color = RiloColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // 3. Unified Single-Row Control Chips (No broken Like button!)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 QuickBarChip("继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0x2EFFFFFF)))
-                QuickBarChip(if (item.isLiked) "已赞" else "点赞", primary = item.isLiked, modifier = Modifier, onClick = onLike)
                 QuickBarChip(if (item.commentCount > 0L) "评论 ${formatCount(item.commentCount)}" else "评论", primary = false, modifier = Modifier, onClick = onComment)
                 if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)
                 if (item.mixId.isNotBlank()) QuickBarChip("合集", primary = false, modifier = Modifier, onClick = onMix)
