@@ -867,8 +867,7 @@ object DouyinExploreApi {
             httpClient.newCall(mainReq).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 val rooms = if (resp.isSuccessful) parseLiveRoomsJson(body).ifEmpty { parseLiveRoomsFromArbitraryJson(body) } else emptyList()
-                val prev = if (rooms.isEmpty()) " prev=${body.replace("
-", " ").take(180)}" else ""
+                val prev = if (rooms.isEmpty()) " prev=${body.replace('\n', ' ').replace('\r', ' ').take(180)}" else ""
                 RiloDiagnostics.log("Live", "fetch src=main_live_native http=${resp.code} len=${body.length} rooms=${rooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
                 rooms
             }
@@ -881,8 +880,7 @@ object DouyinExploreApi {
                 runCatching { webBridge.signedFetch(rel, "GET", null, ck) }.getOrNull()
             }.orEmpty()
             val wvRooms = parseLiveRoomsJson(wvBody).ifEmpty { parseLiveRoomsFromArbitraryJson(wvBody) }
-            val prev = if (wvRooms.isEmpty()) " prev=${wvBody.replace("
-", " ").take(180)}" else ""
+            val prev = if (wvRooms.isEmpty()) " prev=${wvBody.replace('\n', ' ').replace('\r', ' ').take(180)}" else ""
             RiloDiagnostics.log("Live", "fetch src=main_live_wv len=${wvBody.length} rooms=${wvRooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
             if (wvRooms.isNotEmpty()) return@withContext wvRooms
         }
@@ -902,8 +900,7 @@ object DouyinExploreApi {
                 }
                 val html = resp.body?.string().orEmpty()
                 val ssrRooms = extractLiveRoomsFromSsrHtml(html)
-                val prev = if (ssrRooms.isEmpty()) " prev=${html.replace("
-", " ").take(180)}" else ""
+                val prev = if (ssrRooms.isEmpty()) " prev=${html.replace('\n', ' ').replace('\r', ' ').take(180)}" else ""
                 RiloDiagnostics.log("Live", "fetch src=live_ssr http=${resp.code} len=${html.length} rooms=${ssrRooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
                 if (ssrRooms.isNotEmpty()) return@withContext ssrRooms
             }
@@ -936,8 +933,7 @@ object DouyinExploreApi {
                 httpClient.newCall(req).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     val rooms = if (resp.isSuccessful) parseLiveRoomsJson(body) else emptyList()
-                    val prev = if (rooms.isEmpty()) " prev=${body.replace("
-", " ").take(180)}" else ""
+                    val prev = if (rooms.isEmpty()) " prev=${body.replace('\n', ' ').replace('\r', ' ').take(180)}" else ""
                     RiloDiagnostics.log("Live", "fetch src=$tag http=${resp.code} len=${body.length} rooms=${rooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
                     rooms
                 }
