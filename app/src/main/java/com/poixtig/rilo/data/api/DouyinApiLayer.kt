@@ -326,6 +326,19 @@ class DouyinWebBridge(private val appContext: Context) {
                 addJavascriptInterface(JsCallback(), "RiloBridge")
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?) = false
+                    override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): android.webkit.WebResourceResponse? {
+                        val u = r?.url?.toString()?.lowercase().orEmpty()
+                        if (u.isNotBlank() && !u.contains("/aweme/v1/") && !u.contains("/aweme/v2/") && !u.contains("passport") && !u.contains("sso")) {
+                            val isHeavy = u.contains(".mp4") || u.contains(".m4s") || u.contains(".ts?") || u.contains(".webm") ||
+                                u.contains(".woff") || u.contains(".ttf") || u.contains(".otf") ||
+                                u.contains(".png") || u.contains(".jpg") || u.contains(".jpeg") || u.contains(".webp") || u.contains(".gif") || u.contains(".svg") ||
+                                u.contains("douyinpic.com") || u.contains("douyinvod.com") || u.contains("mon.zijieapi.com") || u.contains("mcs.snssdk.com")
+                            if (isHeavy) {
+                                return android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                            }
+                        }
+                        return super.shouldInterceptRequest(v, r)
+                    }
                     override fun onPageFinished(v: WebView?, url: String?) {
                         if (!readyDeferred.isCompleted && url?.contains(DouyinEndpoints.HOST) == true) {
                             isWarmedUp = true

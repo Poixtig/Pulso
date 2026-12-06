@@ -489,7 +489,7 @@ private fun SearchVideoCard(item: ShortVideoItem, onClick: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                HeartVectorIcon(Color(0xFFFE2C55), filled = true, size = 10.dp)
+                HeartVectorIcon(Color.White, filled = false, size = 10.dp)
                 Text(formatSearchNum(item.likeCount), color = Color.White, fontSize = 10.sp)
             }
         }

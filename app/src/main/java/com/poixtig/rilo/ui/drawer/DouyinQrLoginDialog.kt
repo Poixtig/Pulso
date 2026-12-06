@@ -115,10 +115,20 @@ private const val QR_XHR_INTERCEPT_JS = """
   }
   try{
     var imgs=document.querySelectorAll("img");
+    var found=false;
     for(var i=0;i<imgs.length;i++){
       var s=imgs[i].src||"";
       if(s.indexOf("data:image/")===0 && s.length>200 && window.RiloQrBridge){
-        window.RiloQrBridge.onQrBase64(s);break;
+        window.RiloQrBridge.onQrBase64(s);found=true;break;
+      }
+    }
+    if(!found){
+      var cvs=document.querySelectorAll("canvas");
+      for(var j=0;j<cvs.length;j++){
+        if(cvs[j].width>=120 && cvs[j].height>=120 && Math.abs(cvs[j].width-cvs[j].height)<=20){
+          var du=cvs[j].toDataURL("image/png");
+          if(du && du.length>200 && window.RiloQrBridge){window.RiloQrBridge.onQrBase64(du);break;}
+        }
       }
     }
   }catch(e){}
@@ -150,14 +160,21 @@ fun DouyinQrLoginDialog(
     var lastQrHash by remember { mutableIntStateOf(0) }
     var loginCompleted by remember { mutableStateOf(false) }
     val initialSessionToken = remember { extractAuthSessionToken(CookieManager.getInstance().getCookie(DouyinEndpoints.baseOrigin()).orEmpty()) }
+    val origin = remember { DouyinEndpoints.baseOrigin() }
+    val rootDomain = remember { android.net.Uri.parse(origin).host?.removePrefix("www.") ?: listOf("douyin", "com").joinToString(".") }
+    val serviceTarget = remember { DouyinEndpoints.apiUrl("/robots.txt").build().toString() }
+    val loginPageUrl = remember { DouyinEndpoints.apiUrl("/login_page").addQueryParameter("service", serviceTarget).build().toString() }
     var cookiesCleared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val cm = CookieManager.getInstance()
-        cm.removeAllCookies {
-            runCatching { cm.flush() }
-            cookiesCleared = true
+        val authKeys = listOf("sessionid", "sessionid_ss", "sid_tt", "uid_tt", "passport_csrf_token", "passport_csrf_token_default")
+        val ssoOrigin = okhttp3.HttpUrl.Builder().scheme("https").host("sso.$rootDomain").build().toString()
+        for (k in authKeys) {
+            val exp = "$k=; Max-Age=0; Domain=.$rootDomain; Path=/"
+            cm.setCookie(origin, exp)
+            cm.setCookie(ssoOrigin, exp)
         }
-        delay(600L)
+        runCatching { cm.flush() }
         cookiesCleared = true
     }
     var statusText by remember { mutableStateOf("正在获取抖音官方扫码二维码...") }
@@ -167,10 +184,6 @@ fun DouyinQrLoginDialog(
     var retryFocused by remember { mutableStateOf(false) }
     var closeFocused by remember { mutableStateOf(false) }
 
-    val origin = remember { DouyinEndpoints.baseOrigin() }
-    val rootDomain = remember { android.net.Uri.parse(origin).host?.removePrefix("www.") ?: listOf("douyin", "com").joinToString(".") }
-    val serviceTarget = remember { DouyinEndpoints.apiUrl("/robots.txt").build().toString() }
-    val loginPageUrl = remember { DouyinEndpoints.apiUrl("/login_page").addQueryParameter("service", serviceTarget).build().toString() }
 
     LaunchedEffect(Unit) { delay(80); runCatching { closeFocus.requestFocus() } }
 
@@ -198,7 +211,7 @@ fun DouyinQrLoginDialog(
         val wv = webViewRef ?: return@LaunchedEffect
         if (!cookiesCleared) return@LaunchedEffect
         while (isActive && !loginCompleted) {
-            delay(1_200L)
+            delay(if (qrBitmap == null) 450L else 1_200L)
             val ckNow = CookieManager.getInstance().getCookie(origin).orEmpty()
             val curTok = extractAuthSessionToken(ckNow)
             if (qrBitmap != null && curTok.isNotBlank() && curTok != initialSessionToken) {
@@ -270,6 +283,15 @@ fun DouyinQrLoginDialog(
                         override fun onConsoleMessage(cm: ConsoleMessage?): Boolean = true
                     }
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): WebResourceResponse? {
+                            val u = r?.url?.toString()?.lowercase().orEmpty()
+                            if (u.isNotBlank() && !u.contains("qrcode") && !u.contains("qrconnect") && !u.contains("passport") && !u.contains("sso")) {
+                                val skip = u.contains(".mp4") || u.contains(".webm") || u.contains(".woff") || u.contains(".ttf") ||
+                                    u.contains("douyinpic.com") || u.contains("douyinvod.com") || u.contains("mon.zijieapi.com") || u.contains("mcs.snssdk.com")
+                                if (skip) return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                            }
+                            return super.shouldInterceptRequest(v, r)
+                        }
                         override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
                             val u = r?.url?.toString().orEmpty()
                             if (u.contains("/robots.txt")) { finishLogin("shouldOverride_robots"); return true }
@@ -296,6 +318,7 @@ fun DouyinQrLoginDialog(
                 cm.setAcceptCookie(true)
                 cm.setAcceptThirdPartyCookies(wv, true)
                 uiScope.launch {
+                    while (!cookiesCleared) delay(30L)
                     val tw = withContext(Dispatchers.IO) { runCatching { app.sessionManager.ensureTtwid() }.getOrDefault("") }
                     if (tw.isNotBlank()) {
                         val cStr = "ttwid=$tw; Domain=.$rootDomain; Path=/; Secure; SameSite=None"

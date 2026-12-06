@@ -1549,7 +1549,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     // Read-only Like Count Display (pure counter on HUD rail, no broken click action)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
-                            HeartVectorIcon(RiloColors.CinemaRed, filled = true, size = 20.dp)
+                            HeartVectorIcon(Color.White, filled = false, size = 20.dp)
                         }
                         Text(formatCount(v.likeCount), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }

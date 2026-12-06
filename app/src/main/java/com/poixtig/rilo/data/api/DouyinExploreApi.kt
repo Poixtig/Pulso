@@ -453,64 +453,99 @@ object DouyinExploreApi {
             }
         }
         val t0 = System.currentTimeMillis()
-        val ck = sessionManager.buildEffectiveCookieHeader()
-        val webid = sessionManager.getOrCreateWebId()
-        val msToken = sessionManager.resolveMsToken(ck)
-        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
-        val pairs = commonPairs(webid, msToken, verifyFp).apply {
-            add("aweme_id" to awemeId)
-            add("cursor" to cursor.toString())
-            add("count" to count.toString())
-            add("item_type" to "0")
-        }
         val path = "/aweme/v1/web/comment/list/"
-        val uifid = DouyinWebSign.extractCookieValue(ck, "UIFID") ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
-        val attempts = buildList {
-            add(DouyinWebSign.signUnprotectedUrl(path, pairs))
-            if (!uifid.isNullOrBlank()) add(DouyinWebSign.signProtectedUrl(path, pairs, uifid))
-        }
-        for ((idx, signed) in attempts.withIndex()) {
-            val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", TAG_EXPLORE, signed.extraHeaders)
+        val referer = "${DouyinEndpoints.baseOrigin()}/video/$awemeId"
+        val webid = sessionManager.getOrCreateWebId()
+
+        fun buildPairs(msToken: String, verifyFp: String?): MutableList<Pair<String, String>> =
+            commonPairs(webid, msToken, verifyFp).apply {
+                add("aweme_id" to awemeId)
+                add("cursor" to cursor.toString())
+                add("count" to count.toString())
+                add("item_type" to "0")
+            }
+
+        suspend fun tryOkHttp(stageLabel: String, reqUrl: String, ckHeader: String, extraHdrs: Map<String, String>): StreamRichCommentsPage? {
+            val req = buildOkHttpRequest(reqUrl, ckHeader, referer, TAG_EXPLORE, extraHdrs)
             try {
                 httpClient.newCall(req).execute().use { resp ->
                     val dt = System.currentTimeMillis() - t0
                     val clen = resp.body?.contentLength() ?: -1L
                     if (!resp.isSuccessful || clen == 0L) {
-                        RiloDiagnostics.log("Comments", "list empty/fail stage=$idx aweme=${awemeId.takeLast(6)} cur=$cursor http=${resp.code} clen=$clen dt=${dt}ms")
-                        return@use
+                        RiloDiagnostics.log("Comments", "list empty/fail stage=$stageLabel aweme=${awemeId.takeLast(6)} cur=$cursor http=${resp.code} clen=$clen dt=${dt}ms")
+                        return null
                     }
-                    val stream = resp.body?.charStream() ?: return@use
+                    val stream = resp.body?.charStream() ?: return null
                     val page = DouyinStreamParser.parseRichComments(stream)
                     if (page.statusCode == 0 || page.comments.isNotEmpty()) {
                         if (cursor == 0 && page.statusCode == 0) RiloExploreCache.putCommentsPage0(awemeId, page)
-                        RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} cache_hit=false dt=${dt}ms")
-                        return@withContext page
+                        RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} stage=$stageLabel dt=${dt}ms")
+                        return page
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                RiloDiagnostics.log("Comments", "list err stage=$idx aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
+                RiloDiagnostics.log("Comments", "list err stage=$stageLabel aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
+            }
+            return null
+        }
+
+        // Stage 0: fast native signing if local cookies/uifid already exist
+        var ck = sessionManager.buildEffectiveCookieHeader()
+        var msToken = sessionManager.resolveMsToken(ck)
+        var verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        var uifid = DouyinWebSign.pickUifid(ck)
+        val pairs0 = buildPairs(msToken, verifyFp)
+        if (!uifid.isNullOrBlank()) {
+            val s0 = DouyinWebSign.signProtectedUrl(path, pairs0, uifid)
+            tryOkHttp("native_protected", s0.fullUrl, ck, s0.extraHeaders)?.let { return@withContext it }
+        } else {
+            val s0 = DouyinWebSign.signUnprotectedUrl(path, pairs0)
+            tryOkHttp("native_unprotected", s0.fullUrl, ck, s0.extraHeaders)?.let { return@withContext it }
+        }
+
+        // Stage 1: warm up WebView bridge, re-read fresh cookies/uifid/msToken, sign via window.use('webSignUrl') or minted uifid
+        val warmed = webBridge.ensureWarmedUp(ck)
+        ck = sessionManager.buildEffectiveCookieHeader()
+        msToken = sessionManager.resolveMsToken(ck)
+        verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        uifid = DouyinWebSign.pickUifid(ck)
+        val freshPairs = buildPairs(msToken, verifyFp)
+        val encodedFresh = DouyinWebSign.encodePairs(freshPairs)
+        if (warmed) {
+            val wvSigned = webBridge.signUrlViaWebSign(path, encodedFresh, ck)
+            if (!wvSigned.isNullOrBlank() && wvSigned.contains("x-secsdk-web-signature=")) {
+                val reqUrl = if (wvSigned.startsWith("http")) wvSigned else "${DouyinEndpoints.baseOrigin()}$wvSigned"
+                val hdrs = if (!uifid.isNullOrBlank()) mapOf("uifid" to uifid) else emptyMap()
+                tryOkHttp("webview_websign", reqUrl, ck, hdrs)?.let { return@withContext it }
             }
         }
-        // Stage 2 fallback: WebView real bdms/a_bogus signed XHR GET when native signing gets empty 200 (clen=0)
-        try {
-            val relUrl = "$path?${DouyinWebSign.encodePairs(pairs)}"
-            val wvBody = webBridge.signedFetch(relUrl, "GET", null, ck)
-            val dt = System.currentTimeMillis() - t0
-            if (!wvBody.isNullOrBlank()) {
-                val page = DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody))
-                if (page.statusCode == 0 || page.comments.isNotEmpty()) {
-                    if (cursor == 0 && page.statusCode == 0) RiloExploreCache.putCommentsPage0(awemeId, page)
-                    RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} stage=webview dt=${dt}ms")
-                    return@withContext page
+        if (!uifid.isNullOrBlank()) {
+            val s1 = DouyinWebSign.signProtectedUrl(path, freshPairs, uifid)
+            tryOkHttp("minted_uifid", s1.fullUrl, ck, s1.extraHeaders)?.let { return@withContext it }
+        }
+
+        // Stage 2: direct XHR inside warmed WebView with minimal clean query (let bdms attach its own msToken/a_bogus)
+        if (warmed) {
+            try {
+                val minUrl = "$path?device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id=$awemeId&cursor=$cursor&count=$count&item_type=0"
+                val wvBody = webBridge.signedFetch(minUrl, "GET", null, ck)
+                val dt = System.currentTimeMillis() - t0
+                if (!wvBody.isNullOrBlank()) {
+                    val page = DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody))
+                    if (page.statusCode == 0 || page.comments.isNotEmpty()) {
+                        if (cursor == 0 && page.statusCode == 0) RiloExploreCache.putCommentsPage0(awemeId, page)
+                        RiloDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} stage=webview_xhr dt=${dt}ms")
+                        return@withContext page
+                    }
                 }
+                RiloDiagnostics.log("Comments", "list empty/fail stage=webview_xhr aweme=${awemeId.takeLast(6)} cur=$cursor len=${wvBody?.length ?: -1} dt=${dt}ms")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                RiloDiagnostics.log("Comments", "list err stage=webview_xhr aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
             }
-            RiloDiagnostics.log("Comments", "list empty/fail stage=webview aweme=${awemeId.takeLast(6)} cur=$cursor len=${wvBody?.length ?: -1} dt=${dt}ms")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            RiloDiagnostics.log("Comments", "list err stage=webview aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
         }
         StreamRichCommentsPage(-1, emptyList())
     }
