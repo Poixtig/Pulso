@@ -13,7 +13,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -44,6 +46,52 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.ArrayList
+
+object RiloCdnHealthTracker {
+    const val PENALTY_TTL_MS: Long = 5L * 60L * 1000L
+    private data class Entry(val score: Int, val lastFailMs: Long)
+    private val entries = java.util.concurrent.ConcurrentHashMap<String, Entry>()
+
+    fun extractHost(url: String): String {
+        if (url.isBlank()) return ""
+        return runCatching { java.net.URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+    }
+
+    fun recordFailure(url: String, nowMs: Long = System.currentTimeMillis()) {
+        val host = extractHost(url)
+        if (host.isBlank()) return
+        entries.compute(host) { _, old ->
+            val base = if (old != null && nowMs - old.lastFailMs <= PENALTY_TTL_MS) old.score else 0
+            Entry((base + 1).coerceAtMost(5), nowMs)
+        }
+    }
+
+    fun recordSuccess(url: String) {
+        val host = extractHost(url)
+        if (host.isNotBlank()) entries.remove(host)
+    }
+
+    fun penaltyScore(url: String, nowMs: Long = System.currentTimeMillis()): Int {
+        val host = extractHost(url)
+        if (host.isBlank()) return 0
+        val e = entries[host] ?: return 0
+        if (nowMs - e.lastFailMs > PENALTY_TTL_MS) {
+            entries.remove(host, e)
+            return 0
+        }
+        return e.score
+    }
+
+    fun rankUrls(urls: List<String>, nowMs: Long = System.currentTimeMillis()): List<String> {
+        val clean = urls.filter { it.isNotBlank() }.distinct()
+        if (clean.size <= 1) return clean
+        return clean.withIndex()
+            .sortedWith(compareBy<IndexedValue<String>> { penaltyScore(it.value, nowMs) }.thenBy { it.index })
+            .map { it.value }
+    }
+
+    fun reset() { entries.clear() }
+}
 
 @OptIn(UnstableApi::class)
 object RiloCacheHolder {
@@ -146,10 +194,12 @@ class FeedPrebufferManager(
                 if (res.isSuccess) {
                     if (cachedKeys.size > 60) cachedKeys.clear()
                     cachedKeys.add(k)
+                    RiloCdnHealthTracker.recordSuccess(u)
                     com.poixtig.rilo.diag.RiloDiagnostics.log("Preload", "OK ${dt}ms key=${k.take(28)}")
                 } else {
                     val ex = res.exceptionOrNull()
                     if (ex !is kotlinx.coroutines.CancellationException) {
+                        RiloCdnHealthTracker.recordFailure(u)
                         com.poixtig.rilo.diag.RiloDiagnostics.log("Preload", "FAIL ${dt}ms ${ex?.javaClass?.simpleName}: ${ex?.message?.take(80)}")
                     }
                 }
@@ -178,9 +228,24 @@ class SinglePlayerHost(
 ) {
     private val appContext = context.applicationContext
     private val cache = RiloCacheHolder.get(appContext, preferences.settings.value.diskCacheMb.coerceIn(256, 1024).toLong() * 1024L * 1024L)
+    private val transferredBytes = java.util.concurrent.atomic.AtomicLong(0L)
+    private var lastSpeedSampleBytes = 0L
+    private var lastSpeedSampleMs = android.os.SystemClock.elapsedRealtime()
+    @Volatile private var lastMeasuredBytesPerSec = 0L
+
+    private val transferListener = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (isNetwork && bytesTransferred > 0) transferredBytes.addAndGet(bytesTransferred.toLong())
+        }
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+    }
+
     private val okHttpFactory = OkHttpDataSource.Factory(httpClient)
         .setUserAgent(DouyinSessionManager.DESKTOP_USER_AGENT)
         .setDefaultRequestProperties(mapOf("Referer" to DouyinEndpoints.baseOrigin()))
+        .setTransferListener(transferListener)
     val cacheDataSourceFactory: CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache).setUpstreamDataSourceFactory(okHttpFactory)
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
@@ -210,6 +275,7 @@ class SinglePlayerHost(
     private var currentItem: ShortVideoItem? = null
     private var playStartMs: Long = 0L
     private var backupUrlIndex = 0
+    private var activeRankedUrls: List<String> = emptyList()
     private var usedH264Fallback = false
     private var lastLoadedUrl = ""
     private var onVideoEndedCb: (() -> Unit)? = null
@@ -225,6 +291,7 @@ class SinglePlayerHost(
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { _uiState.value = _uiState.value.copy(isPlaying = isPlaying) }
             override fun onRenderedFirstFrame() {
+                RiloCdnHealthTracker.recordSuccess(lastLoadedUrl)
                 if (playStartMs > 0L) { val ms = System.currentTimeMillis() - playStartMs; playStartMs = 0L; com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}") }
                 _uiState.value = _uiState.value.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null)
                 currentItem?.let { onFirstFrameCb?.invoke(it) }
@@ -257,9 +324,12 @@ class SinglePlayerHost(
                         return
                     }
                 }
-                if (item != null && backupUrlIndex < item.backupUrls.size) {
-                    val nextUrl = item.backupUrls[backupUrlIndex++]
-                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Retry backup#$backupUrlIndex after ${error.errorCodeName} resumePos=${resumePos}ms")
+                if (!isDecodeErr && lastLoadedUrl.isNotBlank()) {
+                    RiloCdnHealthTracker.recordFailure(lastLoadedUrl)
+                }
+                if (item != null && backupUrlIndex < activeRankedUrls.size) {
+                    val nextUrl = activeRankedUrls[backupUrlIndex++]
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Retry backup#$backupUrlIndex host=${RiloCdnHealthTracker.extractHost(nextUrl)} after ${error.errorCodeName} resumePos=${resumePos}ms")
                     loadUrl(nextUrl, resumePos)
                 } else {
                     val httpCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: -1
@@ -293,14 +363,31 @@ class SinglePlayerHost(
         val props = if (ttwid.isNotBlank()) mapOf("Referer" to DouyinEndpoints.baseOrigin(), "Cookie" to "ttwid=$ttwid") else mapOf("Referer" to DouyinEndpoints.baseOrigin())
         okHttpFactory.setDefaultRequestProperties(props)
     }
+    fun sampleRealtimeSpeed(): Long {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val dt = (now - lastSpeedSampleMs).coerceAtLeast(1L)
+        if (dt < 350L) return lastMeasuredBytesPerSec
+        val cur = transferredBytes.get()
+        val delta = (cur - lastSpeedSampleBytes).coerceAtLeast(0L)
+        val bps = (delta * 1000L) / dt
+        lastSpeedSampleBytes = cur
+        lastSpeedSampleMs = now
+        lastMeasuredBytesPerSec = bps
+        return bps
+    }
+
     fun playItem(item: ShortVideoItem, startPositionMs: Long = 0L) {
-        currentItem = item; backupUrlIndex = 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(item.videoUrl)
+        val ranked = RiloCdnHealthTracker.rankUrls(listOf(item.videoUrl) + item.backupUrls)
+        val primaryUrl = ranked.firstOrNull() ?: item.videoUrl
+        activeRankedUrls = ranked
+        currentItem = item; backupUrlIndex = if (ranked.size > 1) 1 else 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(primaryUrl)
+        lastSpeedSampleBytes = transferredBytes.get(); lastSpeedSampleMs = android.os.SystemClock.elapsedRealtime(); lastMeasuredBytesPerSec = 0L
         val s = preferences.settings.value
         exoPlayer.repeatMode = if (s.autoAdvanceNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
         exoPlayer.playbackParameters = PlaybackParameters(s.playbackSpeed)
         _positionMs.value = startPositionMs.coerceAtLeast(0L)
         _uiState.value = PlayerUiState(isBuffering = true, videoWidth = item.width, videoHeight = item.height, playbackSpeed = s.playbackSpeed)
-        loadUrl(item.videoUrl, startPositionMs)
+        loadUrl(primaryUrl, startPositionMs)
     }
     fun retryCurrent() { currentItem?.let { playItem(it) } }
     fun playExternalUrl(url: String, startPositionMs: Long = 0L) {

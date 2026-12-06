@@ -1677,10 +1677,26 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         LaunchedEffect(isSceneBPlayingBuffer, screenState.seekBarActive) {
                   if (isSceneBPlayingBuffer && !screenState.seekBarActive) { delay(450L); showDelayedBufLoader = true } else showDelayedBufLoader = false
         }
+        var liveBufBytesPerSec by remember { mutableStateOf(0L) }
+        LaunchedEffect(showDelayedBufLoader, showDelayedSwitchLoader) {
+            if (showDelayedBufLoader || showDelayedSwitchLoader) {
+                while (true) {
+                    liveBufBytesPerSec = playerHost.sampleRealtimeSpeed()
+                    delay(600L)
+                }
+            } else {
+                liveBufBytesPerSec = 0L
+            }
+        }
+        val bufSpeedText = when {
+            liveBufBytesPerSec >= 1_048_576L -> " · %.1f MB/s".format(liveBufBytesPerSec / 1_048_576.0)
+            liveBufBytesPerSec >= 1024L -> " · ${liveBufBytesPerSec / 1024L} KB/s"
+            else -> ""
+        }
         AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
             Row(Modifier.background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 RiloNetworkBufferLoader(size = 20.dp)
-                Text("缓冲中", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text("缓冲中$bufSpeedText", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         } 
         AnimatedVisibility(visible = showDelayedSwitchLoader, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {

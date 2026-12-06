@@ -1,6 +1,7 @@
 package com.poixtig.rilo
 
 import com.poixtig.rilo.diag.RiloDiagnostics
+import com.poixtig.rilo.player.RiloCdnHealthTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,5 +40,28 @@ class RiloCoreUnitTest {
     fun qoeSummaryHandlesEmptyLogsGracefully() {
         val summary = RiloDiagnostics.computeQoeSummary(emptyList())
         assertEquals("samples=0", summary)
+    }
+
+    @Test
+    fun cdnHealthTrackerDemotesFailedHostAndRecoversAfterTtlOrSuccess() {
+        RiloCdnHealthTracker.reset()
+        val u1 = "https://bad-cdn.example.com/v1.mp4"
+        val u2 = "https://good-cdn.example.com/v1.mp4"
+        val t0 = 1_000_000L
+
+        assertEquals(listOf(u1, u2), RiloCdnHealthTracker.rankUrls(listOf(u1, u2), t0))
+
+        RiloCdnHealthTracker.recordFailure(u1, t0)
+        assertEquals(listOf(u2, u1), RiloCdnHealthTracker.rankUrls(listOf(u1, u2), t0 + 1_000L))
+
+        // Recovers automatically after 5-minute TTL
+        assertEquals(listOf(u1, u2), RiloCdnHealthTracker.rankUrls(listOf(u1, u2), t0 + RiloCdnHealthTracker.PENALTY_TTL_MS + 1L))
+
+        // Recovers immediately on success
+        RiloCdnHealthTracker.recordFailure(u1, t0)
+        assertEquals(1, RiloCdnHealthTracker.penaltyScore(u1, t0 + 500L))
+        RiloCdnHealthTracker.recordSuccess(u1)
+        assertEquals(0, RiloCdnHealthTracker.penaltyScore(u1, t0 + 600L))
+        RiloCdnHealthTracker.reset()
     }
 }

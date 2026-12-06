@@ -1,9 +1,9 @@
 {
-  "versionCode": 51,
-  "versionName": "2.5.0",
-  "version": "2.5.0",
-  "tag": "v2.5.0",
-  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v2.5.0/Rilo-2.5.0-tv-armeabi-v7a.apk",
-  "notes": "Rilo TV v2.5.0 架构底座对齐与质量护城河升级：\n1. UI 底座同步升级至 Jetpack Compose BOM 2026.04.01（Compose 1.11，默认启用可暂停组合与延迟预提取优化）+ Compose for TV 稳定版（tv-material 1.1.0 / tv-foundation 1.0.0），评论区、搜索网格与作者主页滚动流畅度全面追平 Brio；\n2. 诊断日志顶部新增纯本地 QoE 汇总（平均首帧耗时、预加载命中率、403 自动恢复次数，零云端上报）；\n3. 补齐核心单元测试与 GitHub Actions 自动单测门禁，保障后续高频迭代零回归。",
-  "releaseNotes": "Rilo TV v2.5.0 架构底座对齐与质量护城河升级：\n1. UI 底座同步升级至 Jetpack Compose BOM 2026.04.01（Compose 1.11，默认启用可暂停组合与延迟预提取优化）+ Compose for TV 稳定版（tv-material 1.1.0 / tv-foundation 1.0.0），评论区、搜索网格与作者主页滚动流畅度全面追平 Brio；\n2. 诊断日志顶部新增纯本地 QoE 汇总（平均首帧耗时、预加载命中率、403 自动恢复次数，零云端上报）；\n3. 补齐核心单元测试与 GitHub Actions 自动单测门禁，保障后续高频迭代零回归。"
+  "versionCode": 52,
+  "versionName": "2.6.0",
+  "version": "2.6.0",
+  "tag": "v2.6.0",
+  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v2.6.0/Rilo-2.6.0-tv-armeabi-v7a.apk",
+  "notes": "Rilo TV v2.6.0 弱网抗卡顿与 CDN 智能避让升级：\n1. 新增纯内存坏 CDN 节点短时自动避让机制（5 分钟滑窗罚分，首帧成功即清零），起播选源、切线重试与后台预加载均自动绕开近期超时或报错的慢节点；\n2. 播放器接入轻量级实时网速采样（TransferListener），仅在缓冲加载超过 450ms 时展示实时下载速率，正常播放零计算零重组；\n3. 补齐 CDN 健康度调度单元测试并纳入 CI 自动单测门禁。",
+  "releaseNotes": "Rilo TV v2.6.0 弱网抗卡顿与 CDN 智能避让升级：\n1. 新增纯内存坏 CDN 节点短时自动避让机制（5 分钟滑窗罚分，首帧成功即清零），起播选源、切线重试与后台预加载均自动绕开近期超时或报错的慢节点；\n2. 播放器接入轻量级实时网速采样（TransferListener），仅在缓冲加载超过 450ms 时展示实时下载速率，正常播放零计算零重组；\n3. 补齐 CDN 健康度调度单元测试并纳入 CI 自动单测门禁。"
 }
