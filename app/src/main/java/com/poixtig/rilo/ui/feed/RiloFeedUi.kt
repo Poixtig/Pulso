@@ -1257,21 +1257,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 if (hasModalOverlay) return@onPreviewKeyEvent false
                 if (isPausedQuickBar) {
-                    return@onPreviewKeyEvent when (code) {
-                        KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            val rep = ev.nativeKeyEvent.repeatCount
-                            val now = System.currentTimeMillis()
-                            if (rep == 0 || now - lastVertRepeatMs >= 480L) { lastVertRepeatMs = now; viewModel.nextVideo() }
-                            true
-                        }
-                        KeyEvent.KEYCODE_DPAD_UP -> {
-                            val rep = ev.nativeKeyEvent.repeatCount
-                            val now = System.currentTimeMillis()
-                            if (rep == 0 || now - lastVertRepeatMs >= 480L) { lastVertRepeatMs = now; viewModel.previousVideo() }
-                            true
-                        }
-                        else -> false
-                    }
+                    // Let all D-Pad & OK keys flow natively to QuickPauseActionBar so every button is 100% focusable & clickable!
+                    return@onPreviewKeyEvent false
                 }
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -1346,26 +1333,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             label = "comment_shift"
         )
 
-        // Atmospheric low-res cover ambient fill for 9:16 portrait videos (zero RenderEffect blur, 60fps safe!)
+        // Pure Douyin Default Dark Backdrop (#161823) — ZERO stretched cover background!
         val bgCoverUrl = cur?.coverUrl.orEmpty()
-        if (isPortraitVideo && bgCoverUrl.isNotBlank()) {
-            val ambientReq = remember(bgCoverUrl) {
-                ImageRequest.Builder(ctx).data(bgCoverUrl).size(96, 170).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
-            }
-            AsyncImage(
-                model = ambientReq,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.22f }
-            )
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(
-                        listOf(Color(0xD80A0C12), Color(0x660A0C12), Color(0x660A0C12), Color(0xD80A0C12))
-                    )
-                )
-            )
-        }
+        Box(Modifier.fillMaxSize().background(Color(0xFF161823)))
 
         Box(Modifier.fillMaxSize().padding(end = commentRightShift)) {
             val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
@@ -1483,10 +1453,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        AnimatedVisibility(visible = !cleanScreenMode && screenState.hudVisible && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = !cleanScreenMode && (isPortraitVideo || screenState.hudVisible) && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(176.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0E1013)))))
+                if (!isPortraitVideo) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(176.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0E1013)))))
+                }
                 if (!isPausedQuickBar) {
                     Row(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 36.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ObsidianCapsule(screenState.activeSubFeedTitle?.let { "$it · 返回键回推荐" } ?: settings.activeChannel.label, accentDot = true)
@@ -1523,18 +1495,28 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         if (settings.playbackSpeed != 1.0f) ObsidianCapsule("${settings.playbackSpeed}x")
                     }
                 }
-                // Authentic Douyin vertical right-side floating action rail (100% pure vector icons, zero Emoji!)
+                // Right-side vertical action rail (Focusable with D-Pad on Portrait whitespace; pure white icons!)
                 Column(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 38.dp, bottom = 44.dp),
+                    Modifier.align(Alignment.CenterEnd).padding(end = 34.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Author real avatar (96x96 RGB_565 memoized; fallback to first char only if URL blank)
+                    // Author real avatar (clickable -> Author Profile)
+                    var avFocused by remember { mutableStateOf(false) }
                     Box(
-                        Modifier.size(44.dp)
+                        Modifier.size(48.dp)
+                            .graphicsLayer { val sc = if (avFocused) 1.12f else 1f; scaleX = sc; scaleY = sc }
                             .clip(CircleShape)
-                            .background(Color(0xCC161823), CircleShape)
-                            .border(2.dp, RiloColors.CinemaRed, CircleShape),
+                            .background(Color(0xFF222533), CircleShape)
+                            .border(if (avFocused) 2.5.dp else 2.dp, if (avFocused) Color.White else RiloColors.CinemaRed, CircleShape)
+                            .onFocusChanged { avFocused = it.isFocused }
+                            .focusable()
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                    val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
+                                    viewModel.openCurrentAuthorVideos(app); true
+                                } else false
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         if (v.authorAvatarUrl.isNotBlank()) {
@@ -1547,34 +1529,30 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    // Read-only Like Count Display (pure counter on HUD rail, no broken click action)
+                    // Read-only Like Count Display (unified crisp white outline heart)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(42.dp).background(Color(0xFF222533), CircleShape), contentAlignment = Alignment.Center) {
                             HeartVectorIcon(Color.White, filled = false, size = 20.dp)
                         }
                         Text(formatCount(v.likeCount), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    // Collect (vector star)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
-                            StarVectorIcon(if (v.isCollected) Color(0xFFFACE15) else Color.White, filled = v.isCollected, size = 20.dp)
-                        }
-                        Text(if (v.collectCount > 0L) formatCount(v.collectCount) else "收藏", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    // Comment (focusable -> opens Comment Drawer)
+                    RightRailActionItem(
+                        label = if (v.commentCount > 0L) formatCount(v.commentCount) else "评论",
+                        onClick = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) }
+                    ) { CommentVectorIcon(Color.White, size = 20.dp) }
+                    // Mix / Collection (focusable if present)
+                    if (v.mixId.isNotBlank()) {
+                        RightRailActionItem(
+                            label = "合集",
+                            onClick = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) }
+                        ) { StarVectorIcon(Color(0xFFFACE15), filled = true, size = 20.dp) }
                     }
-                    // Comment (vector bubble + real count)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(40.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
-                            CommentVectorIcon(Color.White, size = 20.dp)
-                        }
-                        Text(if (v.commentCount > 0L) formatCount(v.commentCount) else "评论", color = Color(0xEEFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    // Menu (vector lines)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(36.dp).background(Color(0x99161823), CircleShape), contentAlignment = Alignment.Center) {
-                            MenuVectorIcon(Color(0xDDFFFFFF), 16.dp)
-                        }
-                        Text("菜单", color = Color(0xAAFFFFFF), fontSize = 10.sp)
-                    }
+                    // Menu (focusable -> opens Minimal 5-Entry Menu)
+                    RightRailActionItem(
+                        label = "菜单",
+                        onClick = { viewModel.openDrawer() }
+                    ) { MenuVectorIcon(Color.White, 18.dp) }
                 }
             }
         }
@@ -1729,7 +1707,7 @@ private fun ExitConfirmDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DialogBtn("取消", false, Modifier.weight(1f).focusRequester(cancelFocus), onCancel)
-                DialogBtn("退出", true, Modifier.weight(1f), onConfirm)
+                DialogBtn("确认退出", true, Modifier.weight(1f), onConfirm)
             }
         }
     }
@@ -1948,22 +1926,14 @@ private fun QuickPauseActionBar(
             }
         }
 
-        // 2.5 Quick Channel Switcher Row (推荐 / 精选 / 关注 / 知识 / 影视 / 游戏 / 美食 / 二次元 / 音乐)
-        androidx.compose.foundation.lazy.LazyRow(
+        // 2.5 Minimal Core Channel Row (推荐 / 关注)
+        Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val chs = FeedChannel.values()
-            items(chs.size) { ci ->
-                val ch = chs[ci]
-                QuickBarChip(
-                    label = ch.label,
-                    primary = (ch == activeChannel),
-                    modifier = Modifier,
-                    onClick = { onSwitchChannel(ch) }
-                )
-            }
+            QuickBarChip("推荐", primary = (activeChannel == FeedChannel.RECOMMEND), modifier = Modifier) { onSwitchChannel(FeedChannel.RECOMMEND) }
+            QuickBarChip("关注", primary = (activeChannel == FeedChannel.FOLLOW), modifier = Modifier) { onSwitchChannel(FeedChannel.FOLLOW) }
         }
 
         // 3. Unified Single-Row Control Chips (No broken Like button!)
@@ -2065,5 +2035,33 @@ private fun ScopedAutoplayPreviewPill(
             Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape))
             Text("$dirText：《$nextTitle》", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun RightRailActionItem(
+    label: String,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit
+) {
+    var f by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (f) 1.12f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "rr_sc")
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(
+            Modifier.size(42.dp)
+                .graphicsLayer { scaleX = sc; scaleY = sc }
+                .background(if (f) RiloColors.CinemaRed else Color(0xFF222533), CircleShape)
+                .border(if (f) 2.dp else 1.dp, if (f) Color.White else Color(0x28FFFFFF), CircleShape)
+                .onFocusChanged { f = it.isFocused }
+                .focusable()
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                        onClick(); true
+                    } else false
+                },
+            contentAlignment = Alignment.Center
+        ) { icon() }
+        Text(label, color = if (f) Color.White else Color(0xDDFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }

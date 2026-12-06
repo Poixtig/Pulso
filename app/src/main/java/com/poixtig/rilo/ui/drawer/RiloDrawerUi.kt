@@ -139,12 +139,16 @@ fun RiloSettingsDrawer(
                     Text("Rilo · 抖音 TV", color = pal.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text(diagnostic.cookieHealth.label, color = LocalRiloPalette.current.textSecondary, fontSize = 12.sp)
                 }
+                // Minimal 5 high-frequency entries: 推荐 / 关注 / 直播 / 搜索 (+ Settings categories below)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FeedChannel.entries.forEach { ch ->
-                        ChannelPill(ch.label, settings.activeChannel == ch, Modifier.weight(1f)) { viewModel.switchChannel(ch) }
-                    }
+                    ChannelPill("推荐", settings.activeChannel == FeedChannel.RECOMMEND, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.RECOMMEND) }
+                    ChannelPill("关注", settings.activeChannel == FeedChannel.FOLLOW, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.FOLLOW) }
                 }
-                DrawerRow("刷新推荐池", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChannelPill("直播", false, Modifier.weight(1f)) { viewModel.closeDrawer(); viewModel.showToast("直播频道将在阶段 3 上线") }
+                    ChannelPill("搜索", false, Modifier.weight(1f)) { viewModel.closeDrawer(); viewModel.openSearchScreen() }
+                }
+                DrawerRow("刷新当前推荐流", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
                 DrawerCategory.entries.forEach { cat ->
                     val subtitle = when (cat) {
                         DrawerCategory.ACCOUNT -> if (settings.cachedNickname.isNotBlank()) "@${settings.cachedNickname}" else if (settings.hasUserCookie) "待校验" else "访客态"
