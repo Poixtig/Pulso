@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -1405,7 +1406,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 speedLevel = settings.danmakuSpeedLevel,
                 dedupEnabled = settings.danmakuDedupEnabled,
                 mergeCount = settings.danmakuMergeCount,
-                offsetMs = settings.danmakuOffsetMs
+                offsetMs = settings.danmakuOffsetMs.toLong()
             )
         }
         LaunchedEffect(cur?.awemeId) {
@@ -1640,7 +1641,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
                 onSearch = { viewModel.openSearchScreen() },
-                onSettings = { viewModel.toggleDrawer() },
+                onSettings = { viewModel.openDrawer() },
                 onCancelTemp2x = { viewModel.toggleTempDoubleSpeed() },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onCycleAutoplay = { viewModel.stepAutoplayMode(1) },

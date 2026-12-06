@@ -487,14 +487,17 @@ fun RiloDanmakuOverlay(
             return@LaunchedEffect
         }
         val app = ctx.applicationContext as RiloApp
-        val raw = RiloExploreCache.getDanmaku(awemeId) ?: withContext(Dispatchers.IO) {
-            val endMs = durationMs.coerceIn(30_000L, 60_000L)
-            val fetched = DouyinExploreApi.fetchDanmakuSegment(app.httpClient, app.webBridge, app.sessionManager, awemeId, 0L, endMs)
-            if (fetched.isNotEmpty()) RiloExploreCache.putDanmaku(awemeId, fetched)
+        val realDur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
+        val seg0 = RiloExploreCache.getDanmakuSeg(awemeId, 0) ?: withContext(Dispatchers.IO) {
+            val endMs = minOf(60_000L, maxOf(realDur, 60_000L))
+            val fetched = DouyinExploreApi.fetchDanmakuSegment(
+                app.danmakuHttpClient, app.sessionManager, awemeId, realDur, 0L, endMs
+            )
+            RiloExploreCache.putDanmakuSeg(awemeId, 0, fetched)
             fetched
         }
         val cleaned = withContext(Dispatchers.Default) {
-            DanmakuCleaner.cleanTimeline(raw, dedupEnabled, mergeCount)
+            DanmakuCleaner.cleanTimeline(seg0.items, dedupEnabled, mergeCount)
         }
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
         dmView.setTimeline(cleaned, pos)
