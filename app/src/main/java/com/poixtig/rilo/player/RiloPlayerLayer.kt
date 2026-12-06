@@ -255,7 +255,7 @@ class SinglePlayerHost(
                         _uiState.value = _uiState.value.copy(durationMs = dur)
                     }
                 }
-                delay(250L)
+                delay(500L)
             }
         }
     }

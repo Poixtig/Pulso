@@ -47,6 +47,7 @@ import com.poixtig.rilo.data.api.SearchUserItem
 import com.poixtig.rilo.data.api.ShortVideoItem
 import com.poixtig.rilo.data.prefs.VideoCodecPref
 import com.poixtig.rilo.data.prefs.VideoQualityPref
+import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.theme.LocalRiloPalette
 import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.Job
@@ -472,24 +473,25 @@ private fun SearchVideoCard(item: ShortVideoItem, onClick: () -> Unit) {
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.45f).clip(RoundedCornerShape(8.dp)).background(Color(0x22000000))) {
             if (item.coverUrl.isNotBlank()) {
+                val coverReq = remember(item.coverUrl) {
+                    ImageRequest.Builder(ctx).data(item.coverUrl).size(280, 200).crossfade(false)
+                        .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build()
+                }
                 AsyncImage(
-                    model = ImageRequest.Builder(ctx)
-                        .data(item.coverUrl)
-                        .size(280, 200)
-                        .crossfade(false)
-                        .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                        .build(),
+                    model = coverReq,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            Text(
-                "♥ ${formatSearchNum(item.likeCount)}",
-                color = Color.White,
-                fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
-            )
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                HeartVectorIcon(Color(0xFFFE2C55), filled = true, size = 10.dp)
+                Text(formatSearchNum(item.likeCount), color = Color.White, fontSize = 10.sp)
+            }
         }
         Text(
             item.desc.ifBlank { "@${item.authorName}" },
@@ -524,13 +526,12 @@ private fun SearchUserCard(user: SearchUserItem, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val avatarReq = remember(user.avatarUrl) {
+            ImageRequest.Builder(ctx).data(user.avatarUrl).size(84, 84).crossfade(false)
+                .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build()
+        }
         AsyncImage(
-            model = ImageRequest.Builder(ctx)
-                .data(user.avatarUrl)
-                .size(84, 84)
-                .crossfade(false)
-                .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                .build(),
+            model = avatarReq,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(42.dp).clip(CircleShape).background(Color(0x22FFFFFF))

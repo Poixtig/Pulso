@@ -185,9 +185,12 @@ fun RiloExploreDrawer(
                         ) {
                             val av = authorProfile?.avatarUrl.orEmpty()
                             if (av.isNotBlank()) {
+                                val avReq = remember(av) {
+                                    ImageRequest.Builder(context).data(av).size(Size(96, 96))
+                                        .bitmapConfig(Bitmap.Config.ARGB_8888).crossfade(false).build()
+                                }
                                 AsyncImage(
-                                    model = ImageRequest.Builder(context).data(av).size(Size(96, 96))
-                                        .bitmapConfig(Bitmap.Config.ARGB_8888).crossfade(false).build(),
+                                    model = avReq,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -432,13 +435,12 @@ private fun ExploreGridCard(
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(Color(0xFF10131A))) {
             if (item.coverUrl.isNotBlank()) {
+                val expCoverReq = remember(item.coverUrl) {
+                    ImageRequest.Builder(context).data(item.coverUrl).size(Size(320, 200))
+                        .bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+                }
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(item.coverUrl)
-                        .size(Size(320, 200))
-                        .bitmapConfig(Bitmap.Config.RGB_565)
-                        .crossfade(false)
-                        .build(),
+                    model = expCoverReq,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

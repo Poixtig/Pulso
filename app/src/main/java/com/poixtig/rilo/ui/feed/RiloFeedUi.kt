@@ -84,7 +84,10 @@ import com.poixtig.rilo.ui.drawer.RiloSettingsDrawer
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.poixtig.rilo.ui.icons.CommentVectorIcon
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.icons.StarVectorIcon
@@ -1474,6 +1477,18 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         LaunchedEffect(cur?.awemeId) {
             val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
             viewModel.scheduleSmartPrefetch(app, cur)
+            // Pre-warm next 2 video covers into Coil memory cache for truly instant zero-black-flash transitions
+            val curI = screenState.currentIndex
+            val loader = ctx.imageLoader
+            for (off in 1..2) {
+                val cUrl = screenState.items.getOrNull(curI + off)?.coverUrl.orEmpty()
+                if (cUrl.isNotBlank()) {
+                    loader.enqueue(
+                        ImageRequest.Builder(ctx).data(cUrl).size(540, 960)
+                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build()
+                    )
+                }
+            }
         }
 
         val isBlockingFeedLoad = screenState.isLoadingFeed && (screenState.items.isEmpty() || !playerState.firstFrameRendered)
@@ -1973,9 +1988,10 @@ private fun ScopedAutoplayPreviewPill(
     nextTitle: String,
     modifier: Modifier = Modifier
 ) {
-    val posMs by positionFlow.collectAsState()
-    val remMs = if (posMs > 0L) (rawDur - posMs) else -1L
-    AnimatedVisibility(visible = remMs in 200L..4_000L, enter = fadeIn(tween(180)), exit = fadeOut(tween(180)), modifier = modifier) {
+    val showPill by remember(positionFlow, rawDur) {
+        positionFlow.map { pos -> pos > 0L && (rawDur - pos) in 200L..4_000L }.distinctUntilChanged()
+    }.collectAsState(initial = false)
+    AnimatedVisibility(visible = showPill, enter = fadeIn(tween(180)), exit = fadeOut(tween(180)), modifier = modifier) {
         Row(Modifier.background(Color(0xD812151C), RoundedCornerShape(12.dp)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape))
             Text("$dirText：《$nextTitle》", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
