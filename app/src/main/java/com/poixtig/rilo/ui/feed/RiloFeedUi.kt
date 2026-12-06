@@ -1279,9 +1279,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     return@onPreviewKeyEvent viewModel.handleBackPress()
                 }
                 if (code == KeyEvent.KEYCODE_MENU) {
-                    if (screenState.exploreTitle != null) return@onPreviewKeyEvent false
+                    if (screenState.exploreTitle != null || screenState.commentDrawerOpen) return@onPreviewKeyEvent false
                     if (screenState.searchScreenOpen || screenState.liveScreenOpen) return@onPreviewKeyEvent false
-                    if (screenState.commentDrawerOpen) viewModel.closeCommentDrawer()
                     if (screenState.drawerOpen) viewModel.closeDrawer() else viewModel.openDrawer()
                     return@onPreviewKeyEvent true
                 }

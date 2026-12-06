@@ -330,8 +330,6 @@ private fun RootCommentRow(
     }
 
     val imgTarget = comment.imageFullUrl.ifBlank { comment.imageThumbUrl }
-    var pressDownMs by remember { mutableStateOf(0L) }
-    var longPressFired by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -339,27 +337,23 @@ private fun RootCommentRow(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
-                val code = ev.nativeKeyEvent.keyCode
-                if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-                    if (ev.type == KeyEventType.KeyDown) {
-                        if (ev.nativeKeyEvent.repeatCount == 0) {
-                            pressDownMs = System.currentTimeMillis()
-                            longPressFired = false
-                        } else if (!longPressFired && imgTarget.isNotBlank() && (ev.nativeKeyEvent.repeatCount >= 4 || System.currentTimeMillis() - pressDownMs >= 360L)) {
-                            longPressFired = true
-                            onOpenImage(imgTarget)
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                    when (ev.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_MENU -> {
+                            if (imgTarget.isNotBlank()) {
+                                onOpenImage(imgTarget); true
+                            } else true
                         }
-                        return@onPreviewKeyEvent true
-                    } else if (ev.type == KeyEventType.KeyUp) {
-                        if (!longPressFired) {
-                            if (comment.replyTotal > 0) onToggleReplies()
-                            else if (imgTarget.isNotBlank()) onOpenImage(imgTarget)
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                            if (comment.replyTotal > 0) {
+                                onToggleReplies(); true
+                            } else if (imgTarget.isNotBlank()) {
+                                onOpenImage(imgTarget); true
+                            } else false
                         }
-                        longPressFired = false
-                        return@onPreviewKeyEvent true
+                        else -> false
                     }
-                }
-                false
+                } else false
             }
             .background(if (focused) p.cardFocusedBg else p.cardBg, RoundedCornerShape(12.dp))
             .border(if (focused) 1.8.dp else 1.dp, if (focused) p.focusBorder else p.border, RoundedCornerShape(12.dp))
@@ -410,7 +404,7 @@ private fun RootCommentRow(
                                 .border(1.dp, p.border, RoundedCornerShape(10.dp))
                         )
                         Text(
-                            if (comment.replyTotal > 0) "长按确认键放大图片" else "按 / 长按确认键放大图片",
+                            if (comment.replyTotal > 0) "按菜单键查看大图" else "按确认键或菜单键查看大图",
                             color = p.textMuted,
                             fontSize = 10.sp
                         )
