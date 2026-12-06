@@ -823,54 +823,104 @@ object DouyinExploreApi {
         return out
     }
 
+    private fun extractBalancedJsonObject(text: String, openBracePos: Int, maxLen: Int = 28_000): String? {
+        if (openBracePos < 0 || openBracePos >= text.length || text[openBracePos] != '{') return null
+        var depth = 0
+        var inStr = false
+        var esc = false
+        val limit = (openBracePos + maxLen).coerceAtMost(text.length)
+        for (i in openBracePos until limit) {
+            val c = text[i]
+            if (inStr) {
+                if (esc) { esc = false }
+                else if (c == '\\') { esc = true }
+                else if (c == '"') { inStr = false }
+            } else {
+                when (c) {
+                    '"' -> inStr = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return text.substring(openBracePos, i + 1)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun parseSingleRoomJsonObj(room: org.json.JSONObject): DouyinLiveRoom? {
+        val rid = room.optString("id_str").ifBlank { room.optLong("id", 0L).takeIf { it > 0L }?.toString().orEmpty() }
+        if (rid.isBlank() || rid == "0") return null
+        val sUrlObj = room.optJSONObject("stream_url") ?: return null
+        val hlsMap = sUrlObj.optJSONObject("hls_pull_url_map")
+        val flvMap = sUrlObj.optJSONObject("flv_pull_url")
+        val cands = buildList {
+            for (k in listOf("FULL_HD1", "HD1", "SD1", "SD2")) {
+                hlsMap?.optString(k)?.takeIf { it.startsWith("http") }?.let { add(it) }
+            }
+            sUrlObj.optString("hls_pull_url")?.takeIf { it.startsWith("http") }?.let { add(it) }
+            for (k in listOf("FULL_HD1", "HD1", "SD1", "SD2")) {
+                flvMap?.optString(k)?.takeIf { it.startsWith("http") }?.let { add(it) }
+            }
+            val sdRaw = sUrlObj.optJSONObject("live_core_sdk_data")
+                ?.optJSONObject("pull_data")
+                ?.optString("stream_data")
+            if (!sdRaw.isNullOrBlank()) {
+                runCatching {
+                    val sdJson = org.json.JSONObject(sdRaw).optJSONObject("data")
+                    for (q in listOf("origin", "uhd", "hd", "sd", "ld")) {
+                        val mainObj = sdJson?.optJSONObject(q)?.optJSONObject("main") ?: continue
+                        mainObj.optString("hls").takeIf { it.startsWith("http") }?.let { add(it) }
+                        mainObj.optString("flv").takeIf { it.startsWith("http") }?.let { add(it) }
+                    }
+                }
+            }
+        }.distinct()
+        if (cands.isEmpty()) return null
+        val owner = room.optJSONObject("owner")
+        val nick = owner?.optString("nickname").orEmpty().trim()
+        val title = room.optString("title").trim().ifBlank { nick.ifBlank { return null } }
+        val cover = room.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0).orEmpty()
+        val avatar = owner?.optJSONObject("avatar_thumb")?.optJSONArray("url_list")?.optString(0).orEmpty()
+        val viewers = room.optJSONObject("room_view_stats")?.optString("display_short")
+            ?.takeIf { it.isNotBlank() }
+            ?: room.optLong("user_count", 0L).takeIf { it > 0L }?.toString()
+            ?: ""
+        return DouyinLiveRoom(
+            roomId = rid,
+            title = title,
+            anchorName = nick.ifBlank { title.take(12) },
+            avatarUrl = avatar,
+            coverUrl = cover.ifBlank { avatar },
+            userCountStr = viewers,
+            streamUrl = cands.first(),
+            backupUrls = cands.drop(1)
+        )
+    }
+
     private fun parseLiveRoomsFromArbitraryJson(text: String): List<DouyinLiveRoom> {
         val out = ArrayList<DouyinLiveRoom>(24)
-        val seen = HashSet<String>()
-        val hlsRegex = Regex("""https?://[^"'\\\s<>]+\.m3u8[^"'\\\s<>]*""")
-        val flvRegex = Regex("""https?://[^"'\\\s<>]+\.flv[^"'\\\s<>]*""")
-        val ridRegex1 = Regex(""""id_str"\s*:\s*"(\d{6,})"""")
-        val ridRegex2 = Regex(""""room_id(?:_str)?"\s*:\s*"?(\d{6,})"?""")
-        val ridRegex3 = Regex(""""web_rid"\s*:\s*"(\d{4,})"""")
-        val titleRegex = Regex(""""title"\s*:\s*"([^"]{1,60})"""")
-        val nickRegex = Regex(""""nickname"\s*:\s*"([^"]{1,40})"""")
-        val coverRegex = Regex(""""cover"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"""")
-        val avatarRegex = Regex(""""avatar_thumb"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"""")
-        val viewerRegex = Regex(""""display_short"\s*:\s*"([^"]{1,20})"""")
-
-        // Collect anchors from stream_url, hls_pull_url_map, flv_pull_url, or direct douyinliving stream URLs
-        val anchors = ArrayList<Int>(48)
-        for (needle in listOf("\"hls_pull_url_map\"", "\"flv_pull_url\"", "\"stream_url\"", "douyinliving.com/")) {
-            var pos = 0
-            while (pos < text.length && anchors.size < 80) {
-                val h = text.indexOf(needle, pos)
-                if (h < 0) break
-                if (anchors.none { kotlin.math.abs(it - h) < 800 }) anchors.add(h)
-                pos = h + 800
-            }
-            if (anchors.size >= 24) break
-        }
-        anchors.sort()
-
-        for (hit in anchors) {
-            if (out.size >= 24) break
-            val winStart = (hit - 1800).coerceAtLeast(0)
-            val winEnd = (hit + 3600).coerceAtMost(text.length)
-            val chunk = text.substring(winStart, winEnd)
-            val hls = hlsRegex.findAll(chunk).map { it.value }.filter { !it.contains("preview") }.distinct().toList()
-            val flv = flvRegex.findAll(chunk).map { it.value }.distinct().toList()
-            val cands = (hls + flv).distinct()
-            if (cands.isEmpty()) continue
-            val rid = ridRegex1.find(chunk)?.groupValues?.get(1)
-                ?: ridRegex2.find(chunk)?.groupValues?.get(1)
-                ?: ridRegex3.find(chunk)?.groupValues?.get(1)
-                ?: "ssr_${out.size}"
-            if (seen.add(rid)) {
-                val title = titleRegex.find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音热门直播" }
-                val nick = nickRegex.find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音主播" }
-                val cover = coverRegex.find(chunk)?.groupValues?.get(1).orEmpty()
-                val avatar = avatarRegex.find(chunk)?.groupValues?.get(1).orEmpty()
-                val viewers = viewerRegex.find(chunk)?.groupValues?.get(1).orEmpty()
-                out.add(DouyinLiveRoom(rid, title, nick, avatar, cover, viewers, cands.first(), cands.drop(1)))
+        val seenIds = HashSet<String>()
+        val seenStreams = HashSet<String>()
+        var idx = 0
+        while (idx < text.length && out.size < 24) {
+            val hit = text.indexOf("\"room\":{", idx)
+            if (hit < 0) break
+            val bracePos = hit + 7
+            val jsonStr = extractBalancedJsonObject(text, bracePos)
+            if (jsonStr != null) {
+                runCatching {
+                    val obj = org.json.JSONObject(jsonStr)
+                    parseSingleRoomJsonObj(obj)?.let { r ->
+                        if (seenIds.add(r.roomId) && seenStreams.add(r.streamUrl)) {
+                            out.add(r)
+                        }
+                    }
+                }
+                idx = bracePos + jsonStr.length
+            } else {
+                idx = bracePos + 8
             }
         }
         return out

@@ -551,12 +551,15 @@ class FeedViewModel(
             exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
         )
     }
+    private var needSyncMainPlayerAfterSearch = false
+
     fun exitSubFeedIfActive(): Boolean {
         val wasSearch = (_screenState.value.playContext == PlayContext.SEARCH)
         val saved = savedMainItems ?: return false
         val idx = savedMainIndex.coerceIn(0, (saved.size - 1).coerceAtLeast(0))
         savedMainItems = null
         if (wasSearch) {
+            needSyncMainPlayerAfterSearch = true
             if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
             _screenState.value = _screenState.value.copy(
                 items = saved, currentIndex = idx, activeSubFeedTitle = null,
@@ -952,8 +955,15 @@ class FeedViewModel(
     }
 
     fun closeSearchScreen() {
-        _screenState.value = _screenState.value.copy(searchScreenOpen = false)
-        if (!playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+        val st = _screenState.value
+        _screenState.value = st.copy(searchScreenOpen = false)
+        val cur = st.items.getOrNull(st.currentIndex)
+        if (needSyncMainPlayerAfterSearch && cur != null) {
+            needSyncMainPlayerAfterSearch = false
+            playAt(st.currentIndex, cur)
+        } else if (!playerHost.uiState.value.isPlaying) {
+            playerHost.togglePlayPause()
+        }
     }
 
     fun openLiveScreen() {
@@ -1183,13 +1193,8 @@ class FeedViewModel(
         if (s.drawerOpen) { closeDrawer(); return true }
         if (s.seekBarActive) { _screenState.value = s.copy(seekBarActive = false); return true }
         if (s.activeSubFeedTitle != null) { return exitSubFeedIfActive() }
-        if (preferences.settings.value.confirmOnExit) { _screenState.value = s.copy(showExitDialog = true); return true }
-        val now = System.currentTimeMillis()
-        return if (now - lastBackMs <= 2_000L) {
-            onRequestExitApp(); true
-        } else {
-            lastBackMs = now; showToast("再按一次返回键退出 Rilo"); true
-        }
+        _screenState.value = s.copy(showExitDialog = true)
+        return true
     }
 
     fun dismissExitDialog() { _screenState.value = _screenState.value.copy(showExitDialog = false) }
@@ -1400,9 +1405,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_BACK) {
                     if (shareDialogItem != null) { shareDialogItem = null; return@onPreviewKeyEvent true }
-                    if (screenState.liveScreenOpen) { viewModel.closeLiveScreen(); return@onPreviewKeyEvent true }
-                    if (screenState.searchScreenOpen) { viewModel.closeSearchScreen(); return@onPreviewKeyEvent true }
-                    if (screenState.commentDrawerOpen) { viewModel.closeCommentDrawer(); return@onPreviewKeyEvent true }
+                    if (screenState.liveScreenOpen || screenState.searchScreenOpen || screenState.commentDrawerOpen) {
+                        return@onPreviewKeyEvent false
+                    }
                     if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
                     if (isPausedQuickBar) { viewModel.togglePlayPause(); return@onPreviewKeyEvent true }
                     return@onPreviewKeyEvent viewModel.handleBackPress()
@@ -1578,23 +1583,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 RiloMiniLoader(size = 34.dp)
             }
         }
-        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekCapsuleVisible, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
-            Row(
-                Modifier.background(Color(0xCC1B1C24), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val tenths = (screenState.seekStepSec * 10f).toInt()
-                val numStr = if (tenths >= 100 || tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
-                val dirIcon = if (screenState.seekForward) "»" else "«"
-                val sTag = (if (screenState.seekForward) "+" else "-") + "${numStr}s"
-                Text(dirIcon, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text(sTag, color = Color(0xD9FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-                val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerHost.positionMs.value
-                Text("${formatMs(dispPos)} / ${formatMs(totalD)}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        // Authentic Douyin native seek timestamp: centered cleanly above bottom progress bar
+        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekCapsuleVisible, enter = fadeIn(tween(100)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp)) {
+            val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
+            val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerHost.positionMs.value
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(formatMs(dispPos), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("/ ${formatMs(totalD)}", color = Color(0xA6FFFFFF), fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 2.dp))
             }
         }
 
@@ -1920,6 +1915,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
             Box(if (screenState.searchScreenOpen) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
                 com.poixtig.rilo.ui.search.RiloSearchScreen(
+                    visible = screenState.searchScreenOpen,
                     qualityPref = settings.qualityPref,
                     codecPref = settings.codecPref,
                     onSelectVideo = { list, idx, title -> viewModel.playFromSearch(list, idx, title) },
@@ -2278,9 +2274,18 @@ private fun ScopedBottomProgressBar(
                     Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            val barH = if (seekBarActive) 5.dp else 2.5.dp
-            Box(Modifier.fillMaxWidth().height(barH).background(RiloColors.ProgressTrack, RoundedCornerShape(3.dp))) {
-                Box(Modifier.fillMaxWidth(frac).height(barH).background(RiloColors.ProgressFill, RoundedCornerShape(3.dp)))
+            val barH = if (seekBarActive) 6.dp else 2.5.dp
+            Box(Modifier.fillMaxWidth().height(14.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().height(barH).background(RiloColors.ProgressTrack, RoundedCornerShape(3.dp))) {
+                    Box(Modifier.fillMaxWidth(frac).height(barH).background(RiloColors.ProgressFill, RoundedCornerShape(3.dp)))
+                }
+                if (seekBarActive) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (frac > 0.005f) Spacer(Modifier.weight(frac.coerceIn(0.005f, 0.995f)))
+                        Box(Modifier.size(12.dp).background(Color.White, CircleShape))
+                        if (frac < 0.995f) Spacer(Modifier.weight((1f - frac).coerceIn(0.005f, 0.995f)))
+                    }
+                }
             }
         }
     }

@@ -101,6 +101,7 @@ private fun clearSearchHistory(ctx: Context): List<String> {
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun RiloSearchScreen(
+    visible: Boolean = true,
     qualityPref: VideoQualityPref,
     codecPref: VideoCodecPref,
     onSelectVideo: (List<ShortVideoItem>, Int, String) -> Unit,
@@ -117,6 +118,8 @@ fun RiloSearchScreen(
     val inputBoxFocus = remember { FocusRequester() }
     val imeFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
+    val resultFocusMap = remember { mutableMapOf<Int, FocusRequester>() }
+    var lastClickedVideoIdx by remember { mutableIntStateOf(0) }
     val gridState = rememberLazyGridState()
 
     var query by remember { mutableStateOf("") }
@@ -267,6 +270,18 @@ fun RiloSearchScreen(
         hotWords = DouyinExploreApi.fetchHotSearch(app.httpClient, app.sessionManager, app.webBridge)
     }
 
+    LaunchedEffect(visible) {
+        if (visible) {
+            delay(65)
+            if (showResults && !loading) {
+                val ok = runCatching { (resultFocusMap[lastClickedVideoIdx] ?: firstResultFocus).requestFocus(); true }.getOrDefault(false)
+                if (!ok) runCatching { firstResultFocus.requestFocus() }
+            } else if (!showResults) {
+                runCatching { inputBoxFocus.requestFocus() }
+            }
+        }
+    }
+
     LaunchedEffect(query) {
         val clean = query.trim()
         if (clean.isBlank()) { suggestions = emptyList(); return@LaunchedEffect }
@@ -282,7 +297,19 @@ fun RiloSearchScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF161823)).padding(24.dp)) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF161823)).padding(24.dp)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    when {
+                        imeMode -> exitIme()
+                        showResults -> { showResults = false; scope.launch { delay(50); runCatching { inputBoxFocus.requestFocus() } } }
+                        else -> onDismiss()
+                    }
+                    true
+                } else false
+            }
+    ) {
         if (!showResults) {
             // ================= STAGE 1: Clean TV Search Input + Suggestions + History + Hot =================
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -524,7 +551,10 @@ fun RiloSearchScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             itemsIndexed(videos, key = { i, v -> "${v.awemeId}_$i" }) { idx, item ->
-                                SearchVideoCard(item, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                val itemFocus = remember(idx) { resultFocusMap.getOrPut(idx) { FocusRequester() } }
+                                val mod = if (idx == 0) Modifier.focusRequester(firstResultFocus).focusRequester(itemFocus) else Modifier.focusRequester(itemFocus)
+                                SearchVideoCard(item, mod) {
+                                    lastClickedVideoIdx = idx
                                     onSelectVideo(videos, idx, "搜索 · $activeKw")
                                 }
                             }

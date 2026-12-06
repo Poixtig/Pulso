@@ -83,6 +83,7 @@ fun RiloCommentDrawer(
     val rootFocusMap = remember { mutableMapOf<String, FocusRequester>() }
     var pendingFocusCid by remember { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
+    var previewSourceCid by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(comments.isNotEmpty(), error) {
         delay(60)
@@ -126,8 +127,9 @@ fun RiloCommentDrawer(
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = ev.nativeKeyEvent.keyCode
                 if (previewImageUrl != null) {
-                    if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_MENU) {
                         previewImageUrl = null
+                        pendingFocusCid = previewSourceCid
                         return@onPreviewKeyEvent true
                     }
                     return@onPreviewKeyEvent true
@@ -256,7 +258,7 @@ fun RiloCommentDrawer(
                                             if (row.thread?.expanded == true) pendingFocusCid = row.comment.cid
                                             onToggleReplies(row.comment)
                                         },
-                                        onOpenImage = { url -> previewImageUrl = url }
+                                        onOpenImage = { url -> previewSourceCid = row.comment.cid; previewImageUrl = url }
                                     )
                                 }
                                 is RiloCommentRow.SubReply -> {
@@ -292,19 +294,37 @@ fun RiloCommentDrawer(
             }
         }
 
-        // Fullscreen comment image preview lightbox
+        // Fullscreen comment image preview lightbox (self-focused, closes ONLY lightbox!)
         previewImageUrl?.let { imgUrl ->
             val ctx = LocalContext.current
+            val lbFocus = remember { FocusRequester() }
+            LaunchedEffect(imgUrl) { delay(30); runCatching { lbFocus.requestFocus() } }
             val req = remember(imgUrl) {
                 ImageRequest.Builder(ctx).data(imgUrl).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
             }
-            Box(Modifier.fillMaxSize().background(Color(0xE80A0B0F)), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxSize().background(Color(0xEB0A0B0F))
+                    .focusRequester(lbFocus).focusable()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                            when (ev.nativeKeyEvent.keyCode) {
+                                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> {
+                                    previewImageUrl = null
+                                    pendingFocusCid = previewSourceCid
+                                    true
+                                }
+                                else -> true
+                            }
+                        } else true
+                    },
+                contentAlignment = Alignment.Center
+            ) {
                 AsyncImage(
                     model = req,
                     contentDescription = null, contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(0.78f).clip(RoundedCornerShape(14.dp))
+                    modifier = Modifier.fillMaxSize(0.84f).clip(RoundedCornerShape(14.dp))
                 )
-                Text("按确认键或返回键关闭图片", color = Color(0xCCFFFFFF), fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+                Text("按确认键或返回键关闭图片", color = Color(0xCCFFFFFF), fontSize = 13.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
             }
         }
     }
@@ -523,10 +543,9 @@ private fun ReplyFooterRow(
     onCollapse: () -> Unit
 ) {
     val p = LocalRiloPalette.current
-    Row(
+    Column(
         Modifier.fillMaxWidth().padding(start = 34.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (thread.isLoading) {
             Text("加载回复中...", color = p.textMuted, fontSize = 11.sp)
