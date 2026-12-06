@@ -1141,7 +1141,7 @@ class FeedViewModel(
         _screenState.value = _screenState.value.copy(hudVisible = true); hudJob?.cancel()
         hudJob = scope.launch { delay(3_000L); if (!_screenState.value.drawerOpen && !_screenState.value.seekBarActive) _screenState.value = _screenState.value.copy(hudVisible = false) }
     }
-    private fun showToast(m: String) { _screenState.value = _screenState.value.copy(toastMessage = m); toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.value = _screenState.value.copy(toastMessage = null) } }
+    fun showToast(m: String) { _screenState.value = _screenState.value.copy(toastMessage = m); toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.value = _screenState.value.copy(toastMessage = null) } }
     private fun showSym(s: String) { _screenState.value = _screenState.value.copy(centerActionSymbol = s); symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.value = _screenState.value.copy(centerActionSymbol = null) } }
     fun onStop() { playerHost.pauseForBackground(); lanCookieServer.stop() }
 }
