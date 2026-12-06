@@ -145,7 +145,7 @@ fun RiloSettingsDrawer(
                     ChannelPill("关注", settings.activeChannel == FeedChannel.FOLLOW, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.FOLLOW) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChannelPill("直播", false, Modifier.weight(1f)) { viewModel.closeDrawer(); viewModel.showToast("直播频道将在阶段 3 上线") }
+                    ChannelPill("直播", false, Modifier.weight(1f)) { viewModel.openLiveScreen() }
                     ChannelPill("搜索", false, Modifier.weight(1f)) { viewModel.closeDrawer(); viewModel.openSearchScreen() }
                 }
                 DrawerRow("刷新当前推荐流", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }

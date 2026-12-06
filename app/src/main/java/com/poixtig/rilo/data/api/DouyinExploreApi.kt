@@ -681,13 +681,92 @@ object DouyinExploreApi {
         }.getOrDefault(emptyList())
     }
 
+    data class DouyinLiveRoom(
+        val roomId: String,
+        val title: String,
+        val anchorName: String,
+        val avatarUrl: String,
+        val coverUrl: String,
+        val userCountStr: String,
+        val streamUrl: String,
+        val backupUrls: List<String> = emptyList()
+    )
+
+    suspend fun fetchLiveRooms(
+        httpClient: OkHttpClient,
+        sessionManager: DouyinSessionManager,
+        offset: Int = 0
+    ): List<DouyinLiveRoom> = withContext(Dispatchers.IO) {
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val urls = listOf(
+            "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=720&partition_type=4&req_from=2",
+            "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=1&partition_type=4&req_from=2"
+        )
+        for (url in urls) {
+            val req = okhttp3.Request.Builder().url(url)
+                .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                .header("Referer", "https://live.douyin.com/")
+                .header("Accept", "application/json, text/plain, */*")
+                .apply { if (ck.isNotBlank()) header("Cookie", ck) }
+                .get().build()
+            val parsed = runCatching {
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList<DouyinLiveRoom>()
+                    val root = org.json.JSONObject(resp.body?.string().orEmpty())
+                    val arr = root.optJSONObject("data")?.optJSONArray("data") ?: return@use emptyList<DouyinLiveRoom>()
+                    val out = ArrayList<DouyinLiveRoom>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val room = item.optJSONObject("room") ?: item
+                        val rid = room.optString("id_str").ifBlank { room.optLong("id", 0L).toString() }
+                        if (rid.isBlank() || rid == "0") continue
+                        val sUrlObj = room.optJSONObject("stream_url")
+                        val hlsMap = sUrlObj?.optJSONObject("hls_pull_url_map")
+                        val flvMap = sUrlObj?.optJSONObject("flv_pull_url")
+                        val cands = buildList {
+                            for (k in listOf("FULL_HD1", "HD1", "SD1", "SD2")) {
+                                hlsMap?.optString(k)?.takeIf { it.startsWith("http") }?.let { add(it) }
+                            }
+                            sUrlObj?.optString("hls_pull_url")?.takeIf { it.startsWith("http") }?.let { add(it) }
+                            for (k in listOf("FULL_HD1", "HD1", "SD1")) {
+                                flvMap?.optString(k)?.takeIf { it.startsWith("http") }?.let { add(it) }
+                            }
+                        }.distinct()
+                        if (cands.isEmpty()) continue
+                        val owner = room.optJSONObject("owner")
+                        val cover = room.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0).orEmpty()
+                        val avatar = owner?.optJSONObject("avatar_thumb")?.optJSONArray("url_list")?.optString(0).orEmpty()
+                        val stats = room.optJSONObject("room_view_stats")?.optString("display_short").orEmpty()
+                            .ifBlank { room.optString("user_count_str") }
+                            .ifBlank { room.optLong("user_count", 0L).takeIf { it > 0L }?.toString().orEmpty() }
+                        out.add(DouyinLiveRoom(
+                            roomId = rid,
+                            title = room.optString("title").ifBlank { "${owner?.optString("nickname").orEmpty()} 的直播间" },
+                            anchorName = owner?.optString("nickname").orEmpty().ifBlank { "抖音主播" },
+                            avatarUrl = avatar,
+                            coverUrl = cover.ifBlank { avatar },
+                            userCountStr = stats.ifBlank { "直播中" },
+                            streamUrl = cands.first(),
+                            backupUrls = cands.drop(1)
+                        ))
+                    }
+                    RiloDiagnostics.log("Live", "Fetched Douyin live rooms count=${out.size} offset=$offset")
+                    out
+                }
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return@withContext parsed
+        }
+        emptyList()
+    }
+
     suspend fun searchVideos(
         httpClient: OkHttpClient,
         webBridge: DouyinWebBridge,
         sessionManager: DouyinSessionManager,
         keyword: String,
         offset: Int = 0,
-        tab: String = "general",
+        tab: String = "video",
+        sortType: Int = 0,
         qPref: VideoQualityPref = VideoQualityPref.AUTO,
         cPref: VideoCodecPref = VideoCodecPref.AUTO
     ): ExplorePageResult = withContext(Dispatchers.IO) {
@@ -703,9 +782,10 @@ object DouyinExploreApi {
             add("keyword" to keyword)
             add("search_source" to "normal_search")
             add("query_correct_type" to "1")
-            add("is_filter_search" to "0")
+            add("is_filter_search" to if (sortType > 0) "1" else "0")
+            if (sortType > 0) add("sort_type" to sortType.toString())
             add("offset" to offset.toString())
-            add("count" to "15")
+            add("count" to "20")
         }
         val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
         else DouyinWebSign.signUnprotectedUrl(path, pairs)
@@ -714,15 +794,26 @@ object DouyinExploreApi {
         try {
             httpClient.newCall(req).execute().use { resp ->
                 val dt = System.currentTimeMillis() - t0
-                if (!resp.isSuccessful) {
-                    RiloDiagnostics.log("Search", "tab=$tab q=$keyword fail http=${resp.code} dt=${dt}ms")
-                    return@withContext ExplorePageResult(emptyList(), errorHint = "搜索请求受限 (HTTP ${resp.code})")
+                if (resp.isSuccessful) {
+                    val stream = resp.body?.charStream()
+                    if (stream != null) {
+                        val page = DouyinStreamParser.parseSearchVideosPage(stream, qPref, cPref)
+                        if (page.items.isNotEmpty()) {
+                            RiloDiagnostics.log("Search", "tab=$tab sort=$sortType q=$keyword off=$offset count=${page.items.size} dt=${dt}ms")
+                            return@withContext ExplorePageResult(page.items, page.nextCursor, page.hasMore, null)
+                        }
+                    }
                 }
-                val stream = resp.body?.charStream() ?: return@withContext ExplorePageResult(emptyList(), errorHint = "搜索响应为空")
-                val page = DouyinStreamParser.parseSearchVideosPage(stream, qPref, cPref)
-                RiloDiagnostics.log("Search", "tab=$tab q=$keyword count=${page.items.size} sc=${page.statusCode} dt=${dt}ms")
-                ExplorePageResult(page.items, page.nextCursor, page.hasMore, if (page.items.isEmpty()) "未找到相关视频" else null)
             }
+            // Fallback via WebView signedFetch when native search returns empty/blocked
+            val relUrl = "$path?${DouyinWebSign.encodePairs(pairs)}"
+            val wvBody = webBridge.signedFetch(relUrl, "GET", null, ck)
+            if (!wvBody.isNullOrBlank()) {
+                val page = DouyinStreamParser.parseSearchVideosPage(java.io.StringReader(wvBody), qPref, cPref)
+                RiloDiagnostics.log("Search", "tab=$tab sort=$sortType q=$keyword off=$offset count=${page.items.size} via=webview")
+                return@withContext ExplorePageResult(page.items, page.nextCursor, page.hasMore, if (page.items.isEmpty()) "未找到相关视频" else null)
+            }
+            ExplorePageResult(emptyList(), errorHint = "未找到相关视频，请尝试更换关键词")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

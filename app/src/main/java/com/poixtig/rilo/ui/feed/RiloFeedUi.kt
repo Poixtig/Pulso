@@ -151,6 +151,7 @@ data class FeedScreenState(
     val commentError: String? = null,
     val commentReplyThreads: Map<String, com.poixtig.rilo.ui.drawer.ReplyThreadState> = emptyMap(),
     val searchScreenOpen: Boolean = false,
+    val liveScreenOpen: Boolean = false,
     val isCheckingUpdate: Boolean = false,
     val infoDialogTitle: String? = null,
     val infoDialogBody: String? = null,
@@ -1165,7 +1166,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
     }
         var cleanScreenMode by remember { mutableStateOf(false) }
-    val hasModalOverlay = screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen
+    val hasModalOverlay = screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.liveScreenOpen
     val isPausedQuickBar = !hasModalOverlay && screenState.isUserPaused && playerState.errorMessage == null && screenState.feedError == null
     LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
         if (!hasModalOverlay && !isPausedQuickBar) {
@@ -1244,7 +1245,10 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_BACK) {
-                    if (screenState.searchScreenOpen) { viewModel.closeSearchScreen(); return@onPreviewKeyEvent true }
+                    if (screenState.liveScreenOpen) {
+            com.poixtig.rilo.ui.live.RiloLiveScreen(onDismiss = { viewModel.closeLiveScreen() })
+        }
+                if (screenState.searchScreenOpen) { viewModel.closeSearchScreen(); return@onPreviewKeyEvent true }
                     if (screenState.commentDrawerOpen) { viewModel.closeCommentDrawer(); return@onPreviewKeyEvent true }
                     if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
                     if (isPausedQuickBar) { viewModel.togglePlayPause(); return@onPreviewKeyEvent true }

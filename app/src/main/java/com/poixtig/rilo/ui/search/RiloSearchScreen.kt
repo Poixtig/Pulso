@@ -1,25 +1,27 @@
 package com.poixtig.rilo.ui.search
 
-import android.app.Activity
 import android.content.Context
-import android.content.Intent
-import android.speech.RecognizerIntent
+import android.graphics.Bitmap
 import android.view.KeyEvent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,12 +30,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,22 +50,27 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.poixtig.rilo.RiloApp
+import com.poixtig.rilo.brand.RiloMiniLoader
 import com.poixtig.rilo.data.api.DouyinExploreApi
 import com.poixtig.rilo.data.api.SearchUserItem
 import com.poixtig.rilo.data.api.ShortVideoItem
 import com.poixtig.rilo.data.prefs.VideoCodecPref
 import com.poixtig.rilo.data.prefs.VideoQualityPref
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
-import com.poixtig.rilo.ui.theme.LocalRiloPalette
 import com.poixtig.rilo.ui.theme.RiloColors
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class SearchTab(val label: String, val key: String) {
-    GENERAL("综合", "general"),
     VIDEO("视频", "video"),
+    GENERAL("综合", "general"),
     USER("用户", "user")
+}
+
+enum class SearchSortMode(val label: String, val code: Int) {
+    DEFAULT("综合排序", 0),
+    MOST_LIKED("最多点赞", 1),
+    LATEST("最新发布", 2)
 }
 
 private const val SEARCH_HISTORY_PREF = "rilo_search_history_v1"
@@ -65,15 +78,13 @@ private const val SEARCH_HISTORY_KEY = "items"
 
 private fun loadSearchHistory(ctx: Context): List<String> {
     val raw = ctx.getSharedPreferences(SEARCH_HISTORY_PREF, Context.MODE_PRIVATE).getString(SEARCH_HISTORY_KEY, "").orEmpty()
-    if (raw.isBlank()) return emptyList()
-    return raw.split("\u001F").filter { it.isNotBlank() }.take(20)
+    return raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }.take(10)
 }
 
-private fun saveSearchHistory(ctx: Context, list: List<String>) {
-    ctx.getSharedPreferences(SEARCH_HISTORY_PREF, Context.MODE_PRIVATE)
-        .edit()
-        .putString(SEARCH_HISTORY_KEY, list.take(20).joinToString("\u001F"))
-        .apply()
+private fun saveSearchHistory(ctx: Context, kw: String): List<String> {
+    val next = (listOf(kw) + loadSearchHistory(ctx).filter { it != kw }).take(10)
+    ctx.getSharedPreferences(SEARCH_HISTORY_PREF, Context.MODE_PRIVATE).edit().putString(SEARCH_HISTORY_KEY, next.joinToString("\n")).apply()
+    return next
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -82,274 +93,356 @@ fun RiloSearchScreen(
     qualityPref: VideoQualityPref,
     codecPref: VideoCodecPref,
     onSelectVideo: (List<ShortVideoItem>, Int, String) -> Unit,
-    onSelectAuthor: (secUid: String, nickname: String) -> Unit,
+    onSelectAuthor: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
-    val app = remember { ctx.applicationContext as RiloApp }
+    val view = LocalView.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val app = remember(ctx) { ctx.applicationContext as RiloApp }
     val scope = rememberCoroutineScope()
-    val firstKeyFocus = remember { FocusRequester() }
+
+    val searchBtnFocus = remember { FocusRequester() }
+    val imeFocus = remember { FocusRequester() }
+    val firstResultFocus = remember { FocusRequester() }
+    val gridState = rememberLazyGridState()
 
     var query by remember { mutableStateOf("") }
-    var activeTab by remember { mutableStateOf(SearchTab.GENERAL) }
+    var showResults by remember { mutableStateOf(false) }
+    var imeMode by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(SearchTab.VIDEO) }
+    var activeSort by remember { mutableStateOf(SearchSortMode.DEFAULT) }
+    var activeKw by remember { mutableStateOf("") }
+
     var history by remember { mutableStateOf(loadSearchHistory(ctx)) }
     var hotWords by remember { mutableStateOf<List<String>>(emptyList()) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
-    var videoResults by remember { mutableStateOf<List<ShortVideoItem>>(emptyList()) }
-    var userResults by remember { mutableStateOf<List<SearchUserItem>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var hasSearched by remember { mutableStateOf(false) }
-    var searchError by remember { mutableStateOf<String?>(null) }
-    var searchJob by remember { mutableStateOf<Job?>(null) }
-    var sugJob by remember { mutableStateOf<Job?>(null) }
 
-    val voiceSupported = remember {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        ctx.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+    var videos by remember { mutableStateOf<List<ShortVideoItem>>(emptyList()) }
+    var users by remember { mutableStateOf<List<SearchUserItem>>(emptyList()) }
+    var nextOffset by remember { mutableIntStateOf(0) }
+    var hasMore by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val keys = remember {
+        listOf("A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","1","2","3","4","5","6","7","8","9","0")
     }
 
-    fun executeSearch(kw: String, tab: SearchTab = activeTab) {
-        val trimmed = kw.trim()
-        if (trimmed.isBlank()) return
-        query = trimmed
-        activeTab = tab
-        val nextHist = (listOf(trimmed) + history.filterNot { it == trimmed }).take(20)
-        history = nextHist
-        saveSearchHistory(ctx, nextHist)
-        searchJob?.cancel()
-        isSearching = true
-        hasSearched = true
-        searchError = null
-        searchJob = scope.launch {
-            if (tab == SearchTab.USER) {
-                val res = DouyinExploreApi.searchUsers(app.httpClient, app.webBridge, app.sessionManager, trimmed, 0)
-                userResults = res.users
-                searchError = res.errorHint
-                isSearching = false
-            } else {
-                val res = DouyinExploreApi.searchVideos(app.httpClient, app.webBridge, app.sessionManager, trimmed, 0, tab.key, qualityPref, codecPref)
-                videoResults = res.items
-                searchError = res.errorHint
-                isSearching = false
+    fun enterIme() {
+        imeMode = true
+        scope.launch {
+            delay(40)
+            runCatching { imeFocus.requestFocus() }
+            keyboard?.show()
+            runCatching {
+                val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
             }
         }
     }
 
-    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
-            if (spoken.isNotBlank()) executeSearch(spoken)
+    fun exitIme() {
+        imeMode = false
+        keyboard?.hide()
+        scope.launch { delay(40); runCatching { searchBtnFocus.requestFocus() } }
+    }
+
+    fun runSearch(kwOverride: String? = null, tabOverride: SearchTab? = null, sortOverride: SearchSortMode? = null) {
+        val kw = (kwOverride ?: query).trim()
+        val tab = tabOverride ?: activeTab
+        val sort = sortOverride ?: activeSort
+        if (kw.isBlank()) return
+        query = kw; activeKw = kw; activeTab = tab; activeSort = sort
+        imeMode = false; keyboard?.hide()
+        showResults = true
+        history = saveSearchHistory(ctx, kw)
+        loading = true; loadingMore = false; errorMsg = null; nextOffset = 0; hasMore = false
+        scope.launch {
+            runCatching { gridState.scrollToItem(0) }
+            if (tab == SearchTab.USER) {
+                val r = DouyinExploreApi.searchUsers(app.httpClient, app.webBridge, app.sessionManager, kw, 0)
+                users = r.users
+                nextOffset = r.nextCursor
+                hasMore = r.hasMore
+                errorMsg = r.errorHint ?: if (r.users.isEmpty()) "未找到相关博主" else null
+            } else {
+                val r = DouyinExploreApi.searchVideos(app.httpClient, app.webBridge, app.sessionManager, kw, 0, tab.key, sort.code, qualityPref, codecPref)
+                videos = r.items
+                nextOffset = r.nextCursor.toInt()
+                hasMore = r.hasMore && r.items.isNotEmpty()
+                errorMsg = r.errorHint ?: if (r.items.isEmpty()) "未找到相关视频" else null
+            }
+            loading = false
+            delay(70)
+            runCatching { firstResultFocus.requestFocus() }
         }
+    }
+
+    fun loadMore() {
+        if (loading || loadingMore || !hasMore || activeKw.isBlank()) return
+        loadingMore = true
+        val targetKw = activeKw; val targetTab = activeTab; val targetSort = activeSort; val off = nextOffset
+        scope.launch {
+            try {
+                if (targetTab == SearchTab.USER) {
+                    val r = DouyinExploreApi.searchUsers(app.httpClient, app.webBridge, app.sessionManager, targetKw, off)
+                    if (activeKw == targetKw && activeTab == targetTab) {
+                        val seen = users.map { it.secUid }.toHashSet()
+                        val fresh = r.users.filter { it.secUid !in seen }
+                        users = users + fresh
+                        nextOffset = r.nextCursor
+                        hasMore = r.hasMore && fresh.isNotEmpty()
+                    }
+                } else {
+                    val r = DouyinExploreApi.searchVideos(app.httpClient, app.webBridge, app.sessionManager, targetKw, off, targetTab.key, targetSort.code, qualityPref, codecPref)
+                    if (activeKw == targetKw && activeTab == targetTab) {
+                        val seen = videos.map { it.awemeId }.toHashSet()
+                        val fresh = r.items.filter { it.awemeId !in seen }
+                        videos = videos + fresh
+                        nextOffset = r.nextCursor.toInt()
+                        hasMore = r.hasMore && fresh.isNotEmpty()
+                    }
+                }
+            } finally { loadingMore = false }
+        }
+    }
+
+    val nearBottom by remember {
+        derivedStateOf {
+            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val total = gridState.layoutInfo.totalItemsCount
+            total > 0 && last >= total - 6
+        }
+    }
+    LaunchedEffect(nearBottom, videos.size, users.size) {
+        if (showResults && nearBottom) loadMore()
     }
 
     LaunchedEffect(Unit) {
         delay(60)
-        runCatching { firstKeyFocus.requestFocus() }
+        runCatching { searchBtnFocus.requestFocus() }
         hotWords = DouyinExploreApi.fetchHotSearch(app.httpClient, app.sessionManager)
     }
 
     LaunchedEffect(query) {
-        sugJob?.cancel()
-        val q = query.trim()
-        if (q.isBlank()) {
-            suggestions = emptyList()
-            return@LaunchedEffect
-        }
-        sugJob = scope.launch {
-            delay(280L)
-            suggestions = DouyinExploreApi.fetchSearchSuggest(app.httpClient, app.sessionManager, q)
+        val clean = query.trim()
+        if (clean.isBlank()) { suggestions = emptyList(); return@LaunchedEffect }
+        delay(260L)
+        suggestions = DouyinExploreApi.fetchSearchSuggest(app.httpClient, app.sessionManager, clean)
+    }
+
+    BackHandler(enabled = true) {
+        when {
+            imeMode -> exitIme()
+            showResults -> { showResults = false; scope.launch { delay(50); runCatching { searchBtnFocus.requestFocus() } } }
+            else -> onDismiss()
         }
     }
 
-    val keys = remember {
-        listOf(
-            "A", "B", "C", "D", "E", "F",
-            "G", "H", "I", "J", "K", "L",
-            "M", "N", "O", "P", "Q", "R",
-            "S", "T", "U", "V", "W", "X",
-            "Y", "Z", "1", "2", "3", "4",
-            "5", "6", "7", "8", "9", "0"
-        )
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xF50A0D12))
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    onDismiss(); true
-                } else false
-            }
-            .padding(horizontal = 28.dp, vertical = 22.dp)
-    ) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-            // Left Input Panel (35%)
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.35f)
-                    .background(Color(0x14FFFFFF), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(16.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("搜索抖音", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("返回键退出", color = LocalRiloPalette.current.textMuted, fontSize = 11.sp)
-                }
-
-                // Input display bar
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Color(0x22FFFFFF), RoundedCornerShape(10.dp))
-                        .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+    Box(Modifier.fillMaxSize().background(Color(0xFF161823)).padding(24.dp)) {
+        if (!showResults) {
+            // ================= STAGE 1: Clean TV Search Input + Suggestions + History + Hot =================
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(
+                    Modifier.fillMaxHeight().fillMaxWidth(0.38f)
+                        .background(Color(0xFF1D202E), RoundedCornerShape(16.dp))
+                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = if (query.isBlank()) "输入拼音首字母、关键词或点击热搜" else query,
-                        color = if (query.isBlank()) LocalRiloPalette.current.textMuted else Color.White,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text("搜索抖音视频 / 博主", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (imeMode) {
+                        Box(
+                            Modifier.fillMaxWidth().background(Color(0xFF12141E), RoundedCornerShape(10.dp))
+                                .border(2.dp, RiloColors.CinemaRed, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { if (it.length <= 32) query = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                cursorBrush = SolidColor(RiloColors.CinemaRed),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                                modifier = Modifier.fillMaxWidth().focusRequester(imeFocus)
+                            )
+                        }
+                    } else {
+                        var bf by remember { mutableStateOf(false) }
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .background(if (bf) Color(0x33FE2C55) else Color(0xFF12141E), RoundedCornerShape(10.dp))
+                                .border(if (bf) 2.dp else 1.dp, if (bf) RiloColors.CinemaRed else Color(0x26FFFFFF), RoundedCornerShape(10.dp))
+                                .onFocusChanged { bf = it.isFocused }.focusable()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        enterIme(); true
+                                    } else false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(if (query.isBlank()) "按确认键呼出中文输入法，或下方字母键" else query, color = if (query.isBlank()) Color(0x88FFFFFF) else Color.White, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SearchPill("搜索", active = true, modifier = Modifier.weight(1f).focusRequester(searchBtnFocus)) { runSearch() }
+                        SearchPill("中文输入", modifier = Modifier.weight(1f)) { enterIme() }
+                        SearchPill("退格", modifier = Modifier.weight(0.75f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
+                        SearchPill("清空", modifier = Modifier.weight(0.75f)) { query = "" }
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(6),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        itemsIndexed(keys) { _, k ->
+                            var kf by remember { mutableStateOf(false) }
+                            Box(
+                                Modifier.height(34.dp)
+                                    .background(if (kf) RiloColors.CinemaRed else Color(0xFF25293A), RoundedCornerShape(7.dp))
+                                    .border(1.dp, if (kf) Color.White else Color(0x20FFFFFF), RoundedCornerShape(7.dp))
+                                    .onFocusChanged { kf = it.isFocused }.focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            if (query.length < 32) query += k; true
+                                        } else false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) { Text(k, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                    SearchPill("返回视频流", modifier = Modifier.fillMaxWidth()) { onDismiss() }
                 }
 
-                // Action row: Search / Backspace / Clear / Voice (if supported)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SearchKeyBtn("搜索", primary = true, modifier = Modifier.weight(1.3f).focusRequester(firstKeyFocus)) {
-                        executeSearch(query)
-                    }
-                    SearchKeyBtn("退格", primary = false, modifier = Modifier.weight(1f)) {
-                        if (query.isNotEmpty()) query = query.dropLast(1)
-                    }
-                    SearchKeyBtn("清空", primary = false, modifier = Modifier.weight(1f)) {
-                        query = ""
-                    }
-                    if (voiceSupported) {
-                        SearchKeyBtn("语音", primary = false, modifier = Modifier.weight(1f)) {
-                            runCatching {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "请说出想搜索的抖音内容")
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .background(Color(0xFF1D202E), RoundedCornerShape(16.dp))
+                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(16.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (suggestions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("搜索联想", color = RiloColors.CinemaRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(suggestions.size) { i ->
+                                    val sg = suggestions[i]
+                                    SearchPill(sg) { runSearch(sg, SearchTab.VIDEO, SearchSortMode.DEFAULT) }
                                 }
-                                voiceLauncher.launch(intent)
                             }
                         }
                     }
-                }
-
-                // Compact 6x6 TV Virtual Keyboard
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    keys.chunked(6).forEach { rowKeys ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            rowKeys.forEach { k ->
-                                SearchKeyBtn(k, primary = false, modifier = Modifier.weight(1f), compact = true) {
-                                    if (query.length < 32) query += k.lowercase()
+                    if (history.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("搜索历史", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(history.size) { i ->
+                                    SearchPill(history[i]) { runSearch(history[i], SearchTab.VIDEO, SearchSortMode.DEFAULT) }
                                 }
                             }
                         }
                     }
-                }
-
-                // Live suggestions or History
-                if (suggestions.isNotEmpty()) {
-                    Text("猜你想搜", color = LocalRiloPalette.current.textSecondary, fontSize = 11.sp)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(suggestions.take(8)) { s ->
-                            SearchTagChip(s) { executeSearch(s) }
-                        }
-                    }
-                } else if (history.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("搜索历史", color = LocalRiloPalette.current.textSecondary, fontSize = 11.sp)
-                        SearchTagChip("清空历史") {
-                            history = emptyList()
-                            saveSearchHistory(ctx, emptyList())
-                        }
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(history.take(10)) { h ->
-                            SearchTagChip(h) { executeSearch(h) }
+                    Text("抖音热搜榜", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        itemsIndexed(hotWords) { i, hw ->
+                            var hf by remember { mutableStateOf(false) }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .background(if (hf) RiloColors.CinemaRed else Color(0xFF25293A), RoundedCornerShape(10.dp))
+                                    .border(1.dp, if (hf) Color.White else Color(0x20FFFFFF), RoundedCornerShape(10.dp))
+                                    .onFocusChanged { hf = it.isFocused }.focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            runSearch(hw, SearchTab.VIDEO, SearchSortMode.DEFAULT); true
+                                        } else false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("${i + 1}", color = if (hf) Color.White else if (i < 3) RiloColors.CinemaRed else Color(0x88FFFFFF), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(hw, color = Color.White, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
             }
-
-            // Right Results / Hot Search Panel (65%)
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SearchTab.values().forEach { tab ->
-                            val selected = activeTab == tab
-                            SearchKeyBtn(tab.label, primary = selected, modifier = Modifier.width(74.dp)) {
-                                activeTab = tab
-                                if (query.isNotBlank()) executeSearch(query, tab)
+        } else {
+            // ================= STAGE 2: Full-Screen Search Results (视频/综合/用户 + 排序 + 无限翻页) =================
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(Color(0xFF1D202E), RoundedCornerShape(14.dp))
+                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SearchPill("← 修改搜索") {
+                            showResults = false
+                            scope.launch { delay(50); runCatching { searchBtnFocus.requestFocus() } }
+                        }
+                        Text("「$activeKw」", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        SearchTab.values().forEach { t ->
+                            SearchPill(t.label, active = (activeTab == t)) {
+                                if (activeTab != t) runSearch(activeKw, t, activeSort)
                             }
                         }
                     }
-                    if (isSearching) {
-                        Text("搜索中...", color = LocalRiloPalette.current.textSecondary, fontSize = 13.sp)
-                    } else if (hasSearched) {
-                        val cnt = if (activeTab == SearchTab.USER) userResults.size else videoResults.size
-                        Text("找到 $cnt 条结果", color = LocalRiloPalette.current.textSecondary, fontSize = 12.sp)
+                    if (activeTab != SearchTab.USER) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SearchSortMode.values().forEach { s ->
+                                SearchPill(s.label, active = (activeSort == s)) {
+                                    if (activeSort != s) runSearch(activeKw, activeTab, s)
+                                }
+                            }
+                        }
                     }
                 }
 
-                when {
-                    !hasSearched -> {
-                        Text("抖音热搜", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        if (hotWords.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("在左侧输入关键词，或按语音键直接搜索", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
-                            }
-                        } else {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                itemsIndexed(hotWords.take(12)) { idx, word ->
-                                    SearchHotRow(rank = idx + 1, word = word) { executeSearch(word) }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { RiloMiniLoader(size = 38.dp) }
+                        errorMsg != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(errorMsg!!, color = Color(0xAAFFFFFF), fontSize = 15.sp)
+                        }
+                        activeTab == SearchTab.USER -> LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(3),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(4.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            itemsIndexed(users, key = { i, u -> "${u.secUid}_$i" }) { idx, u ->
+                                SearchUserCard(u, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                    onSelectAuthor(u.secUid, u.nickname)
                                 }
                             }
                         }
-                    }
-                    isSearching -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("正在搜索「$query」...", color = LocalRiloPalette.current.textSecondary, fontSize = 15.sp)
-                        }
-                    }
-                    activeTab == SearchTab.USER -> {
-                        if (userResults.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(searchError ?: "未找到匹配用户", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
-                            }
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                                listItemsIndexed(userResults, key = { i, u -> "${u.secUid}_$i" }) { _, u ->
-                                    SearchUserCard(u) { onSelectAuthor(u.secUid, u.nickname) }
-                                }
-                            }
-                        }
-                    }
-                    else -> {
-                        if (videoResults.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(searchError ?: "未找到相关视频，试试换个关键词", color = LocalRiloPalette.current.textSecondary, fontSize = 14.sp)
-                            }
-                        } else {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(3),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                itemsIndexed(videoResults, key = { i, v -> "${v.awemeId}_$i" }, contentType = { _, _ -> "svideo" }) { idx, item ->
-                                    SearchVideoCard(item) { onSelectVideo(videoResults, idx, "搜索：$query") }
+                        else -> LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(4),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(4.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            itemsIndexed(videos, key = { i, v -> "${v.awemeId}_$i" }) { idx, item ->
+                                SearchVideoCard(item, if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier) {
+                                    onSelectVideo(videos, idx, "搜索 · $activeKw")
                                 }
                             }
                         }
@@ -362,130 +455,31 @@ fun RiloSearchScreen(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SearchKeyBtn(
-    label: String,
-    primary: Boolean,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    onClick: () -> Unit
-) {
-    var f by remember { mutableStateOf(false) }
-    val bg = when {
-        f && primary -> RiloColors.CinemaRed
-        f -> RiloColors.ItemFocusedWhite
-        primary -> Color(0x44FE2C55)
-        else -> Color(0x1EFFFFFF)
-    }
-    val fg = if (f && !primary) RiloColors.TextOnWhite else Color.White
-    Box(
-        modifier = modifier
-            .height(if (compact) 30.dp else 34.dp)
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
-                } else false
-            }
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(1.dp, if (f) Color.White else Color(0x22FFFFFF), RoundedCornerShape(8.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = fg, fontSize = if (compact) 12.sp else 13.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun SearchTagChip(label: String, onClick: () -> Unit) {
-    var f by remember { mutableStateOf(false) }
-    Box(
-        modifier = Modifier
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
-                } else false
-            }
-            .background(if (f) RiloColors.ItemFocusedWhite else Color(0x22FFFFFF), RoundedCornerShape(14.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Text(label, color = if (f) RiloColors.TextOnWhite else Color(0xDDFFFFFF), fontSize = 11.sp, maxLines = 1)
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun SearchHotRow(rank: Int, word: String, onClick: () -> Unit) {
-    var f by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
-                } else false
-            }
-            .background(if (f) RiloColors.ItemFocusedWhite else Color(0x16FFFFFF), RoundedCornerShape(10.dp))
-            .border(1.dp, if (f) Color.White else Color(0x1CFFFFFF), RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            "$rank",
-            color = if (rank <= 3) RiloColors.CinemaRed else if (f) RiloColors.TextOnWhite else LocalRiloPalette.current.textMuted,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            word,
-            color = if (f) RiloColors.TextOnWhite else Color.White,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun SearchVideoCard(item: ShortVideoItem, onClick: () -> Unit) {
+private fun SearchVideoCard(item: ShortVideoItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ctx = LocalContext.current
     var f by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (f) 1.04f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "svc_sc")
+    val imgReq = remember(item.coverUrl) {
+        ImageRequest.Builder(ctx).data(item.coverUrl).size(360, 202).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+    }
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
+        modifier
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .background(if (f) Color(0xFF25293A) else Color(0xFF1D202E), RoundedCornerShape(12.dp))
+            .border(if (f) 2.2.dp else 1.dp, if (f) RiloColors.CinemaRed else Color(0x22FFFFFF), RoundedCornerShape(12.dp))
+            .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                     onClick(); true
                 } else false
             }
-            .background(if (f) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(10.dp))
-            .border(if (f) 2.dp else 1.dp, if (f) Color.White else Color(0x1EFFFFFF), RoundedCornerShape(10.dp))
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1.45f).clip(RoundedCornerShape(8.dp)).background(Color(0x22000000))) {
-            if (item.coverUrl.isNotBlank()) {
-                val coverReq = remember(item.coverUrl) {
-                    ImageRequest.Builder(ctx).data(item.coverUrl).size(280, 200).crossfade(false)
-                        .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build()
-                }
-                AsyncImage(
-                    model = coverReq,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF12141E))) {
+            AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Row(
-                Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
+                Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Color(0x99000000), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
@@ -493,68 +487,65 @@ private fun SearchVideoCard(item: ShortVideoItem, onClick: () -> Unit) {
                 Text(formatSearchNum(item.likeCount), color = Color.White, fontSize = 10.sp)
             }
         }
-        Text(
-            item.desc.ifBlank { "@${item.authorName}" },
-            color = Color.White,
-            fontSize = 12.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            lineHeight = 16.sp
-        )
-        Text("@${item.authorName}", color = LocalRiloPalette.current.textMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.desc.ifBlank { "@${item.authorName}" }, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp)
+        Text("@${item.authorName}", color = Color(0x99FFFFFF), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SearchUserCard(user: SearchUserItem, onClick: () -> Unit) {
+private fun SearchUserCard(user: SearchUserItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ctx = LocalContext.current
     var f by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (f) 1.03f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "suc_sc")
+    val imgReq = remember(user.avatarUrl) {
+        ImageRequest.Builder(ctx).data(user.avatarUrl).size(96, 96).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+    }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
+        modifier.fillMaxWidth()
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .background(if (f) Color(0xFF25293A) else Color(0xFF1D202E), RoundedCornerShape(14.dp))
+            .border(if (f) 2.2.dp else 1.dp, if (f) RiloColors.CinemaRed else Color(0x22FFFFFF), RoundedCornerShape(14.dp))
+            .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                     onClick(); true
                 } else false
             }
-            .background(if (f) RiloColors.ItemFocusedWhite else Color(0x16FFFFFF), RoundedCornerShape(12.dp))
-            .border(1.dp, if (f) Color.White else Color(0x20FFFFFF), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        val avatarReq = remember(user.avatarUrl) {
-            ImageRequest.Builder(ctx).data(user.avatarUrl).size(84, 84).crossfade(false)
-                .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build()
+        AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF12141E)))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(user.nickname, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("粉丝 ${formatSearchNum(user.followerCount)}", color = RiloColors.CinemaRed, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            if (user.signature.isNotBlank()) Text(user.signature, color = Color(0x99FFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        AsyncImage(
-            model = avatarReq,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(42.dp).clip(CircleShape).background(Color(0x22FFFFFF))
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(user.nickname.ifBlank { "抖音用户" }, color = if (f) RiloColors.TextOnWhite else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            val sub = buildString {
-                if (user.followerCount > 0L) append("粉丝 ${formatSearchNum(user.followerCount)}")
-                if (user.signature.isNotBlank()) {
-                    if (isNotEmpty()) append(" · ")
-                    append(user.signature)
-                }
-            }
-            if (sub.isNotBlank()) {
-                Text(sub, color = if (f) Color(0xFF444A54) else LocalRiloPalette.current.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Text("进入主页 ›", color = if (f) RiloColors.TextOnWhite else LocalRiloPalette.current.textSecondary, fontSize = 12.sp)
     }
 }
 
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SearchPill(label: String, active: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .background(if (f) RiloColors.CinemaRed else if (active) Color(0x44FE2C55) else Color(0xFF25293A), RoundedCornerShape(999.dp))
+            .border(if (f) 1.8.dp else 1.dp, if (f) Color.White else if (active) RiloColors.CinemaRed else Color(0x28FFFFFF), RoundedCornerShape(999.dp))
+            .onFocusChanged { f = it.isFocused }.focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, color = Color.White, fontSize = 13.sp, fontWeight = if (f || active) FontWeight.Bold else FontWeight.Medium) }
+}
+
 private fun formatSearchNum(n: Long): String = when {
-    n >= 100_000_000L -> String.format("%.1f亿", n / 100_000_000.0)
-    n >= 10_000L -> String.format("%.1f万", n / 10_000.0)
+    n >= 100_000_000L -> String.format("%.1f亿", n / 100_000_000f)
+    n >= 10_000L -> String.format("%.1fw", n / 10_000f)
     else -> n.toString()
 }
