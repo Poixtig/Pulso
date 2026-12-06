@@ -68,7 +68,9 @@ class RiloDlnaCastReceiver(
     private var serverSocket: ServerSocket? = null
     private var multicastSocket: MulticastSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    private val ioPool = Executors.newCachedThreadPool { r ->
+    private val lifecycleLock = Any()
+    @Volatile private var announcerThread: Thread? = null
+    private val ioPool = Executors.newFixedThreadPool(6) { r ->
         Thread(r, "rilo-dlna").apply { isDaemon = true }
     }
 
@@ -87,8 +89,13 @@ class RiloDlnaCastReceiver(
     }
 
     fun start() {
-        if (!running.compareAndSet(false, true)) return
+        synchronized(lifecycleLock) {
+            if (!running.compareAndSet(false, true)) return
+        }
         ioPool.execute {
+            synchronized(lifecycleLock) {
+                if (!running.get()) return@execute
+            }
             try {
                 val ss = runCatching { ServerSocket(49152) }.getOrElse { ServerSocket(0) }
                 ss.reuseAddress = true
@@ -116,21 +123,26 @@ class RiloDlnaCastReceiver(
     }
 
     fun stop() {
-        if (!running.compareAndSet(true, false)) return
-        ioPool.execute {
-            runCatching { sendSsdpNotify("ssdp:byebye") }
-            runCatching { multicastSocket?.close() }
-            runCatching { serverSocket?.close() }
-            runCatching { if (multicastLock?.isHeld == true) multicastLock?.release() }
-            multicastSocket = null
-            serverSocket = null
-            multicastLock = null
+        synchronized(lifecycleLock) {
+            if (!running.compareAndSet(true, false)) return
+            announcerThread?.interrupt()
+            announcerThread = null
+            val ms = multicastSocket; multicastSocket = null
+            val ss = serverSocket; serverSocket = null
+            val ml = multicastLock; multicastLock = null
             boundPort = 0
-            RiloDiagnostics.log("DLNA", "Stopped")
+            ioPool.execute {
+                runCatching { sendSsdpNotify("ssdp:byebye") }
+                runCatching { ms?.close() }
+                runCatching { ss?.close() }
+                runCatching { if (ml?.isHeld == true) ml.release() }
+                RiloDiagnostics.log("DLNA", "Stopped")
+            }
         }
     }
 
     private fun runAliveAnnouncer() {
+        announcerThread = Thread.currentThread()
         while (running.get()) {
             val ip = findLanIpv4()
             if (ip.isNotBlank()) boundIp = ip

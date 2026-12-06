@@ -202,7 +202,7 @@ fun RiloExploreDrawer(
                             if (av.isNotBlank()) {
                                 val avReq = remember(av) {
                                     ImageRequest.Builder(context).data(av).size(Size(96, 96))
-                                        .bitmapConfig(Bitmap.Config.ARGB_8888).crossfade(false).build()
+                                        .bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
                                 }
                                 AsyncImage(
                                     model = avReq,

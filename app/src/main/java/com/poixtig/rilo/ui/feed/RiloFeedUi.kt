@@ -341,7 +341,10 @@ class FeedViewModel(
         if (_screenState.value.currentItem?.awemeId != item.awemeId) saveOutgoingPosition()
         hudJob?.cancel()
         pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()
-        _screenState.value = _screenState.value.copy(currentIndex = index, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false, autoplayCancelledForCurrent = false)
+        val stNow = _screenState.value
+        val trimmedItems = if (stNow.playContext == PlayContext.FEED && stNow.items.size > 120 && index > 80) stNow.items.drop(40) else stNow.items
+        val trimmedIdx = if (trimmedItems !== stNow.items) (index - 40).coerceAtLeast(0) else index
+        _screenState.value = stNow.copy(items = trimmedItems, currentIndex = trimmedIdx, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false, autoplayCancelledForCurrent = false)
         val resumeMs = videoPosMemory[item.awemeId] ?: 0L
         playerHost.playItem(item, startPositionMs = resumeMs)
         if (resumeMs > 1_500L) showToast("已从 ${formatMs(resumeMs)} 续播")
@@ -1063,6 +1066,7 @@ class FeedViewModel(
         if (recover403InFlightId == cur.awemeId) return
         val used = recover403Attempts[cur.awemeId] ?: 0
         if (used >= 2) return
+        if (recover403Attempts.size > 100) recover403Attempts.clear()
         recover403Attempts[cur.awemeId] = used + 1
         recover403InFlightId = cur.awemeId
         val resumePos = playerHost.positionMs.value.coerceAtLeast(0L)
@@ -1480,10 +1484,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     return@onPreviewKeyEvent viewModel.handleBackPress()
                 }
                 if (code == KeyEvent.KEYCODE_MENU) {
-                    if (screenState.exploreTitle != null || screenState.commentDrawerOpen) return@onPreviewKeyEvent false
-                    if (screenState.searchScreenOpen) return@onPreviewKeyEvent false
-                    if (screenState.drawerOpen) viewModel.closeDrawer() else viewModel.openDrawer()
-                    return@onPreviewKeyEvent true
+                    if (screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen) return@onPreviewKeyEvent false
+                    if (screenState.drawerOpen) { viewModel.closeDrawer(); return@onPreviewKeyEvent true }
+                    return@onPreviewKeyEvent false
                 }
                 if (hasModalOverlay) return@onPreviewKeyEvent false
                 if (isPausedQuickBar) {
@@ -1691,9 +1694,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     }
                 }
                 val leftInfoMod = if (isPortraitVideo) {
-                    Modifier.align(Alignment.BottomStart).width(280.dp).padding(start = 32.dp, bottom = 44.dp)
+                    Modifier.align(Alignment.BottomStart).width(292.dp).padding(start = 32.dp, bottom = 44.dp)
                 } else {
-                    Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 240.dp)
+                    Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 140.dp)
                 }
                 Column(leftInfoMod) {
                     if (isPausedQuickBar && screenState.activeSubFeedTitle != null) {
@@ -1707,7 +1710,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     }
                     if (v.desc.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
-                        Text(v.desc, color = RiloColors.TextSecondary, fontSize = if (isPortraitVideo) 15.sp else 18.sp, lineHeight = if (isPortraitVideo) 21.sp else 24.sp, maxLines = if (isPortraitVideo) 3 else 2, overflow = TextOverflow.Ellipsis)
+                        Text(v.desc, color = RiloColors.TextSecondary, fontSize = if (isPortraitVideo) 14.5.sp else 17.sp, lineHeight = if (isPortraitVideo) 20.sp else 23.sp, maxLines = if (isPortraitVideo) 5 else 4, overflow = TextOverflow.Ellipsis)
                     }
                     if (v.mixId.isNotBlank() || v.mixName.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -1741,7 +1744,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 // Right-side vertical action rail: gently lowered to align cleanly with bottom-left details (Search icon stays fixed at TopEnd)
                 Column(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 52.dp),
+                    Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 86.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
@@ -1822,7 +1825,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(err, color = RiloColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(6.dp))
-                    Text("按确认键重试 · 按菜单键打开分类设置与日志诊断", color = RiloColors.TextSecondary, fontSize = 12.sp)
+                    Text("按确认键重试 · 暂停后点击右下角「设置」查看诊断", color = RiloColors.TextSecondary, fontSize = 12.sp)
                 }
             }
         }
@@ -1917,6 +1920,18 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             .padding(horizontal = 28.dp, vertical = 8.dp)
                     ) { Text("关闭", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                 }
+            }
+        }
+        // Top-left Channel Switcher during Pause (推荐 / 关注 / 精选)
+        if (isPausedQuickBar && !screenState.dlnaCastActive && cur != null) {
+            Row(
+                Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                QuickBarChip("推荐", primary = (settings.activeChannel == FeedChannel.RECOMMEND), modifier = Modifier) { viewModel.switchChannel(FeedChannel.RECOMMEND) }
+                QuickBarChip("关注", primary = (settings.activeChannel == FeedChannel.FOLLOW), modifier = Modifier) { viewModel.switchChannel(FeedChannel.FOLLOW) }
+                QuickBarChip("精选", primary = (settings.activeChannel == FeedChannel.FEATURED), modifier = Modifier) { viewModel.switchChannel(FeedChannel.FEATURED) }
             }
         }
         // Brio-inspired sleek unified Bottom Pause Detail & Control Bar
@@ -2221,10 +2236,10 @@ private fun QuickPauseActionBar(
             if (item.desc.isNotBlank()) {
                 Text(
                     item.desc,
-                    color = Color(0xE6FFFFFF),
+                    color = Color(0xF0FFFFFF),
                     fontSize = 15.sp,
                     lineHeight = 21.sp,
-                    maxLines = 2,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -2247,17 +2262,6 @@ private fun QuickPauseActionBar(
                     fontWeight = FontWeight.Medium
                 )
             }
-        }
-
-        // 2.5 Unified 4 Core Channels Row (推荐 / 关注 / 精选 / 直播)
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            QuickBarChip("推荐", primary = (activeChannel == FeedChannel.RECOMMEND), modifier = Modifier) { onSwitchChannel(FeedChannel.RECOMMEND) }
-            QuickBarChip("关注", primary = (activeChannel == FeedChannel.FOLLOW), modifier = Modifier) { onSwitchChannel(FeedChannel.FOLLOW) }
-            QuickBarChip("精选", primary = (activeChannel == FeedChannel.FEATURED), modifier = Modifier) { onSwitchChannel(FeedChannel.FEATURED) }
         }
 
         // 3. Unified Single-Row Control Chips (No broken Like button!)
@@ -2291,11 +2295,11 @@ private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, on
         label = "qbar_chip_scale"
     )
     val bg = when {
-        f -> RiloColors.ItemFocused
-        primary -> RiloColors.ItemSelected
+        f -> Color.White
+        primary -> Color(0xE6FFFFFF)
         else -> RiloColors.ItemIdle
     }
-    val fg = Color.White
+    val fg = if (f || primary) Color(0xFF14161D) else Color.White
     Box(
         modifier = modifier
             .graphicsLayer(scaleX = scale, scaleY = scale)

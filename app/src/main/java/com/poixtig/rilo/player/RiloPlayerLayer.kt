@@ -129,7 +129,14 @@ class FeedPrebufferManager(
                         val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(2250L * 1024L).build()
                         val w = CacheWriter(ds, spec, null, null)
                         activeWriter = w
-                        w.cache()
+                        val ok = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+                            w.cache()
+                            true
+                        }
+                        if (ok == null) {
+                            runCatching { w.cancel() }
+                            throw java.net.SocketTimeoutException("preload 6s timeout")
+                        }
                     }
                 } finally {
                     inFlightKeys.remove(k)
