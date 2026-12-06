@@ -1,40 +1,37 @@
 package com.poixtig.rilo.ui.feed
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RenderNode
-import android.graphics.Typeface
-import android.os.Build
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
+import android.graphics.PorterDuff
+import android.graphics.SurfaceTexture
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
 import android.view.Choreographer
-import android.view.View
+import android.view.Surface
+import android.view.TextureView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.poixtig.rilo.RiloApp
 import com.poixtig.rilo.data.api.DouyinExploreApi
 import com.poixtig.rilo.data.api.RiloExploreCache
 import com.poixtig.rilo.data.api.TimelineDanmaku
 import com.poixtig.rilo.diag.RiloDiagnostics
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.ceil
+import java.util.LinkedHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 object DanmakuCleaner {
     private val TRAILING_PUNCT = Regex("[!！?？。.~～,，…·\\s]+$")
@@ -106,474 +103,362 @@ object DanmakuCleaner {
     }
 }
 
-private class ActiveDanmaku {
-    var text: String = ""
-    var lane: Int = 0
-    var x: Float = 0f
-    var speedPxPerSec: Float = 180f
-    var widthPx: Float = 0f
-    var heightPx: Float = 0f
-    var renderNode: RenderNode? = null
-    var staticLayout: StaticLayout? = null
-
-    fun reset() {
-        text = ""
-        renderNode?.discardDisplayList()
-        staticLayout = null
-    }
-}
-
 /**
- * Hardware-accelerated native View driven by Choreographer VSYNC:
- * - Strictly aligned to ExoPlayer STATE_READY + firstFrameRendered + monotonic clock interpolation
- * - Entry lead compensation (900ms) + user calibration offset (-3s..+3s)
- * - Full color ZWJ Emoji via StaticLayout cached into GPU RenderNode (API 29+, 0 Dalvik Bitmap RAM!)
- * - Pooled ActiveDanmaku objects + background cleaning + fps/frame_ms telemetry
+ * Dedicated Render-Thread 60fps Hardware-Accelerated Danmaku TextureView for Rilo TV.
+ * Fixes danmaku_fps=28.6 / dropped=214 by moving rendering off the Main UI Thread onto a
+ * Process.THREAD_PRIORITY_DISPLAY HandlerThread with independent Choreographer VSync,
+ * Surface.lockHardwareCanvas(), bounded 80-entry LRU Bitmap cache, and CountDownLatch teardown.
  */
-class DanmakuOverlayView(
-    context: Context,
-    private val app: RiloApp,
-    private val exoPlayer: ExoPlayer,
-    private val scope: CoroutineScope
-) : View(context), Choreographer.FrameCallback {
-
-    companion object {
-        private const val SEGMENT_MS = 60_000L
-        private const val PREFETCH_AHEAD_MS = 15_000L
-        private const val ENTRY_LEAD_MS = 900L
-        private const val MAX_ACTIVE_HARD_CAP = 24
+class RiloDanmakuTextureView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener {
+    private class ActiveDm {
+        var lane: Int = 0
+        var x: Float = 0f
+        var speedPxPerMs: Float = 0.24f
+        var widthPx: Float = 0f
+        var bitmap: Bitmap? = null
     }
 
-    private val density = context.resources.displayMetrics.density
-    private val scaledDensity = context.resources.displayMetrics.scaledDensity
-    private val topSafePx = 48f * density
-    private val minHorizGapPx = 46f * density
-
-    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val density = resources.displayMetrics.density
+    private val scaledDensity = resources.displayMetrics.scaledDensity
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        textSize = 19f * scaledDensity
-        setShadowLayer(3.2f * density, 0f, 1.2f * density, Color.argb(225, 0, 0, 0))
+        textSize = 20f * scaledDensity
+        isFakeBoldText = true
     }
+    private val strokePaint = Paint(textPaint).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3.0f
+        strokeJoin = Paint.Join.ROUND
+        color = Color.argb(195, 0, 0, 0)
+    }
+    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var rowBmpH = (textPaint.fontMetrics.descent - textPaint.fontMetrics.ascent + 8f).toInt().coerceAtLeast(24)
+    private var textBaseline = -textPaint.fontMetrics.ascent + 3f
 
-    private var currentAwemeId = ""
-    private var currentDurationMs = 60_000L
-    private var isEnabledFlag = false
-    private var firstFrameReady = false
-    private var opacity = 0.8f
-    private var areaRatio = 0.5f
-    private var fontSizeSp = 19
-    private var speedLevel = 1
-    private var dedupEnabled = true
-    private var mergeCount = true
-    private var userOffsetMs = 0
+    private var renderThread: HandlerThread? = null
+    private var renderHandler: Handler? = null
+    private var renderChoreographer: Choreographer? = null
+    private val pendingLock = Any()
+    private val pendingActions = ArrayDeque<() -> Unit>(16)
+    private var drawSurface: Surface? = null
+    @Volatile private var surfaceW = 0
+    @Volatile private var surfaceH = 0
 
-    private val rawBySegment = HashMap<Int, List<TimelineDanmaku>>()
-    private val loadingSegments = HashSet<Int>()
-    private val loadedSegments = HashSet<Int>()
+    private val itemPool = ArrayDeque<ActiveDm>(40)
+    private val active = ArrayList<ActiveDm>(40)
+    private val laneFreeAt = LongArray(11)
+    private val bitmapCache = LinkedHashMap<String, Bitmap>(96, 0.75f, true)
+
     private var timeline: List<TimelineDanmaku> = emptyList()
     private var cursorIdx = 0
-
-    private val active = ArrayList<ActiveDanmaku>(MAX_ACTIVE_HARD_CAP)
-    private val pool = ArrayList<ActiveDanmaku>(MAX_ACTIVE_HARD_CAP)
-    private var fetchJobs = ArrayList<Job>(4)
-
-    private var running = false
+    private var enabledFlag = true
+    private var playing = false
+    private var opacity = 0.85f
+    private var areaRatio = 0.35f
+    private var speedMult = 1.0f
+    private var offsetShiftMs = 0L
+    private var virtualPosMs = 0.0
     private var lastFrameNanos = 0L
-    private var anchorPlayerPosMs = -1L
-    private var anchorNanos = 0L
-    private var lastRawPlayerPosMs = -1L
+    private var loopRunning = false
+    private var canvasCleared = true
 
-    // Telemetry counters
-    private var perfFrames = 0
-    private var perfDropped = 0
-    private var perfDrawNsSum = 0L
-    private var perfActiveMax = 0
-    private var perfActiveNs = 0L
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!loopRunning) return
+            stepAndRender(frameTimeNanos)
+            renderChoreographer?.postFrameCallback(this)
+        }
+    }
+
+    init {
+        isOpaque = false
+        surfaceTextureListener = this
+    }
+
+    private fun postRender(action: () -> Unit) {
+        val h = synchronized(pendingLock) {
+            val cur = renderHandler
+            if (cur == null) {
+                if (pendingActions.size < 32) pendingActions.addLast(action)
+                null
+            } else cur
+        }
+        h?.post(action)
+    }
+
+    fun setTimeline(items: List<TimelineDanmaku>, curPosMs: Long) {
+        postRender {
+            timeline = items
+            clearActiveItems()
+            laneFreeAt.fill(0L)
+            virtualPosMs = curPosMs.toDouble()
+            val eff = curPosMs + offsetShiftMs
+            cursorIdx = items.indexOfFirst { it.offsetTimeMs >= eff }.let { if (it < 0) items.size else it }
+            lastFrameNanos = 0L
+            canvasCleared = false
+        }
+    }
 
     fun updateConfig(
-        awemeId: String,
-        durationMs: Long,
-        firstFrameRendered: Boolean,
         enabled: Boolean,
-        opacity: Float,
-        areaRatio: Float,
+        isPlaying: Boolean,
+        alpha: Float,
+        area: Float,
         fontSizeSp: Int,
         speedLevel: Int,
-        dedupEnabled: Boolean,
-        mergeCount: Boolean,
-        offsetMs: Int
+        offsetMs: Long,
+        curPosMs: Long
     ) {
-        val styleChanged = (this.fontSizeSp != fontSizeSp || this.opacity != opacity)
-        val filterChanged = (this.dedupEnabled != dedupEnabled || this.mergeCount != mergeCount)
-        val offsetChanged = (this.userOffsetMs != offsetMs)
-        this.isEnabledFlag = enabled
-        this.firstFrameReady = firstFrameRendered
-        this.opacity = opacity.coerceIn(0.35f, 1.0f)
-        this.areaRatio = areaRatio.coerceIn(0.25f, 1.0f)
-        this.fontSizeSp = fontSizeSp.coerceIn(14, 28)
-        this.speedLevel = speedLevel.coerceIn(0, 2)
-        this.dedupEnabled = dedupEnabled
-        this.mergeCount = mergeCount
-        this.userOffsetMs = offsetMs.coerceIn(-3000, 3000)
-        if (durationMs > 0L) this.currentDurationMs = durationMs
-
-        if (styleChanged) {
-            textPaint.textSize = this.fontSizeSp * scaledDensity
-            textPaint.alpha = (this.opacity * 255).toInt()
-            // Re-record active RenderNodes on font/opacity change
-            for (i in 0 until active.size) recordSprite(active[i])
-        }
-        if (awemeId != currentAwemeId) {
-            flushPerfTelemetry()
-            resetForVideo(awemeId, durationMs)
-        } else if (filterChanged) {
-            rebuildTimelineAsync(currentEffectivePosMs())
-        } else if (offsetChanged) {
-            cursorIdx = findIndexAtOrAfter(timeline, currentEffectivePosMs() - 250L)
-        }
-        if (enabled && awemeId.isNotBlank()) {
-            visibility = VISIBLE
-            if (loadedSegments.isEmpty() && loadingSegments.isEmpty()) {
-                val seg = (exoPlayer.currentPosition.coerceAtLeast(0L) / SEGMENT_MS).toInt()
-                requestSegment(seg, retryOnEmpty = true)
+        postRender {
+            enabledFlag = enabled
+            playing = isPlaying
+            opacity = alpha.coerceIn(0.2f, 1.0f)
+            areaRatio = area.coerceIn(0.20f, 1.0f)
+            offsetShiftMs = offsetMs
+            speedMult = when (speedLevel) {
+                0 -> 0.80f
+                2 -> 1.25f
+                else -> 1.0f
             }
-            startLoop()
-        } else {
-            stopLoop()
-            recycleAllActive()
-            visibility = GONE
-        }
-    }
-
-    private fun currentEffectivePosMs(): Long =
-        (exoPlayer.currentPosition.coerceAtLeast(0L) + ENTRY_LEAD_MS + userOffsetMs).coerceAtLeast(0L)
-
-    private fun obtainItem(): ActiveDanmaku =
-        if (pool.isNotEmpty()) pool.removeAt(pool.lastIndex) else ActiveDanmaku()
-
-    private fun recycleItem(d: ActiveDanmaku) {
-        d.reset()
-        if (pool.size < MAX_ACTIVE_HARD_CAP) pool.add(d)
-    }
-
-    private fun recycleAllActive() {
-        for (i in active.lastIndex downTo 0) recycleItem(active.removeAt(i))
-    }
-
-    private fun recordSprite(d: ActiveDanmaku) {
-        val rawW = ceil(textPaint.measureText(d.text).toDouble()).toInt().coerceAtLeast(16)
-        val padX = (8f * density).toInt()
-        val padY = (6f * density).toInt()
-        val layout = StaticLayout.Builder.obtain(d.text, 0, d.text.length, textPaint, rawW + padX * 2)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setIncludePad(false)
-            .setMaxLines(1)
-            .build()
-        val w = (ceil(layout.getLineWidth(0).toDouble()).toInt() + padX * 2).coerceAtLeast(16)
-        val h = (layout.height + padY * 2).coerceAtLeast(16)
-        d.widthPx = w.toFloat()
-        d.heightPx = h.toFloat()
-        if (Build.VERSION.SDK_INT >= 29) {
-            val node = d.renderNode ?: RenderNode("dm").also { d.renderNode = it }
-            node.setPosition(0, 0, w, h)
-            val rec = node.beginRecording(w, h)
-            rec.translate(padX.toFloat(), padY.toFloat())
-            layout.draw(rec)
-            node.endRecording()
-            d.staticLayout = null
-        } else {
-            d.staticLayout = layout
-        }
-    }
-
-    private fun resetForVideo(awemeId: String, durationMs: Long) {
-        currentAwemeId = awemeId
-        currentDurationMs = durationMs.coerceAtLeast(30_000L)
-        cancelAllFetches()
-        rawBySegment.clear()
-        loadingSegments.clear()
-        loadedSegments.clear()
-        timeline = emptyList()
-        recycleAllActive()
-        cursorIdx = 0
-        anchorPlayerPosMs = -1L
-        anchorNanos = 0L
-        lastRawPlayerPosMs = -1L
-        perfFrames = 0; perfDropped = 0; perfDrawNsSum = 0L; perfActiveMax = 0; perfActiveNs = 0L
-        if (isEnabledFlag && awemeId.isNotBlank()) {
-            requestSegment(0, retryOnEmpty = true)
-        }
-    }
-
-    private fun cancelAllFetches() {
-        for (i in 0 until fetchJobs.size) fetchJobs[i].cancel()
-        fetchJobs.clear()
-        DouyinExploreApi.cancelDanmakuRequests(app.danmakuHttpClient)
-    }
-
-    private fun requestSegment(segIdx: Int, retryOnEmpty: Boolean = false) {
-        if (segIdx < 0 || currentAwemeId.isBlank()) return
-        if (segIdx in loadedSegments || segIdx in loadingSegments) return
-        val cached = RiloExploreCache.getDanmakuSeg(currentAwemeId, segIdx)
-        if (cached != null) {
-            loadedSegments.add(segIdx)
-            RiloDiagnostics.log("Danmaku", "danmaku_cache_hit=true seg=$segIdx count=${cached.items.size} aweme=${currentAwemeId.takeLast(6)}")
-            if (cached.items.isNotEmpty()) {
-                rawBySegment[segIdx] = cached.items
-                rebuildTimelineAsync(currentEffectivePosMs())
+            val desiredPx = fontSizeSp.coerceIn(14, 30) * scaledDensity
+            if (kotlin.math.abs(textPaint.textSize - desiredPx) > 0.5f) {
+                textPaint.textSize = desiredPx
+                strokePaint.textSize = desiredPx
+                val fm = textPaint.fontMetrics
+                rowBmpH = (fm.descent - fm.ascent + 8f).toInt().coerceAtLeast(24)
+                textBaseline = -fm.ascent + 3f
+                clearActiveItems()
+                clearBitmapCache()
             }
-            return
-        }
-        val startMs = segIdx * SEGMENT_MS
-        val realDur = exoPlayer.duration.takeIf { it > 0L } ?: currentDurationMs
-        if (segIdx > 0 && startMs >= realDur + 2_000L) return
-        val endMs = minOf(startMs + SEGMENT_MS, maxOf(realDur, startMs + SEGMENT_MS))
-        loadingSegments.add(segIdx)
-        val targetAweme = currentAwemeId
-        val job = scope.launch {
-            var seg = DouyinExploreApi.fetchDanmakuSegment(
-                app.danmakuHttpClient, app.sessionManager, targetAweme, realDur, startMs, endMs
-            )
-            if (retryOnEmpty && seg.statusCode != 0 && targetAweme == currentAwemeId) {
-                delay(1_200L)
-                seg = DouyinExploreApi.fetchDanmakuSegment(
-                    app.danmakuHttpClient, app.sessionManager, targetAweme, realDur, startMs, endMs
-                )
-            }
-            if (targetAweme != currentAwemeId) return@launch
-            loadingSegments.remove(segIdx)
-            loadedSegments.add(segIdx)
-            RiloExploreCache.putDanmakuSeg(targetAweme, segIdx, seg)
-            if (seg.items.isNotEmpty()) {
-                rawBySegment[segIdx] = seg.items
-                rebuildTimelineAsync(currentEffectivePosMs())
-            } else if (segIdx == 0) {
-                RiloDiagnostics.log("Danmaku", "Native seg=0 count=0 (no danmaku) aweme=${targetAweme.takeLast(6)}")
+            if (curPosMs >= 0L) virtualPosMs = curPosMs.toDouble()
+            lastFrameNanos = 0L
+            if (!enabled) {
+                clearActiveItems()
+                clearSurfaceOnce()
+                stopLoopOnRenderThread()
+            } else if (isPlaying && drawSurface != null) {
+                startLoopOnRenderThread()
+            } else {
+                stopLoopOnRenderThread()
             }
         }
-        fetchJobs.add(job)
     }
 
-    private fun rebuildTimelineAsync(targetEffPosMs: Long) {
-        val snapshot = ArrayList<TimelineDanmaku>(128)
-        for (list in rawBySegment.values) snapshot.addAll(list)
-        val targetAweme = currentAwemeId
-        val dedup = dedupEnabled
-        val merge = mergeCount
-        scope.launch {
-            val cleaned = withContext(Dispatchers.Default) {
-                DanmakuCleaner.cleanTimeline(snapshot, dedup, merge)
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (renderThread == null) {
+            val ht = HandlerThread("RiloDanmakuRender", Process.THREAD_PRIORITY_DISPLAY)
+            ht.start()
+            renderThread = ht
+            val h = Handler(ht.looper)
+            val queued = synchronized(pendingLock) {
+                renderHandler = h
+                val copy = pendingActions.toList()
+                pendingActions.clear()
+                copy
             }
-            if (targetAweme != currentAwemeId) return@launch
-            timeline = cleaned
-            val liveEff = currentEffectivePosMs()
-            cursorIdx = findIndexAtOrAfter(cleaned, maxOf(targetEffPosMs, liveEff) - 300L)
-            RiloDiagnostics.log("Danmaku", "Timeline synced segs=${loadedSegments.size} total=${cleaned.size} pos=${exoPlayer.currentPosition}ms eff=${liveEff}ms aweme=${targetAweme.takeLast(6)}")
+            h.post {
+                renderChoreographer = Choreographer.getInstance()
+                queued.forEach { it.invoke() }
+            }
         }
-    }
-
-    private fun findIndexAtOrAfter(list: List<TimelineDanmaku>, targetMs: Long): Int {
-        var lo = 0; var hi = list.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (list[mid].offsetTimeMs < targetMs) lo = mid + 1 else hi = mid
-        }
-        return lo
-    }
-
-    private fun flushPerfTelemetry() {
-        if (perfFrames >= 60 && perfActiveNs > 200_000_000L) {
-            val elapsedSec = (perfActiveNs / 1_000_000_000.0).coerceAtLeast(0.1)
-            val fps = (perfFrames / elapsedSec).coerceAtMost(60.0)
-            val avgMs = (perfDrawNsSum / perfFrames.toDouble()) / 1_000_000.0
-            RiloDiagnostics.log("Danmaku", String.format("Perf danmaku_fps=%.1f frame_ms=%.2f dropped=%d activeMax=%d aweme=%s", fps, avgMs, perfDropped, perfActiveMax, currentAwemeId.takeLast(6)))
-        }
-        perfFrames = 0; perfDropped = 0; perfDrawNsSum = 0L; perfActiveMax = 0; perfActiveNs = 0L
-    }
-
-    private fun startLoop() {
-        if (running) return
-        running = true
-        lastFrameNanos = 0L
-        perfActiveNs = 0L
-        Choreographer.getInstance().postFrameCallback(this)
-    }
-
-    fun stopLoop() {
-        if (!running) return
-        running = false
-        Choreographer.getInstance().removeFrameCallback(this)
-        flushPerfTelemetry()
     }
 
     override fun onDetachedFromWindow() {
-        stopLoop()
-        cancelAllFetches()
+        val ht = renderThread
+        val h = synchronized(pendingLock) {
+            val cur = renderHandler
+            renderHandler = null
+            pendingActions.clear()
+            cur
+        }
+        renderThread = null
+        h?.post {
+            stopLoopOnRenderThread()
+            clearActiveItems()
+            clearBitmapCache()
+            drawSurface?.release()
+            drawSurface = null
+            renderChoreographer = null
+            ht?.quitSafely()
+        }
         super.onDetachedFromWindow()
     }
 
-    override fun doFrame(frameTimeNanos: Long) {
-        if (!running) return
-        val readyAndPlaying = isEnabledFlag && firstFrameReady &&
-            exoPlayer.isPlaying && exoPlayer.playbackState == Player.STATE_READY && width > 0
-        if (!readyAndPlaying) {
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+        surfaceW = width
+        surfaceH = height
+        val s = Surface(st)
+        postRender {
+            drawSurface?.release()
+            drawSurface = s
+            canvasCleared = false
+            clearSurfaceOnce()
+            if (enabledFlag && playing) startLoopOnRenderThread()
+        }
+    }
+
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+        surfaceW = width
+        surfaceH = height
+    }
+
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+        val h = synchronized(pendingLock) { renderHandler }
+        if (h != null) {
+            val latch = CountDownLatch(1)
+            h.post {
+                stopLoopOnRenderThread()
+                drawSurface?.release()
+                drawSurface = null
+                latch.countDown()
+            }
+            runCatching { latch.await(50L, TimeUnit.MILLISECONDS) }
+        }
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+
+    private fun startLoopOnRenderThread() {
+        if (!loopRunning && drawSurface != null) {
+            loopRunning = true
             lastFrameNanos = 0L
-            if (active.isNotEmpty() && !exoPlayer.isPlaying) invalidate()
-            Choreographer.getInstance().postFrameCallback(this)
+            renderChoreographer?.postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun stopLoopOnRenderThread() {
+        if (loopRunning) {
+            loopRunning = false
+            lastFrameNanos = 0L
+            renderChoreographer?.removeFrameCallback(frameCallback)
+        }
+    }
+
+    private fun getOrRenderBitmap(text: String, textWidth: Float): Bitmap? {
+        bitmapCache[text]?.let { if (!it.isRecycled) return it }
+        val bw = (textWidth + 10f).toInt().coerceIn(8, 1280)
+        val bmp = runCatching {
+            val b = Bitmap.createBitmap(bw, rowBmpH, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.drawText(text, 4f, textBaseline, strokePaint)
+            c.drawText(text, 4f, textBaseline, textPaint)
+            b
+        }.getOrNull() ?: return null
+        bitmapCache[text] = bmp
+        while (bitmapCache.size > 80) {
+            val iter = bitmapCache.entries.iterator()
+            var evicted = false
+            while (iter.hasNext()) {
+                val e = iter.next()
+                var inUse = false
+                for (i in 0 until active.size) {
+                    if (active[i].bitmap === e.value) { inUse = true; break }
+                }
+                if (!inUse) {
+                    e.value.recycle()
+                    iter.remove()
+                    evicted = true
+                    break
+                }
+            }
+            if (!evicted) break
+        }
+        return bmp
+    }
+
+    private fun clearActiveItems() {
+        for (i in active.lastIndex downTo 0) {
+            val a = active.removeAt(i)
+            a.bitmap = null
+            if (itemPool.size < 40) itemPool.addLast(a)
+        }
+    }
+
+    private fun clearBitmapCache() {
+        for (b in bitmapCache.values) if (!b.isRecycled) b.recycle()
+        bitmapCache.clear()
+    }
+
+    private fun clearSurfaceOnce() {
+        if (canvasCleared) return
+        val s = drawSurface ?: return
+        if (!s.isValid) return
+        runCatching {
+            val c = s.lockHardwareCanvas()
+            try { c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR) }
+            finally { s.unlockCanvasAndPost(c) }
+            canvasCleared = true
+        }
+    }
+
+    private fun stepAndRender(frameTimeNanos: Long) {
+        val dtMs = if (lastFrameNanos == 0L) 16.67f else ((frameTimeNanos - lastFrameNanos) / 1_000_000f).coerceIn(0f, 40f)
+        lastFrameNanos = frameTimeNanos
+        virtualPosMs += dtMs.toDouble()
+        val nowMs = virtualPosMs.toLong() + offsetShiftMs
+
+        val w = surfaceW.toFloat().coerceAtLeast(1f)
+        if (enabledFlag && active.size < 36 && timeline.isNotEmpty()) {
+            val maxLanes = ((laneFreeAt.size * areaRatio).toInt()).coerceIn(2, laneFreeAt.size)
+            while (cursorIdx < timeline.size && timeline[cursorIdx].offsetTimeMs <= nowMs) {
+                val e = timeline[cursorIdx++]
+                if (nowMs - e.offsetTimeMs > 1500L) continue
+                val tw = textPaint.measureText(e.text)
+                val spd = ((w + tw) / 7400f) * speedMult
+                var picked = -1
+                for (l in 0 until maxLanes) {
+                    if (laneFreeAt[l] <= nowMs) { picked = l; break }
+                }
+                if (picked < 0) continue
+                laneFreeAt[picked] = nowMs + ((tw + 56f) / spd).toLong()
+                val bmp = getOrRenderBitmap(e.text, tw) ?: continue
+                val item = if (itemPool.isNotEmpty()) itemPool.removeFirst() else ActiveDm()
+                item.lane = picked
+                item.widthPx = tw
+                item.speedPxPerMs = spd
+                item.x = w
+                item.bitmap = bmp
+                active.add(item)
+            }
+        }
+
+        for (i in active.lastIndex downTo 0) {
+            val a = active[i]
+            a.x -= a.speedPxPerMs * dtMs
+            if (a.x + a.widthPx < -24f) {
+                active.removeAt(i)
+                a.bitmap = null
+                if (itemPool.size < 40) itemPool.addLast(a)
+            }
+        }
+
+        if (!enabledFlag || active.isEmpty()) {
+            clearSurfaceOnce()
             return
         }
-        val dtNs = if (lastFrameNanos == 0L) 16_666_667L else (frameTimeNanos - lastFrameNanos)
-        val dt = (dtNs / 1_000_000_000f).coerceIn(0f, 0.05f)
-        if (lastFrameNanos != 0L && active.isNotEmpty()) {
-            perfActiveNs += dtNs.coerceAtMost(100_000_000L)
-            if (dtNs > 26_000_000L) perfDropped++
-        }
-        lastFrameNanos = frameTimeNanos
 
-        if (readyAndPlaying) {
-            val rawPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val playSpeed = exoPlayer.playbackParameters.speed.coerceIn(0.5f, 2.5f)
-            val realDur = exoPlayer.duration.takeIf { it > 0L } ?: currentDurationMs
-            if (realDur > currentDurationMs) currentDurationMs = realDur
-
-            // Seek / loop detection
-            if (lastRawPlayerPosMs >= 0L && abs(rawPosMs - lastRawPlayerPosMs) > 1_800L) {
-                recycleAllActive()
-                anchorPlayerPosMs = rawPosMs
-                anchorNanos = frameTimeNanos
-                val eff = (rawPosMs + ENTRY_LEAD_MS + userOffsetMs).coerceAtLeast(0L)
-                cursorIdx = findIndexAtOrAfter(timeline, eff - 200L)
-                val targetSeg = (rawPosMs / SEGMENT_MS).toInt()
-                if (targetSeg !in loadedSegments) {
-                    DouyinExploreApi.cancelDanmakuRequests(app.danmakuHttpClient)
-                    loadingSegments.clear()
-                    requestSegment(targetSeg)
+        val s = drawSurface ?: return
+        if (!s.isValid) return
+        runCatching {
+            val c = s.lockHardwareCanvas()
+            try {
+                c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                bmpPaint.alpha = (opacity * 255).toInt().coerceIn(40, 255)
+                val lineH = rowBmpH * 1.15f
+                val topPad = 18f * density
+                for (i in 0 until active.size) {
+                    val a = active[i]
+                    val bmp = a.bitmap ?: continue
+                    if (bmp.isRecycled) continue
+                    c.drawBitmap(bmp, a.x, topPad + a.lane * lineH, bmpPaint)
                 }
-            } else if (anchorPlayerPosMs < 0L || rawPosMs != lastRawPlayerPosMs) {
-                anchorPlayerPosMs = rawPosMs
-                anchorNanos = frameTimeNanos
-            }
-            lastRawPlayerPosMs = rawPosMs
-
-            // High-precision monotonic clock interpolation
-            val interpDeltaMs = (((frameTimeNanos - anchorNanos) / 1_000_000.0) * playSpeed).toLong().coerceIn(0L, 600L)
-            val smoothPosMs = anchorPlayerPosMs + interpDeltaMs
-            val effectivePosMs = (smoothPosMs + ENTRY_LEAD_MS + userOffsetMs).coerceAtLeast(0L)
-
-            // Prefetch current and upcoming 60s segments
-            val curSeg = (smoothPosMs / SEGMENT_MS).toInt()
-            if (curSeg !in loadedSegments && curSeg !in loadingSegments) requestSegment(curSeg)
-            val segEndMs = (curSeg + 1) * SEGMENT_MS
-            if (smoothPosMs >= segEndMs - PREFETCH_AHEAD_MS && segEndMs < realDur) {
-                requestSegment(curSeg + 1)
-            }
-
-            // Spawn timeline-matched danmakus with entry lead & collision avoidance
-            val lanes = laneCount()
-            val maxActive = minOf(lanes * 3, MAX_ACTIVE_HARD_CAP)
-            val speedMult = (when (speedLevel) { 0 -> 0.75f; 2 -> 1.35f; else -> 1.0f }) * playSpeed
-            val wF = width.toFloat()
-
-            var spawned = 0
-            while (cursorIdx < timeline.size && spawned < 2 && active.size < maxActive) {
-                val next = timeline[cursorIdx]
-                if (next.offsetTimeMs > effectivePosMs + 120L) break
-                if (effectivePosMs - next.offsetTimeMs > 1_400L) {
-                    cursorIdx++
-                    continue
-                }
-                val startX = wF + 16f
-                val candSpeed = (172f * (density / 2f).coerceAtLeast(0.85f) + (cursorIdx % 3) * 18f) * speedMult
-                val lane = findFreeLane(lanes, wF, startX, candSpeed)
-                cursorIdx++
-                if (lane >= 0) {
-                    val item = obtainItem()
-                    item.text = next.text
-                    item.lane = lane
-                    item.x = startX
-                    item.speedPxPerSec = candSpeed
-                    recordSprite(item)
-                    active.add(item)
-                    spawned++
-                }
-            }
-
-            for (i in active.lastIndex downTo 0) {
-                val d = active[i]
-                d.x -= d.speedPxPerSec * dt
-                if (d.x + d.widthPx < -40f) recycleItem(active.removeAt(i))
-            }
-            if (active.size > perfActiveMax) perfActiveMax = active.size
-            if (active.isNotEmpty()) {
-                perfFrames++
-                if (perfFrames >= 1200) flushPerfTelemetry()
-                invalidate()
-            }
-        } else if (active.isNotEmpty() && !exoPlayer.isPlaying) {
-            invalidate()
-        }
-
-        Choreographer.getInstance().postFrameCallback(this)
-    }
-
-    private fun laneCount(): Int = when {
-        areaRatio <= 0.30f -> 3
-        areaRatio <= 0.55f -> 6
-        areaRatio <= 0.80f -> 9
-        else -> 12
-    }
-
-    private fun findFreeLane(lanes: Int, canvasW: Float, startX: Float, candSpeed: Float): Int {
-        for (attempt in 0 until lanes) {
-            val laneIdx = (cursorIdx + attempt) % lanes
-            var rightmost: ActiveDanmaku? = null
-            for (i in 0 until active.size) {
-                val it = active[i]
-                if (it.lane == laneIdx && (rightmost == null || it.x > rightmost.x)) rightmost = it
-            }
-            if (rightmost == null) return laneIdx
-            val tailX = rightmost.x + rightmost.widthPx
-            if (tailX + minHorizGapPx < canvasW) {
-                val timePrevExit = (tailX + 40f).coerceAtLeast(1f) / rightmost.speedPxPerSec
-                val noCatchUp = candSpeed <= rightmost.speedPxPerSec ||
-                    ((startX - tailX - minHorizGapPx) / (candSpeed - rightmost.speedPxPerSec)) > timePrevExit
-                if (noCatchUp) return laneIdx
+                canvasCleared = false
+            } finally {
+                s.unlockCanvasAndPost(c)
             }
         }
-        return -1
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        if (!isEnabledFlag || !firstFrameReady || !exoPlayer.isPlaying || active.isEmpty()) return
-        val t0 = System.nanoTime()
-        val lanes = laneCount()
-        val usableH = (height - topSafePx - 28f * density).coerceAtLeast(140f)
-        val maxH = (usableH * areaRatio).coerceAtLeast(120f)
-        val laneH = (maxH / lanes).coerceAtLeast(textPaint.textSize * 1.48f)
-        for (i in 0 until active.size) {
-            val d = active[i]
-            if (d.lane < lanes) {
-                val y = topSafePx + d.lane * laneH
-                if (y + d.heightPx <= height - 12f) {
-                    val node = d.renderNode
-                    if (Build.VERSION.SDK_INT >= 29 && node != null && node.hasDisplayList()) {
-                        canvas.save()
-                        canvas.translate(d.x, y)
-                        canvas.drawRenderNode(node)
-                        canvas.restore()
-                    } else {
-                        d.staticLayout?.let { sl ->
-                            canvas.save()
-                            canvas.translate(d.x, y)
-                            sl.draw(canvas)
-                            canvas.restore()
-                        }
-                    }
-                }
-            }
-        }
-        perfDrawNsSum += (System.nanoTime() - t0)
     }
 }
 
@@ -587,33 +472,55 @@ fun RiloDanmakuOverlay(
     isPlaying: Boolean,
     opacity: Float,
     areaRatio: Float,
-    fontSizeSp: Int = 19,
-    speedLevel: Int = 1,
-    dedupEnabled: Boolean = true,
-    mergeCount: Boolean = true,
-    offsetMs: Int = 0,
-    modifier: Modifier = Modifier
+    fontSizeSp: Int,
+    speedLevel: Int,
+    dedupEnabled: Boolean,
+    mergeCount: Boolean,
+    offsetMs: Long
 ) {
-    if (!enabled || awemeId.isBlank()) return
     val ctx = LocalContext.current
-    val app = remember(ctx) { ctx.applicationContext as RiloApp }
-    val scope = rememberCoroutineScope()
-    val viewRef = remember { arrayOfNulls<DanmakuOverlayView>(1) }
+    val dmView = remember { RiloDanmakuTextureView(ctx) }
+
+    LaunchedEffect(awemeId, enabled, dedupEnabled, mergeCount) {
+        if (!enabled || awemeId.isBlank()) {
+            dmView.setTimeline(emptyList(), 0L)
+            return@LaunchedEffect
+        }
+        val app = ctx.applicationContext as RiloApp
+        val raw = RiloExploreCache.getDanmaku(awemeId) ?: withContext(Dispatchers.IO) {
+            val endMs = durationMs.coerceIn(30_000L, 60_000L)
+            val fetched = DouyinExploreApi.fetchDanmakuSegment(app.httpClient, app.webBridge, app.sessionManager, awemeId, 0L, endMs)
+            if (fetched.isNotEmpty()) RiloExploreCache.putDanmaku(awemeId, fetched)
+            fetched
+        }
+        val cleaned = withContext(Dispatchers.Default) {
+            DanmakuCleaner.cleanTimeline(raw, dedupEnabled, mergeCount)
+        }
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        dmView.setTimeline(cleaned, pos)
+        RiloDiagnostics.log("Danmaku", "Timeline synced total=${cleaned.size} pos=${pos}ms aweme=${awemeId.takeLast(6)}")
+    }
+
+    LaunchedEffect(enabled, isPlaying, firstFrameRendered, opacity, areaRatio, fontSizeSp, speedLevel, offsetMs) {
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        dmView.updateConfig(
+            enabled = enabled && firstFrameRendered,
+            isPlaying = isPlaying,
+            alpha = opacity,
+            area = areaRatio,
+            fontSizeSp = fontSizeSp,
+            speedLevel = speedLevel,
+            offsetMs = offsetMs,
+            curPosMs = pos
+        )
+    }
 
     DisposableEffect(Unit) {
-        onDispose { viewRef[0]?.stopLoop() }
+        onDispose { dmView.setTimeline(emptyList(), 0L) }
     }
 
     AndroidView(
-        factory = { c ->
-            DanmakuOverlayView(c, app, exoPlayer, scope).also {
-                viewRef[0] = it
-                it.updateConfig(awemeId, durationMs, firstFrameRendered, enabled, opacity, areaRatio, fontSizeSp, speedLevel, dedupEnabled, mergeCount, offsetMs)
-            }
-        },
-        update = { v ->
-            v.updateConfig(awemeId, durationMs, firstFrameRendered, enabled, opacity, areaRatio, fontSizeSp, speedLevel, dedupEnabled, mergeCount, offsetMs)
-        },
-        modifier = modifier.fillMaxSize()
+        factory = { dmView },
+        modifier = Modifier.fillMaxSize()
     )
 }

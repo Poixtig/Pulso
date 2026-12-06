@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -571,74 +572,7 @@ class FeedViewModel(
     }
 
     private fun startAuthorAutoFullLoad(app: com.poixtig.rilo.RiloApp, targetId: String) {
-        authorAutoLoadJob?.cancel()
-        val curState = _screenState.value
-        if (!curState.exploreHasMore || curState.exploreIsMix || exploreTargetId != targetId) return
-        val knownTotal = curState.exploreAuthorProfile?.awemeCount ?: 0
-        val isRegularAuthor = knownTotal in 1..400
-        val maxItems = if (isRegularAuthor) 420 else 240
-        val maxPages = if (isRegularAuthor) 15 else 8
-        if (curState.exploreItems.size >= maxItems) {
-            _screenState.value = curState.copy(isAutoLoadingExplore = false, exploreAutoLoadCapped = true)
-            RiloDiagnostics.log("Explore", "author_load_speed(pages=0, total_items=${curState.exploreItems.size}, total_ms=0, gzip=true, capped=true)")
-            return
-        }
-        _screenState.value = curState.copy(isAutoLoadingExplore = true, exploreAutoLoadCapped = false)
-        authorAutoLoadJob = scope.launch(Dispatchers.IO) {
-            val tStart = System.currentTimeMillis()
-            val s = preferences.settings.value
-            var pages = 0
-            var capped = false
-            var lastGzip = false
-            var lastWireKb = -1L
-            var lastProto = ""
-            var consecutiveErrors = 0
-            var nextDelayMs = 150L
-            while (pages < maxPages && exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
-                val stNow = _screenState.value
-                if (!stNow.exploreHasMore) break
-                val liveTotal = stNow.exploreAuthorProfile?.awemeCount ?: knownTotal
-                val effMaxItems = if (liveTotal in 1..400) 420 else 240
-                if (stNow.exploreItems.size >= effMaxItems) { capped = true; break }
-                delay(nextDelayMs)
-                if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
-                val page = runCatching {
-                    com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref)
-                }.getOrNull()
-                if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
-                if (page == null || page.httpCode == 403 || page.httpCode == 429) {
-                    consecutiveErrors++
-                    if (consecutiveErrors > 2) break
-                    nextDelayMs = when (consecutiveErrors) { 1 -> 600L; else -> 1500L }
-                    continue
-                }
-                consecutiveErrors = 0
-                lastGzip = page.isGzip
-                lastWireKb = page.wireKb
-                lastProto = page.protocol
-                nextDelayMs = if (page.lastPageMs >= 1500L) 280L else 150L
-                if (page.items.isEmpty()) {
-                    val curItems = _screenState.value.exploreItems
-                    com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, curItems, exploreNextCursor, false)
-                    _screenState.value = _screenState.value.copy(exploreHasMore = false)
-                    break
-                }
-                exploreNextCursor = page.nextCursor
-                val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()
-                val merged = _screenState.value.exploreItems + page.items.filter { it.awemeId !in existingIds }
-                com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, merged, exploreNextCursor, page.hasMore)
-                _screenState.value = _screenState.value.copy(exploreItems = merged, exploreHasMore = page.hasMore)
-                pages++
-                if (merged.size >= effMaxItems && page.hasMore) { capped = true; break }
-            }
-            if (pages >= maxPages && _screenState.value.exploreHasMore) capped = true
-            if (exploreTargetId == targetId) {
-                val finalItems = _screenState.value.exploreItems
-                val totalMs = System.currentTimeMillis() - tStart
-                _screenState.value = _screenState.value.copy(isAutoLoadingExplore = false, exploreAutoLoadCapped = capped)
-                RiloDiagnostics.log("Explore", "author_load_speed(pages=$pages, total_items=${finalItems.size}, total_ms=$totalMs, gzip=$lastGzip, wire_kb=$lastWireKb, proto=$lastProto, capped=$capped)")
-            }
-        }
+        // Strictly on-demand pagination: load page 1 on entry, fetch next pages only when scrolling near bottom
     }
 
     fun openCurrentAuthorVideos(app: com.poixtig.rilo.RiloApp) {
@@ -1546,7 +1480,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        AnimatedVisibility(visible = screenState.hudVisible && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = screenState.hudVisible && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(176.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0E1013)))))
@@ -1592,14 +1526,23 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Author avatar badge
+                    // Author real avatar (96x96 RGB_565 memoized; fallback to first char only if URL blank)
                     Box(
                         Modifier.size(44.dp)
+                            .clip(CircleShape)
                             .background(Color(0xCC161823), CircleShape)
                             .border(2.dp, RiloColors.CinemaRed, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        if (v.authorAvatarUrl.isNotBlank()) {
+                            val avReq = remember(v.authorAvatarUrl) {
+                                ImageRequest.Builder(ctx).data(v.authorAvatarUrl).size(96, 96)
+                                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
+                            }
+                            AsyncImage(model = avReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                     // Like (vector heart)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1681,15 +1624,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 Text("2.0x 倍速中 · 双击左键恢复", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
+        // Brio-inspired sleek unified Bottom Pause Control Bar (replaces cluttered top floating bar!)
         if (isPausedQuickBar && cur != null) {
-            TopLeftSearchCircleButton(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 32.dp, top = 28.dp)
-                    .focusRequester(searchBtnFocus)
-                    .focusProperties { right = resumeBtnFocus; down = resumeBtnFocus },
-                onClick = { viewModel.openSearchScreen() }
-            )
             QuickPauseActionBar(
                 item = cur,
                 danmakuEnabled = settings.danmakuEnabled,
@@ -1699,12 +1635,16 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 resumeFocus = resumeBtnFocus,
                 searchBtnFocus = searchBtnFocus,
                 onResume = { viewModel.togglePlayPause() },
+                onLike = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.toggleLikeCurrentVideo(app) },
+                onComment = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) },
                 onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
+                onSearch = { viewModel.openSearchScreen() },
+                onSettings = { viewModel.toggleDrawer() },
                 onCancelTemp2x = { viewModel.toggleTempDoubleSpeed() },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onCycleAutoplay = { viewModel.stepAutoplayMode(1) },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 32.dp)
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             )
         }
         if (screenState.commentDrawerOpen) {
@@ -1822,7 +1762,7 @@ private fun InfoResultDialog(title: String, body: String, onDismiss: () -> Unit)
     Box(Modifier.fillMaxSize().background(Color(0xCC06080B)).onPreviewKeyEvent { ev ->
         if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onDismiss(); true } else false
     }, contentAlignment = Alignment.Center) {
-        Column(Modifier.width(460.dp).background(Color(0xF513161D), RoundedCornerShape(14.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp)).padding(26.dp)) {
+        Column(Modifier.width(460.dp).background(Color(0xF513161D), RoundedCornerShape(999.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(999.dp)).padding(26.dp)) {
             Text(title, color = RiloColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(12.dp))
             Text(body, color = RiloColors.TextSecondary, fontSize = 13.sp, lineHeight = 20.sp)
@@ -1886,35 +1826,41 @@ private fun QuickPauseActionBar(
     resumeFocus: FocusRequester,
     searchBtnFocus: FocusRequester,
     onResume: () -> Unit,
+    onLike: () -> Unit,
+    onComment: () -> Unit,
     onAuthor: () -> Unit,
     onMix: () -> Unit,
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
     onCancelTemp2x: () -> Unit,
     onToggleDanmaku: () -> Unit,
     onCycleAutoplay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(Unit) { delay(50); runCatching { resumeFocus.requestFocus() } }
-    Row(
+    Column(
         modifier = modifier
-            .shadow(16.dp, RoundedCornerShape(20.dp))
-            .background(RiloColors.GlassSurface, RoundedCornerShape(20.dp))
-            .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(20.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0C0E14), Color(0xF50C0E14))))
+            .padding(start = 32.dp, end = 32.dp, top = 26.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        QuickBarChip(
-            "继续播放",
-            primary = true,
-            modifier = Modifier.focusRequester(resumeFocus).focusProperties { left = searchBtnFocus },
-            onClick = onResume
-        )
-        if (isTempDoubleSpeed) QuickBarChip("恢复 1.0x", primary = false, modifier = Modifier, onClick = onCancelTemp2x)
-
-        if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)
-        if (item.mixId.isNotBlank()) QuickBarChip("合集剧集", primary = false, modifier = Modifier, onClick = onMix)
-        QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
-        if (showAutoplayDirection) QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                QuickBarChip("继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
+                Box(Modifier.width(1.dp).height(18.dp).background(Color(0x2EFFFFFF)))
+                QuickBarChip(if (item.isLiked) "已赞" else "点赞", primary = item.isLiked, modifier = Modifier, onClick = onLike)
+                QuickBarChip(if (item.commentCount > 0L) "评论 ${formatCount(item.commentCount)}" else "评论", primary = false, modifier = Modifier, onClick = onComment)
+                if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)
+                if (item.mixId.isNotBlank()) QuickBarChip("合集", primary = false, modifier = Modifier, onClick = onMix)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isTempDoubleSpeed) QuickBarChip("恢复 1.0x", primary = false, modifier = Modifier, onClick = onCancelTemp2x)
+                QuickBarChip("搜索", primary = false, modifier = Modifier.focusRequester(searchBtnFocus), onClick = onSearch)
+                QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
+                if (showAutoplayDirection) QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
+                QuickBarChip("设置", primary = false, modifier = Modifier, onClick = onSettings)
+            }
+        }
     }
 }
 
@@ -1937,15 +1883,15 @@ private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, on
     Box(
         modifier = modifier
             .graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (f) 12.dp else 0.dp, RoundedCornerShape(14.dp))
+            .shadow(if (f) 12.dp else 0.dp, RoundedCornerShape(999.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
-            .background(bg, RoundedCornerShape(14.dp))
-            .border(if (f) 1.8.dp else 1.dp, if (f) Color.White else Color(0x28FFFFFF), RoundedCornerShape(14.dp))
+            .background(bg, RoundedCornerShape(999.dp))
+            .border(if (f) 1.8.dp else 1.dp, if (f) Color.White else Color(0x28FFFFFF), RoundedCornerShape(999.dp))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }
-            .padding(horizontal = 20.dp, vertical = 11.dp),
+            .padding(horizontal = 15.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = fg, fontSize = 17.sp, fontWeight = if (f || primary) FontWeight.SemiBold else FontWeight.Medium)

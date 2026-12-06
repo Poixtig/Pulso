@@ -50,7 +50,7 @@ data class AccountCheckResult(
 )
 
 data class ShortVideoItem(
-    val awemeId: String, val desc: String, val authorName: String, val authorId: String,
+    val awemeId: String, val desc: String, val authorName: String, val authorId: String, val authorAvatarUrl: String = "",
     val videoUrl: String, val backupUrls: List<String> = emptyList(), val coverUrl: String = "",
     val durationMs: Long = 0L, val width: Int = 1080, val height: Int = 1920,
     val codecLabel: String = "H.264", val resolutionLabel: String = "1080P",
@@ -480,7 +480,7 @@ class DouyinFeedApi(
             append(urlObj.encodedPath)
             urlObj.encodedQuery?.let { append('?').append(it) }
         }
-        val preferSignedBridge = webBridge != null && channel == FeedChannel.FOLLOW
+        val preferSignedBridge = webBridge != null && (channel == FeedChannel.FOLLOW || (channel == FeedChannel.RECOMMEND && hasLoginSession))
         if (preferSignedBridge) {
             val bridgeBody = webBridge!!.signedFetch(rel, method, bodyJson, cookieHeader)
             if (!bridgeBody.isNullOrBlank()) {
@@ -553,6 +553,10 @@ class DouyinFeedApi(
         val a = obj["author"] as? JsonObject
         val st = obj["statistics"] as? JsonObject
         val cover = (v["cover"] as? JsonObject)?.get("url_list")?.let { it as? JsonArray }?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+        val avatarUrl = ((a?.get("avatar_thumb") as? JsonObject)?.get("url_list") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
+            ?: ((a?.get("avatar_medium") as? JsonObject)?.get("url_list") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
+            ?: ((a?.get("avatar_larger") as? JsonObject)?.get("url_list") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
+            ?: ""
         val h264Urls = ((v["play_addr_h264"] as? JsonObject)?.get("url_list") as? JsonArray)
             ?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf { u -> u.startsWith("http") } }
             .orEmpty()
@@ -567,12 +571,13 @@ class DouyinFeedApi(
         }.orEmpty()
         val nonPrimeUrls = (sel.urls + h264Urls).filter { !it.contains("v3-web-prime") }.distinct()
         val primaryUrl = playRedirectUrl.ifBlank { nonPrimeUrls.firstOrNull() ?: sel.urls.first() }
-        val h264Fallback = playRedirectUrl.ifBlank { h264Urls.firstOrNull { it != primaryUrl }.orEmpty() }
+        val h264Fallback = h264Urls.firstOrNull { !it.contains("v3-web-prime") && it != primaryUrl } ?: h264Urls.firstOrNull { it != primaryUrl }.orEmpty()
         val allBackups = (nonPrimeUrls + sel.urls + h264Urls).distinct().filter { it != primaryUrl }
         return ShortVideoItem(
             awemeId = id, desc = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             authorName = a?.get("nickname")?.jsonPrimitive?.contentOrNull ?: "抖音创作者",
             authorId = a?.get("sec_uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            authorAvatarUrl = avatarUrl,
             videoUrl = primaryUrl, backupUrls = allBackups, coverUrl = cover,
             durationMs = v["duration"]?.jsonPrimitive?.longOrNull ?: 0L,
             width = sel.w, height = sel.h, codecLabel = sel.codecLabel,
@@ -614,6 +619,8 @@ class DouyinFeedApi(
                 val w = pa["width"]?.jsonPrimitive?.intOrNull ?: v["width"]?.jsonPrimitive?.intOrNull ?: 1080
                 val h = pa["height"]?.jsonPrimitive?.intOrNull ?: v["height"]?.jsonPrimitive?.intOrNull ?: 1920
                 val gear = bo["gear_name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
+                val isHdrOr10Bit = (bo["HDR_type"]?.jsonPrimitive?.intOrNull ?: 0) > 0 || (bo["hdr_type"]?.jsonPrimitive?.intOrNull ?: 0) > 0 || gear.contains("hdr") || gear.contains("10bit")
+                if (isHdrOr10Bit) continue
                 val isHevc = (bo["is_h265"]?.jsonPrimitive?.intOrNull ?: 0) == 1 || gear.contains("bytevc1") || gear.contains("hevc")
                 val isAv1 = gear.contains("av1") || (bo["is_bytevc2"]?.jsonPrimitive?.intOrNull ?: 0) == 1
                 val (cPref, cLabel) = when {

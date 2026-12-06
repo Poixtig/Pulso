@@ -38,9 +38,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appSettings by app.preferences.settings.collectAsState()
             RiloTheme(mode = appSettings.themeMode) {
-                var showSplash by remember { mutableStateOf(true) }
-                if (showSplash) RiloSplashScreen(onFinished = { showSplash = false })
-                else FeedPlayerScreen(viewModel = vm, playerHost = app.singlePlayerHost)
+                FeedPlayerScreen(viewModel = vm, playerHost = app.singlePlayerHost)
             }
         }
     }
