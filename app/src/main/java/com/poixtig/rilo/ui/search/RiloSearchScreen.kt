@@ -103,6 +103,7 @@ fun RiloSearchScreen(
     val scope = rememberCoroutineScope()
 
     val searchBtnFocus = remember { FocusRequester() }
+    val inputBoxFocus = remember { FocusRequester() }
     val imeFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
@@ -154,7 +155,13 @@ fun RiloSearchScreen(
         val kw = (kwOverride ?: query).trim()
         val tab = tabOverride ?: activeTab
         val sort = sortOverride ?: activeSort
-        if (kw.isBlank()) return
+        if (kw.isBlank()) {
+            com.poixtig.rilo.diag.RiloDiagnostics.log("Search", "trigger skipped: empty query")
+            errorMsg = "请先输入关键词，或点击右侧实时热搜词"
+            runCatching { inputBoxFocus.requestFocus() }
+            return
+        }
+        com.poixtig.rilo.diag.RiloDiagnostics.log("Search", "trigger kw=$kw tab=${tab.key} sort=${sort.code}")
         query = kw; activeKw = kw; activeTab = tab; activeSort = sort
         imeMode = false; keyboard?.hide()
         showResults = true
@@ -239,8 +246,8 @@ fun RiloSearchScreen(
 
     LaunchedEffect(Unit) {
         delay(60)
-        runCatching { searchBtnFocus.requestFocus() }
-        hotWords = DouyinExploreApi.fetchHotSearch(app.httpClient, app.sessionManager)
+        runCatching { inputBoxFocus.requestFocus() }
+        hotWords = DouyinExploreApi.fetchHotSearch(app.httpClient, app.sessionManager, app.webBridge)
     }
 
     LaunchedEffect(query) {
@@ -284,13 +291,17 @@ fun RiloSearchScreen(
                                 cursorBrush = SolidColor(Color.White),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { runSearch() }),
-                                modifier = Modifier.fillMaxWidth().focusRequester(imeFocus)
+                                modifier = Modifier.fillMaxWidth().focusRequester(imeFocus).onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_SEARCH)) {
+                                        runSearch(); true
+                                    } else false
+                                }
                             )
                         }
                     } else {
                         var bf by remember { mutableStateOf(false) }
                         Box(
-                            Modifier.fillMaxWidth()
+                            Modifier.fillMaxWidth().focusRequester(inputBoxFocus)
                                 .background(if (bf) RiloColors.ItemFocused else Color(0xFF222430), RoundedCornerShape(10.dp))
                                 .border(if (bf) 1.5.dp else 1.dp, if (bf) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(10.dp))
                                 .onFocusChanged { bf = it.isFocused }.focusable()

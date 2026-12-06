@@ -260,6 +260,7 @@ object DouyinStreamParser {
         var likeCount = 0L
         var commentCount = 0L
         var collectCount = 0L
+        var shareCount = 0L
         var mixId = ""
         var mixName = ""
         var mixCurEp = 0
@@ -302,6 +303,7 @@ object DouyinStreamParser {
                             "digg_count" -> likeCount = nextLongSafe(r, 0L)
                             "comment_count" -> commentCount = nextLongSafe(r, 0L)
                             "collect_count" -> collectCount = nextLongSafe(r, 0L)
+                            "share_count" -> shareCount = nextLongSafe(r, 0L)
                             else -> r.skipValue()
                         }
                     }
@@ -398,7 +400,7 @@ object DouyinStreamParser {
                 minOf(sel.w, sel.h) >= 720 -> "720P"
                 else -> "540P"
             },
-            likeCount = likeCount, commentCount = commentCount, collectCount = collectCount,
+            likeCount = likeCount, commentCount = commentCount, collectCount = collectCount, shareCount = shareCount,
             createTimeSec = createTime, followStatus = followStatus,
             mixId = mixId, mixName = mixName, mixCurrentEpisode = mixCurEp, mixTotalEpisodes = mixTotalEp,
             h264FallbackUrl = h264Fallback, isTop = isTop

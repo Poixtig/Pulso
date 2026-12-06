@@ -95,6 +95,8 @@ import com.poixtig.rilo.ui.icons.CommentVectorIcon
 import com.poixtig.rilo.ui.icons.StarVectorIcon
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.icons.MenuVectorIcon
+import com.poixtig.rilo.ui.icons.SearchVectorIcon
+import com.poixtig.rilo.ui.icons.ShareVectorIcon
 import com.poixtig.rilo.ui.icons.PauseVectorIcon
 import com.poixtig.rilo.data.prefs.VideoCodecPref
 import com.poixtig.rilo.data.prefs.VideoQualityPref
@@ -1188,7 +1190,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
     }
         var cleanScreenMode by remember { mutableStateOf(false) }
-    val hasModalOverlay = screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.liveScreenOpen
+    var shareDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
+    val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.liveScreenOpen
     val isPausedQuickBar = !hasModalOverlay && screenState.isUserPaused && playerState.errorMessage == null && screenState.feedError == null
     LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
         if (!hasModalOverlay && !isPausedQuickBar) {
@@ -1267,6 +1270,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_BACK) {
+                    if (shareDialogItem != null) { shareDialogItem = null; return@onPreviewKeyEvent true }
                     if (screenState.liveScreenOpen) { viewModel.closeLiveScreen(); return@onPreviewKeyEvent true }
                     if (screenState.searchScreenOpen) { viewModel.closeSearchScreen(); return@onPreviewKeyEvent true }
                     if (screenState.commentDrawerOpen) { viewModel.closeCommentDrawer(); return@onPreviewKeyEvent true }
@@ -1579,30 +1583,35 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    // Read-only Like Count Display (unified crisp white outline heart)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(42.dp).background(Color(0xFF222533), CircleShape), contentAlignment = Alignment.Center) {
-                            HeartVectorIcon(Color.White, filled = false, size = 20.dp)
+                    // Native Douyin solid white Like count (zero dark circle backdrop!)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            HeartVectorIcon(Color.White, filled = true, size = 28.dp)
                         }
-                        Text(formatCount(v.likeCount), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(formatCount(v.likeCount), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    // Comment (focusable -> opens Comment Drawer)
+                    // Solid white Comment (focusable -> opens Comment Drawer)
                     RightRailActionItem(
                         label = if (v.commentCount > 0L) formatCount(v.commentCount) else "评论",
                         onClick = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) }
-                    ) { CommentVectorIcon(Color.White, size = 20.dp) }
-                    // Collect count (always shown, never replaced by Mix!)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(42.dp).background(Color(0xFF222430), CircleShape), contentAlignment = Alignment.Center) {
-                            StarVectorIcon(Color.White, filled = false, size = 20.dp)
+                    ) { CommentVectorIcon(Color.White, filled = true, size = 28.dp) }
+                    // Solid white Collect count (always shown, zero dark backdrop!)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            StarVectorIcon(Color.White, filled = true, size = 28.dp)
                         }
-                        Text(if (v.collectCount > 0L) formatCount(v.collectCount) else "收藏", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (v.collectCount > 0L) formatCount(v.collectCount) else "收藏", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    // Menu (focusable -> opens Minimal 5-Entry Menu)
+                    // Solid white Share count + QR Share dialog
+                    RightRailActionItem(
+                        label = if (v.shareCount > 0L) formatCount(v.shareCount) else "分享",
+                        onClick = { shareDialogItem = v }
+                    ) { ShareVectorIcon(Color.White, size = 26.dp) }
+                    // Menu (focusable -> opens Menu)
                     RightRailActionItem(
                         label = "菜单",
                         onClick = { viewModel.openDrawer() }
-                    ) { MenuVectorIcon(Color.White, 18.dp) }
+                    ) { MenuVectorIcon(Color.White, 22.dp) }
                 }
             }
         }
@@ -1655,6 +1664,61 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 Text("2.0x 倍速中 · 双击左键恢复", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
+        // Top-right standalone native magnifying glass Search icon
+        if (!hasModalOverlay && !cleanScreenMode && (isPortraitVideo || screenState.hudVisible || isPausedQuickBar)) {
+            var topSearchFocused by remember { mutableStateOf(false) }
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .padding(top = 30.dp, end = 34.dp)
+                    .size(40.dp)
+                    .background(if (topSearchFocused) RiloColors.ItemFocused else Color(0x881B1C24), CircleShape)
+                    .border(if (topSearchFocused) 1.5.dp else 1.dp, if (topSearchFocused) RiloColors.BorderFocused else RiloColors.BorderHairline, CircleShape)
+                    .onFocusChanged { topSearchFocused = it.isFocused }
+                    .focusable()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                            viewModel.openSearchScreen(); true
+                        } else false
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                SearchVectorIcon(Color.White, 19.dp)
+            }
+        }
+        // Share QR Dialog (scan with phone to open/share original Douyin video)
+        shareDialogItem?.let { sv ->
+            val shareUrl = "https://www.douyin.com/video/${sv.awemeId}"
+            val closeFocus = remember { FocusRequester() }
+            LaunchedEffect(sv.awemeId) { runCatching { closeFocus.requestFocus() } }
+            Box(Modifier.fillMaxSize().background(Color(0xB8000000)), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.width(360.dp)
+                        .background(Color(0xF51B1C24), RoundedCornerShape(16.dp))
+                        .border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(16.dp))
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("扫码分享 / 手机打开", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    com.poixtig.rilo.ui.drawer.QrCodeCanvas(content = shareUrl, size = 168.dp)
+                    Text("@${sv.authorName} · ${sv.desc.take(28).ifBlank { "抖音视频" }}", color = RiloColors.TextSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(shareUrl, color = RiloColors.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    var cf by remember { mutableStateOf(false) }
+                    Box(
+                        Modifier.focusRequester(closeFocus)
+                            .background(if (cf) RiloColors.ItemFocused else RiloColors.ItemIdle, RoundedCornerShape(999.dp))
+                            .border(1.5.dp, if (cf) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(999.dp))
+                            .onFocusChanged { cf = it.isFocused }.focusable()
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK)) {
+                                    shareDialogItem = null; true
+                                } else false
+                            }
+                            .padding(horizontal = 28.dp, vertical = 8.dp)
+                    ) { Text("关闭", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
         // Brio-inspired sleek unified Bottom Pause Detail & Control Bar
         if (isPausedQuickBar && cur != null) {
             QuickPauseActionBar(
@@ -1678,6 +1742,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onComment = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) },
                 onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
+                onLive = { viewModel.openLiveScreen() },
                 onSearch = { viewModel.openSearchScreen() },
                 onSettings = { viewModel.openDrawer() },
                 onCancelTemp2x = { viewModel.toggleTempDoubleSpeed() },
@@ -1880,6 +1945,7 @@ private fun QuickPauseActionBar(
     onComment: () -> Unit,
     onAuthor: () -> Unit,
     onMix: () -> Unit,
+    onLive: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     onCancelTemp2x: () -> Unit,
@@ -1979,7 +2045,7 @@ private fun QuickPauseActionBar(
             }
         }
 
-        // 2.5 Minimal Core Channel Row (推荐 / 关注)
+        // 2.5 Unified 4 Core Channels Row (推荐 / 关注 / 精选 / 直播)
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1987,6 +2053,8 @@ private fun QuickPauseActionBar(
         ) {
             QuickBarChip("推荐", primary = (activeChannel == FeedChannel.RECOMMEND), modifier = Modifier) { onSwitchChannel(FeedChannel.RECOMMEND) }
             QuickBarChip("关注", primary = (activeChannel == FeedChannel.FOLLOW), modifier = Modifier) { onSwitchChannel(FeedChannel.FOLLOW) }
+            QuickBarChip("精选", primary = (activeChannel == FeedChannel.FEATURED), modifier = Modifier) { onSwitchChannel(FeedChannel.FEATURED) }
+            QuickBarChip("直播", primary = false, modifier = Modifier) { onLive() }
         }
 
         // 3. Unified Single-Row Control Chips (No broken Like button!)
@@ -2000,7 +2068,21 @@ private fun QuickPauseActionBar(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (isTempDoubleSpeed) QuickBarChip("恢复 1.0x", primary = false, modifier = Modifier, onClick = onCancelTemp2x)
-                QuickBarChip("搜索", primary = false, modifier = Modifier.focusRequester(searchBtnFocus), onClick = onSearch)
+                run {
+                    var sf by remember { mutableStateOf(false) }
+                    Box(
+                        Modifier.focusRequester(searchBtnFocus).size(36.dp)
+                            .background(if (sf) RiloColors.ItemFocused else RiloColors.ItemIdle, CircleShape)
+                            .border(if (sf) 1.5.dp else 1.dp, if (sf) RiloColors.BorderFocused else RiloColors.BorderHairline, CircleShape)
+                            .onFocusChanged { sf = it.isFocused }.focusable()
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                    onSearch(); true
+                                } else false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) { SearchVectorIcon(Color.White, 17.dp) }
+                }
                 QuickBarChip(if (cleanScreenMode) "清屏：开" else "清屏", primary = cleanScreenMode, modifier = Modifier, onClick = onToggleCleanScreen)
                 QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
                 if (showAutoplayDirection) QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
@@ -2104,8 +2186,8 @@ private fun RightRailActionItem(
         Box(
             Modifier.size(42.dp)
                 .graphicsLayer { scaleX = sc; scaleY = sc }
-                .background(if (f) RiloColors.ItemFocused else Color(0xFF222430), CircleShape)
-                .border(if (f) 1.5.dp else 1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, CircleShape)
+                .background(if (f) RiloColors.ItemFocused else Color.Transparent, CircleShape)
+                .border(if (f) 1.5.dp else 0.dp, if (f) RiloColors.BorderFocused else Color.Transparent, CircleShape)
                 .onFocusChanged { f = it.isFocused }
                 .focusable()
                 .onPreviewKeyEvent { ev ->

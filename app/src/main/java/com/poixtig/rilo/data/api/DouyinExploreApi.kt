@@ -628,7 +628,27 @@ object DouyinExploreApi {
         StreamRichCommentsPage(-1, emptyList())
     }
 
-    suspend fun fetchHotSearch(httpClient: OkHttpClient, sessionManager: DouyinSessionManager): List<String> = withContext(Dispatchers.IO) {
+    private fun parseHotWords(body: String): List<String> {
+        if (body.isBlank()) return emptyList()
+        val root = runCatching { org.json.JSONObject(body) }.getOrNull() ?: return emptyList()
+        val dataObj = root.optJSONObject("data")
+        val arr = dataObj?.optJSONArray("word_list")
+            ?: root.optJSONArray("word_list")
+            ?: return emptyList()
+        val out = ArrayList<String>(20)
+        for (i in 0 until minOf(arr.length(), 20)) {
+            val w = arr.optJSONObject(i)?.optString("word").orEmpty().trim()
+            if (w.isNotBlank()) out.add(w)
+        }
+        return out
+    }
+
+    suspend fun fetchHotSearch(
+        httpClient: OkHttpClient,
+        sessionManager: DouyinSessionManager,
+        webBridge: DouyinWebBridge? = null
+    ): List<String> = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
         val ck = sessionManager.buildEffectiveCookieHeader()
         val webid = sessionManager.getOrCreateWebId()
         val msToken = sessionManager.resolveMsToken(ck)
@@ -636,22 +656,34 @@ object DouyinExploreApi {
         val pairs = commonPairs(webid, msToken, verifyFp).apply {
             add("detail_list" to "1")
             add("source" to "6")
+            add("board_type" to "0")
+            add("board_sub_type" to "")
+            add("publish_video_strategy_type" to "2")
         }
-        val signed = DouyinWebSign.signUnprotectedUrl("/aweme/v1/web/hot/search/list/", pairs)
+        val path = "/aweme/v1/web/hot/search/list/"
+        val signed = DouyinWebSign.signUnprotectedUrl(path, pairs)
         val req = buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/", TAG_EXPLORE)
-        runCatching {
+        val nativeList = runCatching {
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList()
                 val body = resp.body?.string().orEmpty()
-                val arr = org.json.JSONObject(body).optJSONObject("data")?.optJSONArray("word_list") ?: return@use emptyList()
-                val out = ArrayList<String>(16)
-                for (i in 0 until minOf(arr.length(), 16)) {
-                    val w = arr.optJSONObject(i)?.optString("word").orEmpty().trim()
-                    if (w.isNotBlank()) out.add(w)
-                }
-                out
+                val words = if (resp.isSuccessful) parseHotWords(body) else emptyList()
+                RiloDiagnostics.log("Search", "hot src=native http=${resp.code} len=${body.length} count=${words.size} dt=${System.currentTimeMillis() - t0}ms")
+                words
             }
+        }.onFailure { e ->
+            RiloDiagnostics.log("Search", "hot src=native err=${e.javaClass.simpleName}")
         }.getOrDefault(emptyList())
+        if (nativeList.isNotEmpty()) return@withContext nativeList
+        if (webBridge != null) {
+            val rel = "$path?${DouyinWebSign.encodePairs(pairs)}"
+            val wvBody = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+                runCatching { webBridge.signedFetch(rel, "GET", null, ck) }.getOrNull()
+            }
+            val wvWords = parseHotWords(wvBody.orEmpty())
+            RiloDiagnostics.log("Search", "hot src=webview len=${wvBody?.length ?: 0} count=${wvWords.size} dt=${System.currentTimeMillis() - t0}ms")
+            if (wvWords.isNotEmpty()) return@withContext wvWords
+        }
+        emptyList()
     }
 
     suspend fun fetchSearchSuggest(httpClient: OkHttpClient, sessionManager: DouyinSessionManager, keyword: String): List<String> = withContext(Dispatchers.IO) {
@@ -756,6 +788,59 @@ object DouyinExploreApi {
         return out
     }
 
+    private fun extractLiveRoomsFromSsrHtml(html: String): List<DouyinLiveRoom> {
+        if (html.length < 200) return emptyList()
+        val out = ArrayList<DouyinLiveRoom>(20)
+        val seen = HashSet<String>()
+        val rdRegex = Regex("<script[^>]*id="RENDER_DATA"[^>]*>([^<]+)</script>")
+        val rdMatch = rdRegex.find(html)
+        if (rdMatch != null) {
+            val decoded = runCatching { java.net.URLDecoder.decode(rdMatch.groupValues[1], "UTF-8") }.getOrDefault("")
+            if (decoded.isNotBlank()) {
+                val found = parseLiveRoomsFromArbitraryJson(decoded)
+                for (r in found) if (seen.add(r.roomId)) out.add(r)
+            }
+        }
+        if (out.isNotEmpty()) return out
+        val unescaped = html.replace("\"", """).replace("\\/", "/").replace("\u0026", "&")
+        val found2 = parseLiveRoomsFromArbitraryJson(unescaped)
+        for (r in found2) if (seen.add(r.roomId)) out.add(r)
+        return out
+    }
+
+    private fun parseLiveRoomsFromArbitraryJson(text: String): List<DouyinLiveRoom> {
+        val out = ArrayList<DouyinLiveRoom>(24)
+        val seen = HashSet<String>()
+        val hlsRegex = Regex("https?://[^"'\\\s]+\.m3u8[^"'\\\s]*")
+        val flvRegex = Regex("https?://[^"'\\\s]+\.flv[^"'\\\s]*")
+        var idx = 0
+        while (idx < text.length && out.size < 24) {
+            val hit = text.indexOf(""stream_url"", idx)
+            if (hit < 0) break
+            val winStart = (hit - 1200).coerceAtLeast(0)
+            val winEnd = (hit + 3200).coerceAtMost(text.length)
+            val chunk = text.substring(winStart, winEnd)
+            val hls = hlsRegex.findAll(chunk).map { it.value }.distinct().toList()
+            val flv = flvRegex.findAll(chunk).map { it.value }.distinct().toList()
+            val cands = (hls + flv).distinct()
+            if (cands.isNotEmpty()) {
+                val rid = Regex(""id_str"\s*:\s*"(\d+)"").find(chunk)?.groupValues?.get(1)
+                    ?: Regex(""room_id"\s*:\s*"?(\d+)"?").find(chunk)?.groupValues?.get(1)
+                    ?: "ssr_${out.size}"
+                if (seen.add(rid)) {
+                    val title = Regex(""title"\s*:\s*"([^"]{1,60})"").find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音热门直播" }
+                    val nick = Regex(""nickname"\s*:\s*"([^"]{1,40})"").find(chunk)?.groupValues?.get(1).orEmpty().ifBlank { "抖音主播" }
+                    val cover = Regex(""cover"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"").find(chunk)?.groupValues?.get(1).orEmpty()
+                    val avatar = Regex(""avatar_thumb"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"(https?://[^"]+)"").find(chunk)?.groupValues?.get(1).orEmpty()
+                    val viewers = Regex(""display_short"\s*:\s*"([^"]{1,20})"").find(chunk)?.groupValues?.get(1).orEmpty()
+                    out.add(DouyinLiveRoom(rid, title, nick, avatar, cover, viewers, cands.first(), cands.drop(1)))
+                }
+            }
+            idx = hit + 64
+        }
+        return out
+    }
+
     suspend fun fetchLiveRooms(
         httpClient: OkHttpClient,
         sessionManager: DouyinSessionManager,
@@ -764,28 +849,83 @@ object DouyinExploreApi {
     ): List<DouyinLiveRoom> = withContext(Dispatchers.IO) {
         val t0 = System.currentTimeMillis()
         var ck = sessionManager.buildEffectiveCookieHeader()
-        // Lightweight live.douyin.com handshake to pick up __ac_nonce / ttwid if needed
-        if (!ck.contains("__ac_nonce=")) {
-            runCatching {
-                val hReq = okhttp3.Request.Builder().url("https://live.douyin.com/")
-                    .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
-                    .get().build()
-                httpClient.newCall(hReq).execute().use { resp ->
-                    val setCookies = resp.headers("Set-Cookie").mapNotNull { it.substringBefore(";").trim().takeIf { p -> p.contains("=") } }
-                    if (setCookies.isNotEmpty()) {
-                        ck = if (ck.isBlank()) setCookies.joinToString("; ") else "$ck; ${setCookies.joinToString("; ")}"
-                    }
-                }
-            }
+        val webid = sessionManager.getOrCreateWebId()
+        val msToken = sessionManager.resolveMsToken(ck)
+        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+
+        // Source 1: Same-origin www.douyin.com live feed (zero CORS!)
+        val mainPairs = commonPairs(webid, msToken, verifyFp).apply {
+            add("count" to "20")
+            add("offset" to offset.toString())
+            add("channel_id" to "94")
+            add("req_from" to "2")
         }
-        val endpoints = listOf(
-            "partition_720" to "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=720&partition_type=4&req_from=2",
-            "partition_1" to "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=1&partition_type=4&req_from=2",
-            "partition_2" to "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=2&partition_type=4&req_from=2",
-            "web_feed" to "https://live.douyin.com/webcast/web/feed/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&channel_id=94&sub_channel_id=1&count=20"
-        )
-        for ((tag, url) in endpoints) {
-            val req = okhttp3.Request.Builder().url(url)
+        val mainPath = "/aweme/v1/web/live/feed/"
+        val mainSigned = DouyinWebSign.signUnprotectedUrl(mainPath, mainPairs)
+        val mainReq = buildOkHttpRequest(mainSigned.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/", TAG_EXPLORE)
+        val mainRes = runCatching {
+            httpClient.newCall(mainReq).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                val rooms = if (resp.isSuccessful) parseLiveRoomsJson(body).ifEmpty { parseLiveRoomsFromArbitraryJson(body) } else emptyList()
+                val prev = if (rooms.isEmpty()) " prev=${body.replace("
+", " ").take(180)}" else ""
+                RiloDiagnostics.log("Live", "fetch src=main_live_native http=${resp.code} len=${body.length} rooms=${rooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
+                rooms
+            }
+        }.getOrDefault(emptyList())
+        if (mainRes.isNotEmpty()) return@withContext mainRes
+
+        if (webBridge != null) {
+            val rel = "$mainPath?${DouyinWebSign.encodePairs(mainPairs)}"
+            val wvBody = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+                runCatching { webBridge.signedFetch(rel, "GET", null, ck) }.getOrNull()
+            }.orEmpty()
+            val wvRooms = parseLiveRoomsJson(wvBody).ifEmpty { parseLiveRoomsFromArbitraryJson(wvBody) }
+            val prev = if (wvRooms.isEmpty()) " prev=${wvBody.replace("
+", " ").take(180)}" else ""
+            RiloDiagnostics.log("Live", "fetch src=main_live_wv len=${wvBody.length} rooms=${wvRooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
+            if (wvRooms.isNotEmpty()) return@withContext wvRooms
+        }
+
+        // Source 2: live.douyin.com SSR HTML initial rooms + handshake cookies
+        runCatching {
+            val ssrReq = okhttp3.Request.Builder().url("https://live.douyin.com/")
+                .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+                .apply { if (ck.isNotBlank()) header("Cookie", ck) }
+                .get().build()
+            httpClient.newCall(ssrReq).execute().use { resp ->
+                val setCookies = resp.headers("Set-Cookie").mapNotNull { it.substringBefore(";").trim().takeIf { p -> p.contains("=") } }
+                if (setCookies.isNotEmpty()) {
+                    ck = if (ck.isBlank()) setCookies.joinToString("; ") else "$ck; ${setCookies.joinToString("; ")}"
+                }
+                val html = resp.body?.string().orEmpty()
+                val ssrRooms = extractLiveRoomsFromSsrHtml(html)
+                val prev = if (ssrRooms.isEmpty()) " prev=${html.replace("
+", " ").take(180)}" else ""
+                RiloDiagnostics.log("Live", "fetch src=live_ssr http=${resp.code} len=${html.length} rooms=${ssrRooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
+                if (ssrRooms.isNotEmpty()) return@withContext ssrRooms
+            }
+        }.onFailure { e ->
+            RiloDiagnostics.log("Live", "fetch src=live_ssr err=${e.javaClass.simpleName}: ${e.message?.take(60)}")
+        }
+
+        // Source 3: Signed live.douyin.com partition endpoints with msToken + a_bogus
+        for ((tag, partId) in listOf("partition_720" to "720", "partition_1" to "1")) {
+            val pPairs = commonPairs(webid, msToken, verifyFp).apply {
+                add("aid" to "6383")
+                add("app_name" to "douyin_web")
+                add("live_id" to "1")
+                add("count" to "24")
+                add("offset" to offset.toString())
+                add("partition" to partId)
+                add("partition_type" to "4")
+                add("req_from" to "2")
+            }
+            val signed = DouyinWebSign.signUnprotectedUrl("/webcast/web/partition/detail/room/v2/", pPairs)
+            val liveUrl = signed.fullUrl.replace(DouyinEndpoints.baseOrigin(), "https://live.douyin.com")
+            val req = okhttp3.Request.Builder().url(liveUrl)
                 .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
                 .header("Referer", "https://live.douyin.com/")
                 .header("Origin", "https://live.douyin.com")
@@ -796,23 +936,15 @@ object DouyinExploreApi {
                 httpClient.newCall(req).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     val rooms = if (resp.isSuccessful) parseLiveRoomsJson(body) else emptyList()
-                    RiloDiagnostics.log("Live", "fetch src=$tag http=${resp.code} len=${body.length} rooms=${rooms.size} dt=${System.currentTimeMillis() - t0}ms")
+                    val prev = if (rooms.isEmpty()) " prev=${body.replace("
+", " ").take(180)}" else ""
+                    RiloDiagnostics.log("Live", "fetch src=$tag http=${resp.code} len=${body.length} rooms=${rooms.size} dt=${System.currentTimeMillis() - t0}ms$prev")
                     rooms
                 }
             }.onFailure { e ->
-                RiloDiagnostics.log("Live", "fetch src=$tag err=${e.javaClass.simpleName}: ${e.message?.take(50)}")
+                RiloDiagnostics.log("Live", "fetch src=$tag err=${e.javaClass.simpleName}: ${e.message?.take(60)}")
             }.getOrDefault(emptyList())
             if (result.isNotEmpty()) return@withContext result
-        }
-        // Fallback via WebView bridge if available
-        if (webBridge != null) {
-            val rel = "/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=720&partition_type=4&req_from=2"
-            val wvBody = kotlinx.coroutines.withTimeoutOrNull(7_000L) {
-                runCatching { webBridge.signedFetch("https://live.douyin.com$rel", "GET", null, ck) }.getOrNull()
-            }
-            val wvRooms = parseLiveRoomsJson(wvBody.orEmpty())
-            RiloDiagnostics.log("Live", "fetch src=webview len=${wvBody?.length ?: 0} rooms=${wvRooms.size} dt=${System.currentTimeMillis() - t0}ms")
-            if (wvRooms.isNotEmpty()) return@withContext wvRooms
         }
         emptyList()
     }

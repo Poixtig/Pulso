@@ -151,28 +151,74 @@ fun CategoryVectorIcon(kind: String, color: Color, size: Dp = 18.dp, modifier: M
 
 
 @Composable
-fun CommentVectorIcon(color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
+fun CommentVectorIcon(color: Color, filled: Boolean = false, size: Dp = 20.dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
         val w = this.size.width; val h = this.size.height
         val sw = (w * 0.09f).coerceAtLeast(1.8f)
         val p = Path().apply {
-            moveTo(w * 0.16f, h * 0.24f)
-            quadraticTo(w * 0.16f, h * 0.14f, w * 0.28f, h * 0.14f)
-            lineTo(w * 0.72f, h * 0.14f)
-            quadraticTo(w * 0.84f, h * 0.14f, w * 0.84f, h * 0.24f)
-            lineTo(w * 0.84f, h * 0.62f)
-            quadraticTo(w * 0.84f, h * 0.72f, w * 0.72f, h * 0.72f)
-            lineTo(w * 0.44f, h * 0.72f)
-            lineTo(w * 0.26f, h * 0.86f)
-            lineTo(w * 0.28f, h * 0.72f)
-            quadraticTo(w * 0.16f, h * 0.72f, w * 0.16f, h * 0.62f)
+            moveTo(w * 0.14f, h * 0.26f)
+            quadraticTo(w * 0.14f, h * 0.12f, w * 0.30f, h * 0.12f)
+            lineTo(w * 0.70f, h * 0.12f)
+            quadraticTo(w * 0.86f, h * 0.12f, w * 0.86f, h * 0.26f)
+            lineTo(w * 0.86f, h * 0.60f)
+            quadraticTo(w * 0.86f, h * 0.74f, w * 0.70f, h * 0.74f)
+            lineTo(w * 0.44f, h * 0.74f)
+            lineTo(w * 0.24f, h * 0.88f)
+            lineTo(w * 0.27f, h * 0.74f)
+            quadraticTo(w * 0.14f, h * 0.74f, w * 0.14f, h * 0.60f)
             close()
         }
-        drawPath(p, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        val r = (w * 0.055f).coerceAtLeast(1.3f)
-        drawCircle(color, r, Offset(w * 0.36f, h * 0.44f))
-        drawCircle(color, r, Offset(w * 0.50f, h * 0.44f))
-        drawCircle(color, r, Offset(w * 0.64f, h * 0.44f))
+        if (filled) {
+            drawPath(p, color = color, style = Fill)
+            val dotColor = Color(0xFF161823)
+            val r = (w * 0.055f).coerceAtLeast(1.6f)
+            drawCircle(dotColor, r, Offset(w * 0.35f, h * 0.44f))
+            drawCircle(dotColor, r, Offset(w * 0.50f, h * 0.44f))
+            drawCircle(dotColor, r, Offset(w * 0.65f, h * 0.44f))
+        } else {
+            drawPath(p, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val r = (w * 0.055f).coerceAtLeast(1.3f)
+            drawCircle(color, r, Offset(w * 0.36f, h * 0.44f))
+            drawCircle(color, r, Offset(w * 0.50f, h * 0.44f))
+            drawCircle(color, r, Offset(w * 0.64f, h * 0.44f))
+        }
+    }
+}
+
+@Composable
+fun ShareVectorIcon(color: Color, size: Dp = 26.dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height
+        val p = Path().apply {
+            moveTo(w * 0.54f, h * 0.16f)
+            lineTo(w * 0.90f, h * 0.45f)
+            lineTo(w * 0.54f, h * 0.74f)
+            lineTo(w * 0.54f, h * 0.57f)
+            quadraticTo(w * 0.26f, h * 0.57f, w * 0.12f, h * 0.80f)
+            quadraticTo(w * 0.14f, h * 0.36f, w * 0.54f, h * 0.34f)
+            close()
+        }
+        drawPath(p, color = color, style = Fill)
+    }
+}
+
+@Composable
+fun SearchVectorIcon(color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val r = w * 0.30f
+        val cx = w * 0.44f
+        val cy = h * 0.44f
+        val sw = (w * 0.10f).coerceAtLeast(2.2f)
+        drawCircle(color = color, radius = r, center = Offset(cx, cy), style = Stroke(width = sw))
+        drawLine(
+            color = color,
+            start = Offset(cx + r * 0.72f, cy + r * 0.72f),
+            end = Offset(w * 0.86f, h * 0.86f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round
+        )
     }
 }
 

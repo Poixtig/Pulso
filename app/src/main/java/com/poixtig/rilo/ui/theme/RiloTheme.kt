@@ -25,7 +25,9 @@ data class RiloPalette(
     val cardBg: Color,
     val cardFocusedBg: Color,
     val chipBg: Color,
+    val selectedBg: Color,
     val focusFill: Color,
+    val focusBorder: Color,
     val focusText: Color,
     val textPrimary: Color,
     val textSecondary: Color,
@@ -45,7 +47,9 @@ val RiloDouyinDarkPalette = RiloPalette(
     cardBg = Color(0x0FFFFFFF),
     cardFocusedBg = Color(0x29FFFFFF),
     chipBg = Color(0x14FFFFFF),
+    selectedBg = Color(0x1FFFFFFF),
     focusFill = Color(0x29FFFFFF),
+    focusBorder = Color(0xB8FFFFFF),
     focusText = Color(0xFFFFFFFF),
     textPrimary = Color(0xFFFFFFFF),
     textSecondary = Color(0xADFFFFFF),
@@ -63,23 +67,24 @@ val RiloDouyinLightPalette = RiloPalette(
     panelBg = Color(0xFAFFFFFF),
     panelSidebar = Color(0xFFF1F2F6),
     cardBg = Color(0xFFF4F5F8),
-    cardFocusedBg = Color(0xFFFFF0F3),
-    chipBg = Color(0xFFEAECEF),
-    focusFill = Color(0xFFFE2C55),
-    focusText = Color(0xFFFFFFFF),
+    cardFocusedBg = Color(0xFFE5E8F0),
+    chipBg = Color(0xFFEBECEF),
+    selectedBg = Color(0xFFE0E3EC),
+    focusFill = Color(0xFFDCDFE9),
+    focusBorder = Color(0xCC161823),
+    focusText = Color(0xFF161823),
     textPrimary = Color(0xFF161823),
-    textSecondary = Color(0xFF55596B),
-    textMuted = Color(0xFF8A8F9E),
-    border = Color(0x18161823),
-    divider = Color(0x14161823),
+    textSecondary = Color(0xFF4A4E60),
+    textMuted = Color(0xFF828799),
+    border = Color(0x22161823),
+    divider = Color(0x16161823),
     douyinRed = Color(0xFFFE2C55),
     douyinCyan = Color(0xFF00B8B0),
-    replyBg = Color(0xFFF0F1F5)
+    replyBg = Color(0xFFECEEF3)
 )
 
 val LocalRiloPalette = staticCompositionLocalOf { RiloDouyinDarkPalette }
 
-/** Backward-compatible colors updated to authentic Douyin Crimson (#FE2C55) & Cyan (#25F4EE) */
 object RiloColors {
     val Obsidian = Color(0xFF161823)
     val SurfaceElevated = Color(0xFF1B1C24)
@@ -105,7 +110,7 @@ object RiloColors {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 private val RiloDarkScheme = darkColorScheme(
-    primary = RiloColors.CinemaRed, onPrimary = RiloColors.TextPrimary,
+    primary = RiloColors.TextPrimary, onPrimary = RiloColors.Obsidian,
     background = RiloColors.Obsidian, onBackground = RiloColors.TextPrimary,
     surface = RiloColors.SurfaceElevated, onSurface = RiloColors.TextPrimary,
     surfaceVariant = RiloColors.GlassSurface, onSurfaceVariant = RiloColors.TextSecondary,
@@ -114,23 +119,24 @@ private val RiloDarkScheme = darkColorScheme(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 private val RiloLightScheme = lightColorScheme(
-    primary = Color(0xFFFE2C55), onPrimary = Color.White,
+    primary = Color(0xFF161823), onPrimary = Color.White,
     background = Color(0xFFF6F7F9), onBackground = Color(0xFF161823),
     surface = Color.White, onSurface = Color(0xFF161823),
-    surfaceVariant = Color(0xFFF1F2F6), onSurfaceVariant = Color(0xFF55596B),
-    border = Color(0x18161823)
+    surfaceVariant = Color(0xFFF1F2F6), onSurfaceVariant = Color(0xFF4A4E60),
+    border = Color(0x22161823)
 )
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun RiloTheme(mode: RiloThemeMode = RiloThemeMode.DARK, content: @Composable () -> Unit) {
-    val isDark = when (mode) {
+    val useDark = when (mode) {
         RiloThemeMode.DARK -> true
         RiloThemeMode.LIGHT -> false
         RiloThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val palette = if (isDark) RiloDouyinDarkPalette else RiloDouyinLightPalette
+    val palette = if (useDark) RiloDouyinDarkPalette else RiloDouyinLightPalette
+    val scheme = if (useDark) RiloDarkScheme else RiloLightScheme
     CompositionLocalProvider(LocalRiloPalette provides palette) {
-        MaterialTheme(colorScheme = if (isDark) RiloDarkScheme else RiloLightScheme, content = content)
+        MaterialTheme(colorScheme = scheme, content = content)
     }
 }

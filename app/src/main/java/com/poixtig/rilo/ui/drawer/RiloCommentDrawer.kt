@@ -80,6 +80,8 @@ fun RiloCommentDrawer(
     val firstFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    val rootFocusMap = remember { mutableMapOf<String, FocusRequester>() }
+    var pendingFocusCid by remember { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(comments.isNotEmpty(), error) {
@@ -152,7 +154,7 @@ fun RiloCommentDrawer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(6.dp).background(Color(0xADFFFFFF), CircleShape))
+                    Box(Modifier.size(6.dp).background(p.textSecondary, CircleShape))
                     Text(
                         text = if (totalCount > 0L) "全部评论 (${formatCommentNum(totalCount)})" else "全部评论",
                         color = p.textPrimary,
@@ -168,6 +170,21 @@ fun RiloCommentDrawer(
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
             Spacer(Modifier.height(8.dp))
+
+            LaunchedEffect(pendingFocusCid, flatRows.size) {
+                val targetCid = pendingFocusCid ?: return@LaunchedEffect
+                val targetIdx = flatRows.indexOfFirst { it is RiloCommentRow.Root && it.comment.cid == targetCid }
+                if (targetIdx >= 0) {
+                    val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+                    if (!visible) runCatching { listState.scrollToItem(targetIdx) }
+                    kotlinx.coroutines.delay(50L)
+                    val ok = runCatching { rootFocusMap[targetCid]?.requestFocus(); true }.getOrDefault(false)
+                    if (!ok) runCatching { firstFocus.requestFocus() }
+                } else {
+                    runCatching { firstFocus.requestFocus() }
+                }
+                pendingFocusCid = null
+            }
 
             when {
                 isLoading && comments.isEmpty() -> {
@@ -223,11 +240,22 @@ fun RiloCommentDrawer(
                         ) { idx, row ->
                             when (row) {
                                 is RiloCommentRow.Root -> {
+                                    val cidFocus = remember(row.comment.cid) {
+                                        rootFocusMap.getOrPut(row.comment.cid) { FocusRequester() }
+                                    }
+                                    val rootMod = if (idx == 0) {
+                                        Modifier.focusRequester(firstFocus).focusRequester(cidFocus)
+                                    } else {
+                                        Modifier.focusRequester(cidFocus)
+                                    }
                                     RootCommentRow(
                                         comment = row.comment,
                                         thread = row.thread,
-                                        modifier = if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                                        onToggleReplies = { onToggleReplies(row.comment) },
+                                        modifier = rootMod,
+                                        onToggleReplies = {
+                                            if (row.thread?.expanded == true) pendingFocusCid = row.comment.cid
+                                            onToggleReplies(row.comment)
+                                        },
                                         onOpenImage = { url -> previewImageUrl = url }
                                     )
                                 }
@@ -238,7 +266,10 @@ fun RiloCommentDrawer(
                                     ReplyFooterRow(
                                         thread = row.thread,
                                         onLoadMoreReplies = { onLoadMoreReplies(row.parent) },
-                                        onCollapse = { onToggleReplies(row.parent) }
+                                        onCollapse = {
+                                            pendingFocusCid = row.parent.cid
+                                            onToggleReplies(row.parent)
+                                        }
                                     )
                                 }
                             }
@@ -298,22 +329,40 @@ private fun RootCommentRow(
         if (comment.avatarUrl.isNotBlank()) ImageRequest.Builder(ctx).data(comment.avatarUrl).size(60, 60).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build() else null
     }
 
+    val imgTarget = comment.imageFullUrl.ifBlank { comment.imageThumbUrl }
+    var pressDownMs by remember { mutableStateOf(0L) }
+    var longPressFired by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    if (comment.imageFullUrl.isNotBlank() && comment.replyTotal <= 0) {
-                        onOpenImage(comment.imageFullUrl); true
-                    } else if (comment.replyTotal > 0) {
-                        onToggleReplies(); true
-                    } else false
-                } else false
+                val code = ev.nativeKeyEvent.keyCode
+                if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                    if (ev.type == KeyEventType.KeyDown) {
+                        if (ev.nativeKeyEvent.repeatCount == 0) {
+                            pressDownMs = System.currentTimeMillis()
+                            longPressFired = false
+                        } else if (!longPressFired && imgTarget.isNotBlank() && (ev.nativeKeyEvent.repeatCount >= 4 || System.currentTimeMillis() - pressDownMs >= 360L)) {
+                            longPressFired = true
+                            onOpenImage(imgTarget)
+                        }
+                        return@onPreviewKeyEvent true
+                    } else if (ev.type == KeyEventType.KeyUp) {
+                        if (!longPressFired) {
+                            if (comment.replyTotal > 0) onToggleReplies()
+                            else if (imgTarget.isNotBlank()) onOpenImage(imgTarget)
+                        }
+                        longPressFired = false
+                        return@onPreviewKeyEvent true
+                    }
+                }
+                false
             }
             .background(if (focused) p.cardFocusedBg else p.cardBg, RoundedCornerShape(12.dp))
-            .border(if (focused) 1.5.dp else 1.dp, if (focused) RiloColors.BorderFocused else p.border, RoundedCornerShape(12.dp))
+            .border(if (focused) 1.8.dp else 1.dp, if (focused) p.focusBorder else p.border, RoundedCornerShape(12.dp))
             .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -339,8 +388,8 @@ private fun RootCommentRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (comment.isTop) CommentBadge("置顶", Color(0x24FFFFFF), textColor = Color.White)
-                    if (comment.isAuthor) CommentBadge("作者", Color(0x24FFFFFF), textColor = Color.White)
+                    if (comment.isTop) CommentBadge("置顶", p.chipBg, textColor = p.textPrimary)
+                    if (comment.isAuthor) CommentBadge("作者", p.chipBg, textColor = p.textPrimary)
                     if (comment.isAuthorDigged) CommentBadge("作者赞过", if (p.isDark) Color(0xFF2B3544) else Color(0xFFE4E6EE), textColor = if (p.isDark) Color.White else p.textSecondary)
                 }
 
@@ -350,14 +399,22 @@ private fun RootCommentRow(
 
                 if (comment.imageThumbUrl.isNotBlank()) {
                     val thumbReq = remember(comment.imageThumbUrl) {
-                        ImageRequest.Builder(ctx).data(comment.imageThumbUrl).size(144, 144).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
+                        ImageRequest.Builder(ctx).data(comment.imageThumbUrl).size(360, 360).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
                     }
-                    AsyncImage(
-                        model = thumbReq,
-                        contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.padding(top = 3.dp).size(68.dp).clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, p.border, RoundedCornerShape(8.dp))
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        AsyncImage(
+                            model = thumbReq,
+                            contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.padding(top = 4.dp).size(136.dp).clip(RoundedCornerShape(10.dp))
+                                .background(p.chipBg)
+                                .border(1.dp, p.border, RoundedCornerShape(10.dp))
+                        )
+                        Text(
+                            if (comment.replyTotal > 0) "长按确认键放大图片" else "按 / 长按确认键放大图片",
+                            color = p.textMuted,
+                            fontSize = 10.sp
+                        )
+                    }
                 }
 
                 Row(
@@ -387,7 +444,7 @@ private fun RootCommentRow(
                 thread?.expanded == true -> "按确认键收起回复 ▲"
                 else -> "按确认键展开 ${comment.replyTotal} 条回复 ▾"
             }
-            Text(hint, color = if (focused) Color.White else p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
+            Text(hint, color = if (focused) p.focusText else p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
         }
     }
 }
@@ -414,14 +471,14 @@ private fun SubReplyRow(reply: CommentItem) {
             Modifier.padding(top = 6.dp)
                 .width(2.dp)
                 .height(34.dp)
-                .background(if (focused) Color(0xB8FFFFFF) else Color(0x33FFFFFF), RoundedCornerShape(1.dp))
+                .background(if (focused) p.focusBorder else p.border, RoundedCornerShape(1.dp))
         )
         Row(
             Modifier.weight(1f)
                 .onFocusChanged { focused = it.isFocused }
                 .focusable()
                 .background(if (focused) p.cardFocusedBg else p.replyBg, RoundedCornerShape(10.dp))
-                .border(if (focused) 1.5.dp else 0.8.dp, if (focused) RiloColors.BorderFocused else p.border, RoundedCornerShape(10.dp))
+                .border(if (focused) 1.8.dp else 0.8.dp, if (focused) p.focusBorder else p.border, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Top
@@ -450,7 +507,7 @@ private fun SubReplyRow(reply: CommentItem) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (reply.isAuthor) CommentBadge("作者", Color(0x24FFFFFF), textColor = Color.White)
+                        if (reply.isAuthor) CommentBadge("作者", p.chipBg, textColor = p.textPrimary)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         HeartVectorIcon(color = p.textMuted, filled = false, size = 10.dp)

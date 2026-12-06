@@ -62,7 +62,7 @@ data class ShortVideoItem(
     val videoUrl: String, val backupUrls: List<String> = emptyList(), val coverUrl: String = "",
     val durationMs: Long = 0L, val width: Int = 1080, val height: Int = 1920,
     val codecLabel: String = "H.264", val resolutionLabel: String = "1080P",
-    val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L,
+    val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L, val shareCount: Long = 0L,
     val isLiked: Boolean = false, val isCollected: Boolean = false,
     val createTimeSec: Long = 0L, val followStatus: Int = 0,
     val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0, val h264FallbackUrl: String = "", val isTop: Boolean = false
@@ -636,6 +636,7 @@ class DouyinFeedApi(
             likeCount = st?.get("digg_count")?.jsonPrimitive?.longOrNull ?: 0L,
             commentCount = st?.get("comment_count")?.jsonPrimitive?.longOrNull ?: 0L,
             collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L,
+            shareCount = st?.get("share_count")?.jsonPrimitive?.longOrNull ?: 0L,
                       createTimeSec = obj["create_time"]?.jsonPrimitive?.longOrNull ?: 0L,
                       followStatus = a?.get("follow_status")?.jsonPrimitive?.intOrNull ?: 0,
             mixId = (obj["mix_info"] as? JsonObject)?.get("mix_id")?.jsonPrimitive?.contentOrNull.orEmpty(),
