@@ -65,7 +65,7 @@ data class ShortVideoItem(
     val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L, val shareCount: Long = 0L,
     val isLiked: Boolean = false, val isCollected: Boolean = false,
     val createTimeSec: Long = 0L, val followStatus: Int = 0,
-    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0, val h264FallbackUrl: String = "", val isTop: Boolean = false
+    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0, val h264FallbackUrl: String = "", val isTop: Boolean = false, val liveRoomId: String = "" 
 )
 
 data class FeedFetchDiagnostic(
@@ -477,7 +477,7 @@ class DouyinFeedApi(
                     .addQueryParameter("globalwid", webid)
                     .addQueryParameter("fresh_type", "0")
                     .addQueryParameter("pull_type", if (safeIdx <= 1) "0" else "2")
-                    .addQueryParameter("count", count.coerceAtLeast(16).toString())
+                    .addQueryParameter("count", count.coerceAtLeast(20).toString())
                     .addQueryParameter("pc_client_type", "1").addQueryParameter("version_code", "170400")
                     .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
                 "GET", null
@@ -623,6 +623,7 @@ class DouyinFeedApi(
             authorName = a?.get("nickname")?.jsonPrimitive?.contentOrNull ?: "抖音创作者",
             authorId = a?.get("sec_uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
             authorAvatarUrl = avatarUrl,
+            liveRoomId = a?.get("room_id_str")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && it != "0" } ?: a?.get("room_id")?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.toString().orEmpty(),
             videoUrl = primaryUrl, backupUrls = allBackups, coverUrl = cover,
             durationMs = v["duration"]?.jsonPrimitive?.longOrNull ?: 0L,
             width = sel.w, height = sel.h, codecLabel = sel.codecLabel,

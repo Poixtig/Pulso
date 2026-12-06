@@ -120,7 +120,7 @@ object AmbientColorExtractor {
     fun sideTintFor(key: String): Color = if (key.isBlank()) tints[0] else tints[abs(key.hashCode()) % tints.size]
 }
 
-enum class PlayContext(val key: String) { FEED("feed"), AUTHOR("author"), MIX("mix") }
+enum class PlayContext(val key: String) { FEED("feed"), AUTHOR("author"), MIX("mix"), SEARCH("search") }
 
 data class FeedScreenState(
     val items: List<ShortVideoItem> = emptyList(),
@@ -154,6 +154,7 @@ data class FeedScreenState(
     val commentReplyThreads: Map<String, com.poixtig.rilo.ui.drawer.ReplyThreadState> = emptyMap(),
     val searchScreenOpen: Boolean = false,
     val liveScreenOpen: Boolean = false,
+    val directLiveRoom: com.poixtig.rilo.data.api.DouyinExploreApi.DouyinLiveRoom? = null,
     val isCheckingUpdate: Boolean = false,
     val infoDialogTitle: String? = null,
     val infoDialogBody: String? = null,
@@ -343,7 +344,11 @@ class FeedViewModel(
         if (resumeMs > 1_500L) showToast("已从 ${formatMs(resumeMs)} 续播")
         if (preferences.settings.value.preloadEnabled) {
             val list = _screenState.value.items
-            val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> list.getOrNull(index + off)?.videoUrl }
+            val nextUrls = buildList {
+                list.getOrNull(index + 1)?.videoUrl?.let { add(it) }
+                list.getOrNull(index + 2)?.videoUrl?.let { add(it) }
+                list.getOrNull(index - 1)?.videoUrl?.let { add(it) }
+            }
             playerHost.prebufferManager.prebufferQueue(nextUrls)
         }
         revealHud()
@@ -547,9 +552,18 @@ class FeedViewModel(
         )
     }
     fun exitSubFeedIfActive(): Boolean {
+        val wasSearch = (_screenState.value.playContext == PlayContext.SEARCH)
         val saved = savedMainItems ?: return false
         val idx = savedMainIndex.coerceIn(0, (saved.size - 1).coerceAtLeast(0))
         savedMainItems = null
+        if (wasSearch) {
+            if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+            _screenState.value = _screenState.value.copy(
+                items = saved, currentIndex = idx, activeSubFeedTitle = null,
+                playContext = PlayContext.FEED, feedError = null, searchScreenOpen = true
+            )
+            return true
+        }
         _screenState.value = _screenState.value.copy(items = saved, currentIndex = idx, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null)
         saved.getOrNull(idx)?.let { playAt(idx, it) }
         showToast("已返回推荐流")
@@ -559,7 +573,14 @@ class FeedViewModel(
         authorAutoLoadJob?.cancel()
         authorAutoLoadJob = null
         val s = _screenState.value
-        val list = orderedList
+        val profAvatar = s.exploreAuthorProfile?.avatarUrl.orEmpty()
+        val profLiveId = s.exploreAuthorProfile?.liveRoomId.orEmpty()
+        val list = if (profAvatar.isNotBlank() || profLiveId.isNotBlank()) {
+            orderedList.map { it.copy(
+                authorAvatarUrl = it.authorAvatarUrl.ifBlank { profAvatar },
+                liveRoomId = it.liveRoomId.ifBlank { profLiveId }
+            ) }
+        } else orderedList
         val target = list.getOrNull(idx) ?: return
         if (savedMainItems == null && s.items.isNotEmpty()) {
             savedMainItems = s.items
@@ -578,7 +599,55 @@ class FeedViewModel(
     }
 
     private fun startAuthorAutoFullLoad(app: com.poixtig.rilo.RiloApp, targetId: String) {
-        // Strictly on-demand pagination: load page 1 on entry, fetch next pages only when scrolling near bottom
+        authorAutoLoadJob?.cancel()
+        val curState = _screenState.value
+        if (!curState.exploreHasMore || curState.exploreIsMix || exploreTargetId != targetId) return
+        _screenState.value = curState.copy(isAutoLoadingExplore = true)
+        authorAutoLoadJob = scope.launch(Dispatchers.IO) {
+            val s = preferences.settings.value
+            var pages = 0
+            val maxItems = 400
+            while (pages < 20 && exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
+                val stNow = _screenState.value
+                if (!stNow.exploreHasMore || stNow.exploreItems.size >= maxItems) break
+                delay(320L)
+                if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
+                val page = runCatching {
+                    com.poixtig.rilo.data.api.DouyinExploreApi.fetchAuthorVideos(
+                        app.httpClient, app.webBridge, app.sessionManager, targetId, exploreNextCursor, s.qualityPref, s.codecPref
+                    )
+                }.getOrNull() ?: break
+                if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
+                if (page.items.isEmpty()) {
+                    com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, _screenState.value.exploreItems, exploreNextCursor, false)
+                    _screenState.value = _screenState.value.copy(exploreHasMore = false)
+                    break
+                }
+                exploreNextCursor = page.nextCursor
+                val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()
+                val fresh = page.items.filter { it.awemeId !in existingIds }
+                if (fresh.isEmpty()) {
+                    com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, _screenState.value.exploreItems, exploreNextCursor, false)
+                    _screenState.value = _screenState.value.copy(exploreHasMore = false)
+                    break
+                }
+                val merged = _screenState.value.exploreItems + fresh
+                val capped = page.hasMore && merged.size >= maxItems
+                com.poixtig.rilo.data.api.RiloExploreCache.putAuthorList(targetId, merged, exploreNextCursor, page.hasMore)
+                _screenState.value = _screenState.value.copy(
+                    exploreItems = merged,
+                    exploreHasMore = page.hasMore,
+                    exploreAutoLoadCapped = capped
+                )
+                pages++
+            }
+            if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
+                val stEnd = _screenState.value
+                val total = stEnd.exploreAuthorProfile?.awemeCount ?: stEnd.exploreItems.size
+                _screenState.value = stEnd.copy(isAutoLoadingExplore = false)
+                RiloDiagnostics.log("Explore", "author_auto_load(${stEnd.exploreItems.size}/$total, capped=${stEnd.exploreAutoLoadCapped}, pages=$pages)")
+            }
+        }
     }
 
     fun openCurrentAuthorVideos(app: com.poixtig.rilo.RiloApp) {
@@ -891,13 +960,72 @@ class FeedViewModel(
         if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
         _screenState.value = _screenState.value.copy(
             isUserPaused = false, hudVisible = false, drawerOpen = false,
-            commentDrawerOpen = false, searchScreenOpen = false, liveScreenOpen = true
+            commentDrawerOpen = false, searchScreenOpen = false, liveScreenOpen = true, directLiveRoom = null
         )
     }
 
+    fun openDirectLiveRoom(app: com.poixtig.rilo.RiloApp, roomId: String, anchorName: String = "", avatarUrl: String = "") {
+        if (roomId.isBlank() || roomId == "0") return
+        showToast("正在连接 @${anchorName.ifBlank { "主播" }} 的直播间...")
+        scope.launch(Dispatchers.IO) {
+            val room = com.poixtig.rilo.data.api.DouyinExploreApi.fetchLiveRoomById(app.httpClient, app.sessionManager, roomId, anchorName, avatarUrl)
+            if (room != null) {
+                if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+                _screenState.value = _screenState.value.copy(
+                    isUserPaused = false, hudVisible = false, drawerOpen = false,
+                    commentDrawerOpen = false, searchScreenOpen = false, exploreTitle = null,
+                    liveScreenOpen = true, directLiveRoom = room
+                )
+            } else {
+                showToast("该主播暂未开播或直播流解析失败")
+            }
+        }
+    }
+
     fun closeLiveScreen() {
-        _screenState.value = _screenState.value.copy(liveScreenOpen = false)
+        _screenState.value = _screenState.value.copy(liveScreenOpen = false, directLiveRoom = null)
         if (!playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+    }
+
+    private val recover403Attempts = mutableMapOf<String, Int>()
+    private var recover403InFlightId: String? = null
+
+    fun recoverExpiredCurrentVideo(app: com.poixtig.rilo.RiloApp) {
+        val st = _screenState.value
+        val cur = st.currentItem ?: return
+        if (recover403InFlightId == cur.awemeId) return
+        val used = recover403Attempts[cur.awemeId] ?: 0
+        if (used >= 2) return
+        recover403Attempts[cur.awemeId] = used + 1
+        recover403InFlightId = cur.awemeId
+        val resumePos = playerHost.positionMs.value.coerceAtLeast(0L)
+        scope.launch(Dispatchers.IO) {
+            try {
+                val s = preferences.settings.value
+                val fresh = com.poixtig.rilo.data.api.DouyinExploreApi.fetchSingleVideoDetail(
+                    app.httpClient, app.webBridge, app.sessionManager, cur.awemeId, s.qualityPref, s.codecPref
+                )
+                if (fresh != null && _screenState.value.currentItem?.awemeId == cur.awemeId) {
+                    val idx = _screenState.value.currentIndex
+                    val mergedItem = cur.copy(
+                        videoUrl = fresh.videoUrl,
+                        backupUrls = fresh.backupUrls,
+                        h264FallbackUrl = fresh.h264FallbackUrl.ifBlank { cur.h264FallbackUrl },
+                        authorAvatarUrl = fresh.authorAvatarUrl.ifBlank { cur.authorAvatarUrl },
+                        commentCount = maxOf(cur.commentCount, fresh.commentCount),
+                        shareCount = maxOf(cur.shareCount, fresh.shareCount)
+                    )
+                    val newList = _screenState.value.items.toMutableList()
+                    if (idx in newList.indices) {
+                        newList[idx] = mergedItem
+                        _screenState.value = _screenState.value.copy(items = newList, feedError = null)
+                        playerHost.playItem(mergedItem, startPositionMs = resumePos)
+                    }
+                }
+            } finally {
+                if (recover403InFlightId == cur.awemeId) recover403InFlightId = null
+            }
+        }
     }
 
     fun playFromSearch(list: List<ShortVideoItem>, index: Int, title: String) {
@@ -907,12 +1035,13 @@ class FeedViewModel(
             savedMainItems = st.items
             savedMainIndex = st.currentIndex
         }
+        val safeIdx = index.coerceIn(0, list.lastIndex)
         _screenState.value = st.copy(
-            searchScreenOpen = false, isUserPaused = false, hudVisible = false,
-            items = list, currentIndex = index.coerceIn(0, list.lastIndex),
-            activeSubFeedTitle = title, playContext = PlayContext.FEED
+            searchScreenOpen = false, isUserPaused = false, hudVisible = true,
+            items = list, currentIndex = safeIdx,
+            activeSubFeedTitle = title, playContext = PlayContext.SEARCH
         )
-        playAt(index.coerceIn(0, list.lastIndex), list[index.coerceIn(0, list.lastIndex)])
+        playAt(safeIdx, list[safeIdx])
     }
 
     fun loadMoreExplore(app: com.poixtig.rilo.RiloApp) {
@@ -1556,20 +1685,24 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Author real avatar (clickable -> Author Profile)
+                    // Author real avatar (clickable -> Author Profile; if LIVE shows #FE2C55 ring + LIVE pill!)
+                    val isCreatorLive = v.liveRoomId.isNotBlank() && v.liveRoomId != "0"
                     var avFocused by remember { mutableStateOf(false) }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Box(
                         Modifier.size(48.dp)
                             .graphicsLayer { val sc = if (avFocused) 1.12f else 1f; scaleX = sc; scaleY = sc }
                             .clip(CircleShape)
                             .background(Color(0xFF222533), CircleShape)
-                            .border(if (avFocused) 2.dp else 1.5.dp, if (avFocused) Color.White else Color(0x55FFFFFF), CircleShape)
+                            .border(if (avFocused) 2.2.dp else if (isCreatorLive) 2.2.dp else 1.5.dp, if (avFocused) Color.White else if (isCreatorLive) RiloColors.CinemaRed else Color(0x55FFFFFF), CircleShape)
                             .onFocusChanged { avFocused = it.isFocused }
                             .focusable()
                             .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                                     val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
-                                    viewModel.openCurrentAuthorVideos(app); true
+                                    if (isCreatorLive) viewModel.openDirectLiveRoom(app, v.liveRoomId, v.authorName, v.authorAvatarUrl)
+                                    else viewModel.openCurrentAuthorVideos(app)
+                                    true
                                 } else false
                             },
                         contentAlignment = Alignment.Center
@@ -1583,6 +1716,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         } else {
                             Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
+                    if (isCreatorLive) {
+                        Box(Modifier.background(RiloColors.CinemaRed, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)) {
+                            Text("直播中", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     }
                     // Native Douyin solid white Like count (zero dark circle backdrop!)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1765,18 +1904,29 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onDismiss = { viewModel.closeCommentDrawer() }
             )
         }
-        if (screenState.liveScreenOpen) {
-            com.poixtig.rilo.ui.live.RiloLiveScreen(onDismiss = { viewModel.closeLiveScreen() })
+        LaunchedEffect(playerState.isHttpStatusError, cur?.awemeId) {
+            if (playerState.isHttpStatusError && cur != null) {
+                val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
+                viewModel.recoverExpiredCurrentVideo(app)
+            }
         }
-        if (screenState.searchScreenOpen) {
-            val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
-            com.poixtig.rilo.ui.search.RiloSearchScreen(
-                qualityPref = settings.qualityPref,
-                codecPref = settings.codecPref,
-                onSelectVideo = { list, idx, title -> viewModel.playFromSearch(list, idx, title) },
-                onSelectAuthor = { secUid, nick -> viewModel.openAuthorById(app, secUid, nick) },
-                onDismiss = { viewModel.closeSearchScreen() }
+        if (screenState.liveScreenOpen) {
+            com.poixtig.rilo.ui.live.RiloLiveScreen(
+                directRoom = screenState.directLiveRoom,
+                onDismiss = { viewModel.closeLiveScreen() }
             )
+        }
+        if (screenState.searchScreenOpen || screenState.playContext == PlayContext.SEARCH) {
+            val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
+            Box(if (screenState.searchScreenOpen) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
+                com.poixtig.rilo.ui.search.RiloSearchScreen(
+                    qualityPref = settings.qualityPref,
+                    codecPref = settings.codecPref,
+                    onSelectVideo = { list, idx, title -> viewModel.playFromSearch(list, idx, title) },
+                    onSelectAuthor = { secUid, nick -> viewModel.openAuthorById(app, secUid, nick) },
+                    onDismiss = { viewModel.closeSearchScreen() }
+                )
+            }
         }
         if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
         if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { ck -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.onQrLoginSuccess(ck, app.webBridge) }, onDismiss = { viewModel.closeQrLogin() })
@@ -1792,7 +1942,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
-        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
+        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onOpenLiveRoom = { rid, nick, av -> viewModel.openDirectLiveRoom(app, rid, nick, av) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
         if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
         screenState.toastMessage?.let { msg ->
             Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xF212151B), RoundedCornerShape(8.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 20.dp, vertical = 10.dp)) {

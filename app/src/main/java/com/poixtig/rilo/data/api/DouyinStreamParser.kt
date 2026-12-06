@@ -171,6 +171,7 @@ object DouyinStreamParser {
         var followers = 0L
         var totalFav = 0L
         var awemeCount = 0
+        var liveRoomId = ""
         var foundUser = false
         JsonReader(java.io.BufferedReader(reader, 16384)).use { r ->
             r.isLenient = true
@@ -190,6 +191,9 @@ object DouyinStreamParser {
                             "aweme_count" -> awemeCount = nextIntSafe(r, 0)
                             "avatar_medium" -> { val u = readFirstUrlFromObj(r); if (u.isNotBlank()) avatar = u }
                             "avatar_thumb" -> { val u = readFirstUrlFromObj(r); if (avatar.isBlank() && u.isNotBlank()) avatar = u }
+                            "avatar_larger" -> { val u = readFirstUrlFromObj(r); if (avatar.isBlank() && u.isNotBlank()) avatar = u }
+                            "room_id_str" -> nextStringSafe(r).takeIf { it.isNotBlank() && it != "0" }?.let { liveRoomId = it }
+                            "room_id" -> { val rid = nextLongSafe(r, 0L); if (rid > 0L && liveRoomId.isBlank()) liveRoomId = rid.toString() }
                             else -> r.skipValue()
                         }
                     }
@@ -198,7 +202,7 @@ object DouyinStreamParser {
             }
             r.endObject()
         }
-        return if (foundUser) AuthorProfileInfo(secUid, nick, sig, followers, totalFav, awemeCount, avatar) else null
+        return if (foundUser) AuthorProfileInfo(secUid, nick, sig, followers, totalFav, awemeCount, avatar, liveRoomId) else null
     }
 
     fun parseAwemeListPage(
@@ -256,6 +260,8 @@ object DouyinStreamParser {
         var isTop = false
         var authorName = "抖音创作者"
         var authorId = ""
+        var authorAvatar = ""
+        var liveRoomId = ""
         var followStatus = 0
         var likeCount = 0L
         var commentCount = 0L
@@ -291,6 +297,11 @@ object DouyinStreamParser {
                             "nickname" -> nextStringSafe(r).takeIf { it.isNotBlank() }?.let { authorName = it }
                             "sec_uid" -> authorId = nextStringSafe(r)
                             "follow_status" -> followStatus = nextIntSafe(r, 0)
+                            "avatar_medium" -> { val u = readFirstUrlFromObj(r); if (u.isNotBlank()) authorAvatar = u }
+                            "avatar_thumb" -> { val u = readFirstUrlFromObj(r); if (authorAvatar.isBlank() && u.isNotBlank()) authorAvatar = u }
+                            "avatar_larger" -> { val u = readFirstUrlFromObj(r); if (authorAvatar.isBlank() && u.isNotBlank()) authorAvatar = u }
+                            "room_id_str" -> nextStringSafe(r).takeIf { it.isNotBlank() && it != "0" }?.let { liveRoomId = it }
+                            "room_id" -> { val rid = nextLongSafe(r, 0L); if (rid > 0L && liveRoomId.isBlank()) liveRoomId = rid.toString() }
                             else -> r.skipValue()
                         }
                     }
@@ -390,7 +401,7 @@ object DouyinStreamParser {
         val allBackups = (nonPrimeUrls + sel.urls + h264Urls).distinct().filter { it != primaryUrl }
 
         return ShortVideoItem(
-            awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId,
+            awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId, authorAvatarUrl = authorAvatar, liveRoomId = liveRoomId,
             videoUrl = primaryUrl, backupUrls = allBackups, coverUrl = coverUrl,
             durationMs = durationMs, width = sel.w, height = sel.h, codecLabel = sel.codecLabel,
             resolutionLabel = when {

@@ -119,7 +119,7 @@ class ThreeLayerDedupEngine(
                     channel = fetchChannel,
                     refreshIndex = fetchIdx,
                     cursor = followCursor,
-                    count = 16,
+                    count = 20,
                     qualityPref = settings.qualityPref,
                     codecPref = settings.codecPref
                 )
@@ -180,10 +180,22 @@ class ThreeLayerDedupEngine(
         )
         RiloDiagnostics.log("Dedup", "ch=${channel.key} idx=$currentIndex raw=$totalRaw uniq=${collected.size} vSkip=$landscapeSkipped dup=$dupRate% tries=$attempts")
         if (channel == FeedChannel.RECOMMEND && !settings.landscapeOnly && collected.size > 1) {
-            // Prioritize vertical short videos first (natural Douyin portrait experience)
+            // Strong vertical-first Douyin experience: prioritize portrait videos & cap landscape to <= 20%
             val vertical = collected.filter { it.height >= it.width }
             val horizontal = collected.filter { it.width > it.height }
-            return vertical + horizontal
+            if (vertical.isNotEmpty()) {
+                val maxHoriz = maxOf(1, vertical.size / 4)
+                val keptHoriz = horizontal.sortedByDescending { it.likeCount }.take(maxHoriz)
+                val merged = ArrayList<ShortVideoItem>(vertical.size + keptHoriz.size)
+                var hi = 0
+                vertical.forEachIndexed { idx, v ->
+                    merged.add(v)
+                    if ((idx + 1) % 4 == 0 && hi < keptHoriz.size) merged.add(keptHoriz[hi++])
+                }
+                while (hi < keptHoriz.size) merged.add(keptHoriz[hi++])
+                return merged
+            }
+            return horizontal
         }
         return collected
     }

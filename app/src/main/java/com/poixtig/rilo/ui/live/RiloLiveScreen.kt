@@ -62,11 +62,23 @@ import kotlinx.coroutines.launch
 @kotlin.OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun RiloLiveScreen(
+    directRoom: DouyinExploreApi.DouyinLiveRoom? = null,
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
     val app = remember(ctx) { ctx.applicationContext as RiloApp }
     val scope = rememberCoroutineScope()
+
+    if (directRoom != null) {
+        BackHandler(enabled = true) { onDismiss() }
+        DouyinLivePlayerOverlay(
+            app = app,
+            rooms = listOf(directRoom),
+            initialIdx = 0,
+            onExit = onDismiss
+        )
+        return
+    }
 
     var rooms by remember { mutableStateOf<List<DouyinExploreApi.DouyinLiveRoom>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -281,8 +293,12 @@ private fun LiveRoomCard(room: DouyinExploreApi.DouyinLiveRoom, modifier: Modifi
     val ctx = LocalContext.current
     var f by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(if (f) 1.04f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "lr_sc")
-    val imgReq = remember(room.coverUrl) {
-        ImageRequest.Builder(ctx).data(room.coverUrl).size(360, 202).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+    val coverSrc = room.coverUrl.ifBlank { room.avatarUrl }
+    val imgReq = remember(coverSrc) {
+        ImageRequest.Builder(ctx).data(coverSrc)
+            .setHeader("Referer", "https://live.douyin.com/")
+            .setHeader("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+            .size(320, 180).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
     }
     Column(
         modifier

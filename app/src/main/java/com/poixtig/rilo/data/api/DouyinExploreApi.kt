@@ -18,7 +18,8 @@ data class AuthorProfileInfo(
     val followerCount: Long = 0L,
     val totalFavorited: Long = 0L,
     val awemeCount: Int = 0,
-    val avatarUrl: String = ""
+    val avatarUrl: String = "",
+    val liveRoomId: String = ""
 )
 
 data class ExplorePageResult(
@@ -887,8 +888,8 @@ object DouyinExploreApi {
         val msToken = sessionManager.resolveMsToken(ck)
         val verifyFp = DouyinWebSign.pickVerifyFp(ck)
 
-        // Source 1 (Primary): live.douyin.com SSR HTML initial rooms (multi-pass unescaped) + handshake cookies
-        for ((tag, pageUrl) in listOf("live_ssr_home" to "https://live.douyin.com/", "live_ssr_game" to "https://live.douyin.com/categorynew/4_103")) {
+        // Source 1 (Primary): fast live.douyin.com category SSR pages (skip slow 0-room home)
+        for ((tag, pageUrl) in listOf("live_ssr_game" to "https://live.douyin.com/categorynew/4_103", "live_ssr_ent" to "https://live.douyin.com/categorynew/4_105")) {
             runCatching {
                 val ssrReq = okhttp3.Request.Builder().url(pageUrl)
                     .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
@@ -1105,4 +1106,101 @@ object DouyinExploreApi {
             SearchUsersResult(emptyList(), errorHint = "搜索网络异常")
         }
     }
+
+    /** Single-video detail refresh for silent HTTP 403 expired URL recovery (never clears feed pool!) */
+    suspend fun fetchSingleVideoDetail(
+        httpClient: OkHttpClient,
+        webBridge: DouyinWebBridge,
+        sessionManager: DouyinSessionManager,
+        awemeId: String,
+        qPref: VideoQualityPref = VideoQualityPref.AUTO,
+        cPref: VideoCodecPref = VideoCodecPref.AUTO
+    ): ShortVideoItem? = withContext(Dispatchers.IO) {
+        if (awemeId.isBlank()) return@withContext null
+        val t0 = System.currentTimeMillis()
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val webid = sessionManager.getOrCreateWebId()
+        val msToken = sessionManager.resolveMsToken(ck)
+        val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+        val uifid = DouyinWebSign.extractCookieValue(ck, "UIFID") ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
+        val path = "/aweme/v1/web/aweme/detail/"
+        val pairs = commonPairs(webid, msToken, verifyFp).apply {
+            add("aweme_id" to awemeId)
+        }
+        val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
+        else DouyinWebSign.signUnprotectedUrl(path, pairs)
+        val referer = "${DouyinEndpoints.baseOrigin()}/video/$awemeId"
+        val req = buildOkHttpRequest(signed.fullUrl, ck, referer, TAG_EXPLORE, signed.extraHeaders)
+        val nativeItem = runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                parseSingleDetailJson(body, qPref, cPref)
+            }
+        }.getOrNull()
+        if (nativeItem != null) {
+            RiloDiagnostics.log("Player", "403 recover ok native aweme=${awemeId.takeLast(6)} dt=${System.currentTimeMillis() - t0}ms")
+            return@withContext nativeItem
+        }
+        val rel = "$path?${DouyinWebSign.encodePairs(pairs)}"
+        val wvBody = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+            runCatching { webBridge.signedFetch(rel, "GET", null, ck) }.getOrNull()
+        }.orEmpty()
+        val wvItem = parseSingleDetailJson(wvBody, qPref, cPref)
+        RiloDiagnostics.log("Player", "403 recover ${if (wvItem != null) "ok" else "fail"} webview aweme=${awemeId.takeLast(6)} dt=${System.currentTimeMillis() - t0}ms")
+        wvItem
+    }
+
+    private fun parseSingleDetailJson(body: String, qPref: VideoQualityPref, cPref: VideoCodecPref): ShortVideoItem? {
+        if (body.length < 40) return null
+        return runCatching {
+            val root = org.json.JSONObject(body)
+            val detail = root.optJSONObject("aweme_detail") ?: return@runCatching null
+            val wrapped = "{\"status_code\":0,\"aweme_list\":[${detail}]}"
+            DouyinStreamParser.parseAwemeListPage(java.io.StringReader(wrapped), qPref, cPref, "max_cursor").items.firstOrNull()
+        }.getOrNull()
+    }
+
+    /** Direct live room lookup by roomId for "Creator is LIVE" one-click jump */
+    suspend fun fetchLiveRoomById(
+        httpClient: OkHttpClient,
+        sessionManager: DouyinSessionManager,
+        roomId: String,
+        fallbackName: String = "",
+        fallbackAvatar: String = ""
+    ): DouyinLiveRoom? = withContext(Dispatchers.IO) {
+        if (roomId.isBlank() || roomId == "0") return@withContext null
+        val t0 = System.currentTimeMillis()
+        val ck = sessionManager.buildEffectiveCookieHeader()
+        val urls = listOf(
+            "https://live.douyin.com/webcast/room/web/enter/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&enter_from=web_live&room_id=$roomId",
+            "https://live.douyin.com/$roomId"
+        )
+        for (url in urls) {
+            val req = okhttp3.Request.Builder().url(url)
+                .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                .header("Referer", "https://live.douyin.com/")
+                .apply { if (ck.isNotBlank()) header("Cookie", ck) }
+                .get().build()
+            val found = runCatching {
+                httpClient.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful || body.isBlank()) return@use null
+                    val rooms = if (url.contains("enter")) parseLiveRoomsJson(body).ifEmpty { parseLiveRoomsFromArbitraryJson(unescapeMultiPass(body)) }
+                    else extractLiveRoomsFromSsrHtml(body)
+                    rooms.firstOrNull()
+                }
+            }.getOrNull()
+            if (found != null) {
+                RiloDiagnostics.log("Live", "direct room ok id=$roomId dt=${System.currentTimeMillis() - t0}ms")
+                return@withContext found.copy(
+                    anchorName = found.anchorName.ifBlank { fallbackName.ifBlank { "抖音主播" } },
+                    avatarUrl = found.avatarUrl.ifBlank { fallbackAvatar }
+                )
+            }
+        }
+        RiloDiagnostics.log("Live", "direct room fail id=$roomId dt=${System.currentTimeMillis() - t0}ms")
+        null
+    }
+
 }

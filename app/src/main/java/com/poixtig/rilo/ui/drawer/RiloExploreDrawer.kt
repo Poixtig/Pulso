@@ -113,6 +113,7 @@ fun RiloExploreDrawer(
     onSelect: (List<ShortVideoItem>, Int) -> Unit,
     onLoadMore: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onOpenLiveRoom: ((String, String, String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler(enabled = true) { onDismiss() }
@@ -192,10 +193,11 @@ fun RiloExploreDrawer(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (!isMixMode) {
+                        val authorIsLive = !authorProfile?.liveRoomId.isNullOrBlank() && authorProfile?.liveRoomId != "0"
                         Box(
                             modifier = Modifier.size(52.dp).clip(CircleShape)
                                 .background(Color(0xFF202532))
-                                .border(1.5.dp, Color(0x44FFFFFF), CircleShape),
+                                .border(if (authorIsLive) 2.5.dp else 1.5.dp, if (authorIsLive) RiloColors.CinemaRed else Color(0x44FFFFFF), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             val av = authorProfile?.avatarUrl.orEmpty()
@@ -221,11 +223,10 @@ fun RiloExploreDrawer(
                         if (!isMixMode) {
                             val totalCnt = authorProfile?.awemeCount ?: 0
                             val loadStatus = when {
-                                isAutoLoading && totalCnt > 0 -> "加载中 ${items.size}/$totalCnt"
-                                isAutoLoading -> "加载中 ${items.size} 条..."
-                                isAutoLoadCapped && totalCnt > items.size -> "已加载 ${items.size}/$totalCnt 条（最热/最早基于已加载作品）"
-                                isAutoLoadCapped && hasMore -> "已加载 ${items.size} 条（向下滚可继续加载）"
-                                !hasMore && items.isNotEmpty() -> "共 ${items.size} 个作品"
+                                isAutoLoading && totalCnt > 0 -> "共 $totalCnt 个作品 · 已加载 ${items.size}/$totalCnt..."
+                                isAutoLoading -> "已自动加载 ${items.size} 个作品..."
+                                !hasMore && items.isNotEmpty() -> "共 ${maxOf(totalCnt, items.size)} 个作品 · 已全部加载"
+                                totalCnt > items.size -> "共 $totalCnt 个作品 · 已加载 ${items.size}/$totalCnt"
                                 items.isNotEmpty() -> "已加载 ${items.size} 个作品"
                                 else -> "正在同步作者作品..."
                             }
@@ -260,6 +261,12 @@ fun RiloExploreDrawer(
                 } else if (!isMixMode && displayItems.isNotEmpty()) {
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val liveRid = authorProfile?.liveRoomId.orEmpty()
+                            if (liveRid.isNotBlank() && liveRid != "0" && onOpenLiveRoom != null) {
+                                HeaderActionPill("直播中 · 进入", selected = true) {
+                                    onOpenLiveRoom(liveRid, authorProfile?.nickname.orEmpty(), authorProfile?.avatarUrl.orEmpty())
+                                }
+                            }
                             AuthorSortMode.entries.forEachIndexed { idx, mode ->
                                 HeaderActionPill(
                                     label = mode.label,

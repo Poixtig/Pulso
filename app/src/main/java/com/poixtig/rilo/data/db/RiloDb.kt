@@ -42,14 +42,20 @@ data class CachedFeedEntity(
     @ColumnInfo(name = "resolution_label") val resolutionLabel: String,
     @ColumnInfo(name = "like_count") val likeCount: Long,
     @ColumnInfo(name = "collect_count") val collectCount: Long,
-    @ColumnInfo(name = "create_time_sec") val createTimeSec: Long = 0L
+    @ColumnInfo(name = "create_time_sec") val createTimeSec: Long = 0L,
+    @ColumnInfo(name = "author_avatar_url") val authorAvatarUrl: String = "",
+    @ColumnInfo(name = "comment_count") val commentCount: Long = 0L,
+    @ColumnInfo(name = "share_count") val shareCount: Long = 0L,
+    @ColumnInfo(name = "live_room_id") val liveRoomId: String = ""
 ) {
     fun toDomain(): ShortVideoItem = ShortVideoItem(
         awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId,
+        authorAvatarUrl = authorAvatarUrl,
         videoUrl = videoUrl, coverUrl = coverUrl, durationMs = durationMs,
         width = width, height = height, codecLabel = codecLabel,
-        resolutionLabel = resolutionLabel, likeCount = likeCount, collectCount = collectCount,
-        createTimeSec = createTimeSec
+        resolutionLabel = resolutionLabel, likeCount = likeCount, commentCount = commentCount,
+        collectCount = collectCount, shareCount = shareCount,
+        createTimeSec = createTimeSec, liveRoomId = liveRoomId
     )
     companion object {
         fun fromDomain(item: ShortVideoItem, channel: String, nowMs: Long) = CachedFeedEntity(
@@ -58,7 +64,9 @@ data class CachedFeedEntity(
             coverUrl = item.coverUrl, durationMs = item.durationMs, width = item.width,
             height = item.height, codecLabel = item.codecLabel,
             resolutionLabel = item.resolutionLabel, likeCount = item.likeCount,
-            collectCount = item.collectCount, createTimeSec = item.createTimeSec
+            collectCount = item.collectCount, createTimeSec = item.createTimeSec,
+            authorAvatarUrl = item.authorAvatarUrl, commentCount = item.commentCount,
+            shareCount = item.shareCount, liveRoomId = item.liveRoomId
         )
     }
 }
@@ -91,7 +99,7 @@ interface CachedFeedDao {
     suspend fun clearAll(): Int
 }
 
-@Database(entities = [WatchedAwemeEntity::class, CachedFeedEntity::class], version = 3, exportSchema = false)
+@Database(entities = [WatchedAwemeEntity::class, CachedFeedEntity::class], version = 4, exportSchema = false)
 abstract class RiloDatabase : RoomDatabase() {
     abstract fun watchedAwemeDao(): WatchedAwemeDao
     abstract fun cachedFeedDao(): CachedFeedDao
@@ -111,9 +119,18 @@ abstract class RiloDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `cached_feed_queue` ADD COLUMN `author_avatar_url` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_feed_queue` ADD COLUMN `comment_count` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `cached_feed_queue` ADD COLUMN `share_count` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `cached_feed_queue` ADD COLUMN `live_room_id` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): RiloDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, RiloDatabase::class.java, "rilo_dedup.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { instance = it }
         }
     }
