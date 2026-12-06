@@ -151,7 +151,7 @@ fun RiloCommentDrawer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(8.dp).background(p.douyinRed, CircleShape))
+                    Box(Modifier.size(6.dp).background(Color(0xADFFFFFF), CircleShape))
                     Text(
                         text = if (totalCount > 0L) "全部评论 (${formatCommentNum(totalCount)})" else "全部评论",
                         color = p.textPrimary,
@@ -185,7 +185,7 @@ fun RiloCommentDrawer(
                                     .onFocusChanged { rf = it.isFocused }
                                     .focusable()
                                     .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                                             onRetry(); true
                                         } else false
                                     }
@@ -303,7 +303,7 @@ private fun RootCommentRow(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                     if (comment.imageFullUrl.isNotBlank() && comment.replyTotal <= 0) {
                         onOpenImage(comment.imageFullUrl); true
                     } else if (comment.replyTotal > 0) {
@@ -312,7 +312,7 @@ private fun RootCommentRow(
                 } else false
             }
             .background(if (focused) p.cardFocusedBg else p.cardBg, RoundedCornerShape(12.dp))
-            .border(if (focused) 1.5.dp else 1.dp, if (focused) p.douyinRed else p.border, RoundedCornerShape(12.dp))
+            .border(if (focused) 1.5.dp else 1.dp, if (focused) RiloColors.BorderFocused else p.border, RoundedCornerShape(12.dp))
             .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -338,8 +338,8 @@ private fun RootCommentRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (comment.isTop) CommentBadge("置顶", p.douyinRed)
-                    if (comment.isAuthor) CommentBadge("作者", p.douyinRed)
+                    if (comment.isTop) CommentBadge("置顶", Color(0x24FFFFFF), textColor = Color.White)
+                    if (comment.isAuthor) CommentBadge("作者", Color(0x24FFFFFF), textColor = Color.White)
                     if (comment.isAuthorDigged) CommentBadge("作者赞过", if (p.isDark) Color(0xFF2B3544) else Color(0xFFE4E6EE), textColor = if (p.isDark) Color.White else p.textSecondary)
                 }
 
@@ -386,7 +386,7 @@ private fun RootCommentRow(
                 thread?.expanded == true -> "按确认键收起回复 ▲"
                 else -> "按确认键展开 ${comment.replyTotal} 条回复 ▾"
             }
-            Text(hint, color = p.douyinRed, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
+            Text(hint, color = if (focused) Color.White else p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
         }
     }
 }
@@ -413,14 +413,14 @@ private fun SubReplyRow(reply: CommentItem) {
             Modifier.padding(top = 6.dp)
                 .width(2.dp)
                 .height(34.dp)
-                .background(if (focused) p.douyinRed else p.douyinRed.copy(alpha = 0.35f), RoundedCornerShape(1.dp))
+                .background(if (focused) Color(0xB8FFFFFF) else Color(0x33FFFFFF), RoundedCornerShape(1.dp))
         )
         Row(
             Modifier.weight(1f)
                 .onFocusChanged { focused = it.isFocused }
                 .focusable()
                 .background(if (focused) p.cardFocusedBg else p.replyBg, RoundedCornerShape(10.dp))
-                .border(if (focused) 1.5.dp else 0.8.dp, if (focused) p.douyinRed else p.border, RoundedCornerShape(10.dp))
+                .border(if (focused) 1.5.dp else 0.8.dp, if (focused) RiloColors.BorderFocused else p.border, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Top
@@ -449,7 +449,7 @@ private fun SubReplyRow(reply: CommentItem) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (reply.isAuthor) CommentBadge("作者", p.douyinRed)
+                        if (reply.isAuthor) CommentBadge("作者", Color(0x24FFFFFF), textColor = Color.White)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         HeartVectorIcon(color = p.textMuted, filled = false, size = 10.dp)
@@ -503,7 +503,7 @@ private fun ReplyActionChip(label: String, onClick: () -> Unit) {
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                     onClick(); true
                 } else false
             }

@@ -301,8 +301,8 @@ private fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = M
     Box(
         modifier = modifier.graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
-            .background(when { focused -> LocalRiloPalette.current.focusFill; selected -> RiloColors.CinemaRed.copy(alpha = 0.25f); else -> LocalRiloPalette.current.chipBg }, RoundedCornerShape(12.dp))
-            .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) RiloColors.CinemaRed else LocalRiloPalette.current.border, RoundedCornerShape(12.dp))
+            .background(when { focused -> RiloColors.ItemFocused; selected -> RiloColors.ItemSelected; else -> LocalRiloPalette.current.chipBg }, RoundedCornerShape(12.dp))
+            .border(if (focused) 1.5.dp else 1.dp, if (focused) RiloColors.BorderFocused else if (selected) Color(0x44FFFFFF) else LocalRiloPalette.current.border, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
@@ -317,7 +317,7 @@ private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.72f, Spring.StiffnessMedium), label = "cat_scale")
     val fg = if (focused) LocalRiloPalette.current.focusText else LocalRiloPalette.current.textPrimary
-    val subFg = if (focused) Color(0xFF454C59) else LocalRiloPalette.current.textMuted
+    val subFg = if (focused) RiloColors.TextSecondary else LocalRiloPalette.current.textMuted
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 12.dp else 0.dp, RoundedCornerShape(14.dp))
@@ -327,7 +327,7 @@ private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (selected) { Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape)); Spacer(Modifier.width(8.dp)) }
+        if (selected) { Box(Modifier.size(5.dp).background(Color.White, CircleShape)); Spacer(Modifier.width(8.dp)) }
         CategoryVectorIcon(category.id, if (focused) LocalRiloPalette.current.focusText else if (selected) LocalRiloPalette.current.textPrimary else LocalRiloPalette.current.textSecondary, 20.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -343,14 +343,14 @@ private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected
 private fun DrawerRow(title: String, value: String, highlighted: Boolean = false, modifier: Modifier = Modifier, onStepLeft: (() -> Unit)? = null, onStepRight: (() -> Unit)? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.72f, Spring.StiffnessMedium), label = "row_scale")
-    val bg = when { focused -> LocalRiloPalette.current.focusFill; highlighted -> RiloColors.CinemaRed.copy(alpha = 0.22f); else -> LocalRiloPalette.current.chipBg }
+    val bg = when { focused -> RiloColors.ItemFocused; highlighted -> RiloColors.ItemSelected; else -> LocalRiloPalette.current.chipBg }
     val fg = if (focused) LocalRiloPalette.current.focusText else LocalRiloPalette.current.textPrimary
-    val valFg = if (focused) Color(0xFF454C59) else LocalRiloPalette.current.textSecondary
+    val valFg = if (focused) Color.White else LocalRiloPalette.current.textSecondary
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 12.dp else 0.dp, RoundedCornerShape(14.dp))
             .background(bg, RoundedCornerShape(14.dp))
-            .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (highlighted) RiloColors.CinemaRed else LocalRiloPalette.current.border, RoundedCornerShape(14.dp))
+            .border(if (focused) 1.5.dp else 1.dp, if (focused) RiloColors.BorderFocused else if (highlighted) Color(0x44FFFFFF) else LocalRiloPalette.current.border, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) when (ev.nativeKeyEvent.keyCode) {

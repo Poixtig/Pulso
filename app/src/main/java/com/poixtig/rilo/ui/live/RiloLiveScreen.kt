@@ -78,10 +78,17 @@ fun RiloLiveScreen(
 
     LaunchedEffect(refreshNonce) {
         loading = true; errorMsg = null
-        val list = DouyinExploreApi.fetchLiveRooms(app.httpClient, app.sessionManager, offset = 0)
+        val list = try {
+            kotlinx.coroutines.withTimeoutOrNull(14_000L) {
+                DouyinExploreApi.fetchLiveRooms(app.httpClient, app.sessionManager, app.webBridge, offset = 0)
+            } ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            loading = false
+        }
         rooms = list
-        if (list.isEmpty()) errorMsg = "暂未拉取到正在直播的房间，请按刷新重试"
-        loading = false
+        if (list.isEmpty()) errorMsg = "暂未拉取到正在直播的房间（请检查网络或按刷新重试）"
         delay(60)
         if (list.isNotEmpty()) runCatching { firstCardFocus.requestFocus() }
         else runCatching { retryFocus.requestFocus() }
@@ -191,13 +198,14 @@ private fun DouyinLivePlayerOverlay(
                 buffering = (state == Player.STATE_BUFFERING)
             }
             override fun onPlayerError(error: PlaybackException) {
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Live", "player err code=${error.errorCodeName} backup=$backupIdx msg=${error.message?.take(60)}")
                 val r = rooms.getOrNull(curIdx)
                 if (r != null && backupIdx < r.backupUrls.size) {
                     backupIdx++
                     startRoom(r, backupIdx)
                 } else {
                     buffering = false
-                    errText = "直播流连接失败，按上下键切换其他直播间"
+                    errText = "直播流连接失败（${error.errorCodeName}），按上下键切换其他直播间"
                 }
             }
         }
@@ -280,7 +288,7 @@ private fun LiveRoomCard(room: DouyinExploreApi.DouyinLiveRoom, modifier: Modifi
         modifier
             .graphicsLayer { scaleX = sc; scaleY = sc }
             .background(if (f) Color(0xFF25293A) else Color(0xFF1D202E), RoundedCornerShape(12.dp))
-            .border(if (f) 2.2.dp else 1.dp, if (f) RiloColors.CinemaRed else Color(0x22FFFFFF), RoundedCornerShape(12.dp))
+            .border(if (f) 1.8.dp else 1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(12.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
@@ -308,7 +316,7 @@ private fun LiveActionPill(label: String, modifier: Modifier = Modifier, onClick
     var f by remember { mutableStateOf(false) }
     Box(
         modifier
-            .background(if (f) RiloColors.CinemaRed else Color(0xFF232736), RoundedCornerShape(999.dp))
+            .background(if (f) RiloColors.ItemFocused else Color(0xFF222430), RoundedCornerShape(999.dp))
             .border(1.5.dp, if (f) Color.White else Color(0x28FFFFFF), RoundedCornerShape(999.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()

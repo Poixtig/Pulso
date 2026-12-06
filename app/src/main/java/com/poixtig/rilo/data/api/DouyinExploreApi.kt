@@ -129,7 +129,8 @@ object DouyinExploreApi {
         val pairs = commonPairs(webid, msToken, verifyFp)
         pairs.add("format" to "json")
         pairs.add("item_id" to awemeId)
-        pairs.add("duration" to durationMs.coerceAtLeast(10_000L).toString())
+        val safeDur = if (durationMs > 0L) durationMs else 60_000L
+        pairs.add("duration" to safeDur.toString())
         pairs.add("start_time" to startMs.coerceAtLeast(0L).toString())
         pairs.add("end_time" to endMs.coerceAtLeast(startMs + 1_000L).toString())
         val signed = DouyinWebSign.signUnprotectedUrl("/aweme/v1/web/danmaku/get_v2/", pairs)
@@ -692,69 +693,126 @@ object DouyinExploreApi {
         val backupUrls: List<String> = emptyList()
     )
 
+    private fun parseLiveRoomsJson(raw: String): List<DouyinLiveRoom> {
+        if (raw.isBlank()) return emptyList()
+        val root = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return emptyList()
+        val dataObj = root.optJSONObject("data")
+        val arr = dataObj?.optJSONArray("data")
+            ?: root.optJSONArray("data")
+            ?: dataObj?.optJSONArray("rooms")
+            ?: return emptyList()
+        val out = ArrayList<DouyinLiveRoom>(arr.length())
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val room = item.optJSONObject("room") ?: item
+            val rid = room.optString("id_str").ifBlank { room.optLong("id", 0L).toString() }
+            if (rid.isBlank() || rid == "0") continue
+            val sUrlObj = room.optJSONObject("stream_url")
+            val hlsMap = sUrlObj?.optJSONObject("hls_pull_url_map")
+            val flvMap = sUrlObj?.optJSONObject("flv_pull_url")
+            val cands = buildList {
+                for (k in listOf("FULL_HD1", "HD1", "SD1", "SD2")) {
+                    hlsMap?.optString(k)?.takeIf { it.startsWith("http") }?.let { add(it) }
+                }
+                sUrlObj?.optString("hls_pull_url")?.takeIf { it.startsWith("http") }?.let { add(it) }
+                for (k in listOf("FULL_HD1", "HD1", "SD1", "SD2")) {
+                    flvMap?.optString(k)?.takeIf { it.startsWith("http") }?.let { add(it) }
+                }
+                // Parse nested live_core_sdk_data.pull_data.stream_data JSON if present
+                val sdRaw = sUrlObj?.optJSONObject("live_core_sdk_data")
+                    ?.optJSONObject("pull_data")
+                    ?.optString("stream_data")
+                if (!sdRaw.isNullOrBlank()) {
+                    runCatching {
+                        val sdJson = org.json.JSONObject(sdRaw).optJSONObject("data")
+                        for (q in listOf("origin", "uhd", "hd", "sd", "ld")) {
+                            val mainObj = sdJson?.optJSONObject(q)?.optJSONObject("main") ?: continue
+                            mainObj.optString("hls").takeIf { it.startsWith("http") }?.let { add(it) }
+                            mainObj.optString("flv").takeIf { it.startsWith("http") }?.let { add(it) }
+                        }
+                    }
+                }
+            }.distinct()
+            if (cands.isEmpty()) continue
+            val owner = room.optJSONObject("owner")
+            val cover = room.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0).orEmpty()
+            val avatar = owner?.optJSONObject("avatar_thumb")?.optJSONArray("url_list")?.optString(0).orEmpty()
+            val stats = room.optJSONObject("room_view_stats")?.optString("display_short")
+                ?: room.optLong("user_count", 0L).takeIf { it > 0L }?.toString()
+                ?: ""
+            out.add(
+                DouyinLiveRoom(
+                    roomId = rid,
+                    title = room.optString("title").ifBlank { owner?.optString("nickname").orEmpty().ifBlank { "抖音直播间" } },
+                    anchorName = owner?.optString("nickname").orEmpty().ifBlank { "主播" },
+                    anchorAvatar = avatar,
+                    coverUrl = cover,
+                    viewerText = stats,
+                    streamUrl = cands.first(),
+                    backupUrls = cands.drop(1)
+                )
+            )
+        }
+        return out
+    }
+
     suspend fun fetchLiveRooms(
         httpClient: OkHttpClient,
         sessionManager: DouyinSessionManager,
+        webBridge: DouyinWebBridge? = null,
         offset: Int = 0
     ): List<DouyinLiveRoom> = withContext(Dispatchers.IO) {
-        val ck = sessionManager.buildEffectiveCookieHeader()
-        val urls = listOf(
-            "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=720&partition_type=4&req_from=2",
-            "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=1&partition_type=4&req_from=2"
+        val t0 = System.currentTimeMillis()
+        var ck = sessionManager.buildEffectiveCookieHeader()
+        // Lightweight live.douyin.com handshake to pick up __ac_nonce / ttwid if needed
+        if (!ck.contains("__ac_nonce=")) {
+            runCatching {
+                val hReq = okhttp3.Request.Builder().url("https://live.douyin.com/")
+                    .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                    .get().build()
+                httpClient.newCall(hReq).execute().use { resp ->
+                    val setCookies = resp.headers("Set-Cookie").mapNotNull { it.substringBefore(";").trim().takeIf { p -> p.contains("=") } }
+                    if (setCookies.isNotEmpty()) {
+                        ck = if (ck.isBlank()) setCookies.joinToString("; ") else "$ck; ${setCookies.joinToString("; ")}"
+                    }
+                }
+            }
+        }
+        val endpoints = listOf(
+            "partition_720" to "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=720&partition_type=4&req_from=2",
+            "partition_1" to "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=1&partition_type=4&req_from=2",
+            "partition_2" to "https://live.douyin.com/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=2&partition_type=4&req_from=2",
+            "web_feed" to "https://live.douyin.com/webcast/web/feed/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&channel_id=94&sub_channel_id=1&count=20"
         )
-        for (url in urls) {
+        for ((tag, url) in endpoints) {
             val req = okhttp3.Request.Builder().url(url)
                 .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
                 .header("Referer", "https://live.douyin.com/")
+                .header("Origin", "https://live.douyin.com")
                 .header("Accept", "application/json, text/plain, */*")
                 .apply { if (ck.isNotBlank()) header("Cookie", ck) }
                 .get().build()
-            val parsed = runCatching {
+            val result = runCatching {
                 httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use emptyList<DouyinLiveRoom>()
-                    val root = org.json.JSONObject(resp.body?.string().orEmpty())
-                    val arr = root.optJSONObject("data")?.optJSONArray("data") ?: return@use emptyList<DouyinLiveRoom>()
-                    val out = ArrayList<DouyinLiveRoom>(arr.length())
-                    for (i in 0 until arr.length()) {
-                        val item = arr.optJSONObject(i) ?: continue
-                        val room = item.optJSONObject("room") ?: item
-                        val rid = room.optString("id_str").ifBlank { room.optLong("id", 0L).toString() }
-                        if (rid.isBlank() || rid == "0") continue
-                        val sUrlObj = room.optJSONObject("stream_url")
-                        val hlsMap = sUrlObj?.optJSONObject("hls_pull_url_map")
-                        val flvMap = sUrlObj?.optJSONObject("flv_pull_url")
-                        val cands = buildList {
-                            for (k in listOf("FULL_HD1", "HD1", "SD1", "SD2")) {
-                                hlsMap?.optString(k)?.takeIf { it.startsWith("http") }?.let { add(it) }
-                            }
-                            sUrlObj?.optString("hls_pull_url")?.takeIf { it.startsWith("http") }?.let { add(it) }
-                            for (k in listOf("FULL_HD1", "HD1", "SD1")) {
-                                flvMap?.optString(k)?.takeIf { it.startsWith("http") }?.let { add(it) }
-                            }
-                        }.distinct()
-                        if (cands.isEmpty()) continue
-                        val owner = room.optJSONObject("owner")
-                        val cover = room.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0).orEmpty()
-                        val avatar = owner?.optJSONObject("avatar_thumb")?.optJSONArray("url_list")?.optString(0).orEmpty()
-                        val stats = room.optJSONObject("room_view_stats")?.optString("display_short").orEmpty()
-                            .ifBlank { room.optString("user_count_str") }
-                            .ifBlank { room.optLong("user_count", 0L).takeIf { it > 0L }?.toString().orEmpty() }
-                        out.add(DouyinLiveRoom(
-                            roomId = rid,
-                            title = room.optString("title").ifBlank { "${owner?.optString("nickname").orEmpty()} 的直播间" },
-                            anchorName = owner?.optString("nickname").orEmpty().ifBlank { "抖音主播" },
-                            avatarUrl = avatar,
-                            coverUrl = cover.ifBlank { avatar },
-                            userCountStr = stats.ifBlank { "直播中" },
-                            streamUrl = cands.first(),
-                            backupUrls = cands.drop(1)
-                        ))
-                    }
-                    RiloDiagnostics.log("Live", "Fetched Douyin live rooms count=${out.size} offset=$offset")
-                    out
+                    val body = resp.body?.string().orEmpty()
+                    val rooms = if (resp.isSuccessful) parseLiveRoomsJson(body) else emptyList()
+                    RiloDiagnostics.log("Live", "fetch src=$tag http=${resp.code} len=${body.length} rooms=${rooms.size} dt=${System.currentTimeMillis() - t0}ms")
+                    rooms
                 }
+            }.onFailure { e ->
+                RiloDiagnostics.log("Live", "fetch src=$tag err=${e.javaClass.simpleName}: ${e.message?.take(50)}")
             }.getOrDefault(emptyList())
-            if (parsed.isNotEmpty()) return@withContext parsed
+            if (result.isNotEmpty()) return@withContext result
+        }
+        // Fallback via WebView bridge if available
+        if (webBridge != null) {
+            val rel = "/webcast/web/partition/detail/room/v2/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&count=24&offset=$offset&partition=720&partition_type=4&req_from=2"
+            val wvBody = kotlinx.coroutines.withTimeoutOrNull(7_000L) {
+                runCatching { webBridge.signedFetch("https://live.douyin.com$rel", "GET", null, ck) }.getOrNull()
+            }
+            val wvRooms = parseLiveRoomsJson(wvBody.orEmpty())
+            RiloDiagnostics.log("Live", "fetch src=webview len=${wvBody?.length ?: 0} rooms=${wvRooms.size} dt=${System.currentTimeMillis() - t0}ms")
+            if (wvRooms.isNotEmpty()) return@withContext wvRooms
         }
         emptyList()
     }
@@ -776,48 +834,71 @@ object DouyinExploreApi {
         val msToken = sessionManager.resolveMsToken(ck)
         val verifyFp = DouyinWebSign.pickVerifyFp(ck)
         val uifid = DouyinWebSign.extractCookieValue(ck, "UIFID") ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
-        val path = if (tab == "video") "/aweme/v1/web/search/item/" else "/aweme/v1/web/general/search/single/"
-        val pairs = commonPairs(webid, msToken, verifyFp).apply {
-            add("search_channel" to if (tab == "video") "aweme_video_web" else "aweme_general")
-            add("keyword" to keyword)
-            add("search_source" to "normal_search")
-            add("query_correct_type" to "1")
-            add("is_filter_search" to if (sortType > 0) "1" else "0")
-            if (sortType > 0) add("sort_type" to sortType.toString())
-            add("offset" to offset.toString())
-            add("count" to "20")
-        }
-        val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
-        else DouyinWebSign.signUnprotectedUrl(path, pairs)
         val referer = "${DouyinEndpoints.baseOrigin()}/search/${java.net.URLEncoder.encode(keyword, "UTF-8")}"
-        val req = buildOkHttpRequest(signed.fullUrl, ck, referer, TAG_EXPLORE, signed.extraHeaders)
-        try {
-            httpClient.newCall(req).execute().use { resp ->
-                val dt = System.currentTimeMillis() - t0
-                if (resp.isSuccessful) {
+
+        suspend fun queryOnce(targetTab: String): ExplorePageResult? {
+            val path = if (targetTab == "video") "/aweme/v1/web/search/item/" else "/aweme/v1/web/general/search/single/"
+            val pairs = commonPairs(webid, msToken, verifyFp).apply {
+                add("search_channel" to if (targetTab == "video") "aweme_video_web" else "aweme_general")
+                add("enable_history" to "1")
+                add("keyword" to keyword)
+                add("search_source" to "normal_search")
+                add("query_correct_type" to "1")
+                add("is_filter_search" to if (sortType > 0) "1" else "0")
+                add("from_group_id" to "")
+                if (sortType > 0) add("sort_type" to sortType.toString())
+                add("offset" to offset.toString())
+                add("count" to "20")
+            }
+            val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
+            else DouyinWebSign.signUnprotectedUrl(path, pairs)
+            val req = buildOkHttpRequest(signed.fullUrl, ck, referer, TAG_EXPLORE, signed.extraHeaders)
+            var nativeCode = -1
+            runCatching {
+                httpClient.newCall(req).execute().use { resp ->
+                    nativeCode = resp.code
                     val stream = resp.body?.charStream()
-                    if (stream != null) {
+                    if (resp.isSuccessful && stream != null) {
                         val page = DouyinStreamParser.parseSearchVideosPage(stream, qPref, cPref)
+                        RiloDiagnostics.log("Search", "native tab=$targetTab sort=$sortType off=$offset http=$nativeCode sc=${page.statusCode} count=${page.items.size} dt=${System.currentTimeMillis() - t0}ms")
                         if (page.items.isNotEmpty()) {
-                            RiloDiagnostics.log("Search", "tab=$tab sort=$sortType q=$keyword off=$offset count=${page.items.size} dt=${dt}ms")
-                            return@withContext ExplorePageResult(page.items, page.nextCursor, page.hasMore, null)
+                            return ExplorePageResult(page.items, page.nextCursor, page.hasMore, null)
                         }
+                    } else {
+                        RiloDiagnostics.log("Search", "native tab=$targetTab off=$offset http=$nativeCode empty dt=${System.currentTimeMillis() - t0}ms")
                     }
                 }
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                RiloDiagnostics.log("Search", "native tab=$targetTab err=${e.javaClass.simpleName}: ${e.message?.take(40)}")
             }
-            // Fallback via WebView signedFetch when native search returns empty/blocked
+            // Fallback via WebView signedFetch with strict 8s timeout
             val relUrl = "$path?${DouyinWebSign.encodePairs(pairs)}"
-            val wvBody = webBridge.signedFetch(relUrl, "GET", null, ck)
+            val wvBody = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                runCatching { webBridge.signedFetch(relUrl, "GET", null, ck) }.getOrNull()
+            }
             if (!wvBody.isNullOrBlank()) {
                 val page = DouyinStreamParser.parseSearchVideosPage(java.io.StringReader(wvBody), qPref, cPref)
-                RiloDiagnostics.log("Search", "tab=$tab sort=$sortType q=$keyword off=$offset count=${page.items.size} via=webview")
-                return@withContext ExplorePageResult(page.items, page.nextCursor, page.hasMore, if (page.items.isEmpty()) "未找到相关视频" else null)
+                RiloDiagnostics.log("Search", "webview tab=$targetTab sort=$sortType off=$offset len=${wvBody.length} count=${page.items.size} dt=${System.currentTimeMillis() - t0}ms")
+                if (page.items.isNotEmpty()) {
+                    return ExplorePageResult(page.items, page.nextCursor, page.hasMore, null)
+                }
+            } else {
+                RiloDiagnostics.log("Search", "webview tab=$targetTab off=$offset timeout_or_empty dt=${System.currentTimeMillis() - t0}ms")
             }
-            ExplorePageResult(emptyList(), errorHint = "未找到相关视频，请尝试更换关键词")
+            return null
+        }
+
+        try {
+            queryOnce(tab)?.let { return@withContext it }
+            if (tab == "video") {
+                queryOnce("general")?.let { return@withContext it }
+            }
+            ExplorePageResult(emptyList(), errorHint = "未找到相关视频或触发风控，请重试或登录后搜索")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            RiloDiagnostics.log("Search", "tab=$tab q=$keyword err ${e.javaClass.simpleName}")
+            RiloDiagnostics.log("Search", "tab=$tab err ${e.javaClass.simpleName}: ${e.message?.take(40)}")
             ExplorePageResult(emptyList(), errorHint = "搜索网络异常：${e.message?.take(40) ?: "请重试"}")
         }
     }
@@ -838,6 +919,7 @@ object DouyinExploreApi {
         val path = "/aweme/v1/web/discover/search/"
         val pairs = commonPairs(webid, msToken, verifyFp).apply {
             add("search_channel" to "aweme_user_web")
+            add("enable_history" to "1")
             add("keyword" to keyword)
             add("search_source" to "normal_search")
             add("query_correct_type" to "1")
@@ -851,19 +933,33 @@ object DouyinExploreApi {
         try {
             httpClient.newCall(req).execute().use { resp ->
                 val dt = System.currentTimeMillis() - t0
-                if (!resp.isSuccessful) {
-                    RiloDiagnostics.log("Search", "tab=user q=$keyword fail http=${resp.code} dt=${dt}ms")
-                    return@withContext SearchUsersResult(emptyList(), errorHint = "用户搜索受限 (HTTP ${resp.code})")
+                if (resp.isSuccessful) {
+                    val stream = resp.body?.charStream()
+                    if (stream != null) {
+                        val page = DouyinStreamParser.parseSearchUsersPage(stream)
+                        RiloDiagnostics.log("Search", "native tab=user count=${page.users.size} sc=${page.statusCode} dt=${dt}ms")
+                        if (page.users.isNotEmpty()) {
+                            return@withContext SearchUsersResult(page.users, page.nextCursor, page.hasMore, null)
+                        }
+                    }
+                } else {
+                    RiloDiagnostics.log("Search", "native tab=user fail http=${resp.code} dt=${dt}ms")
                 }
-                val stream = resp.body?.charStream() ?: return@withContext SearchUsersResult(emptyList(), errorHint = "搜索响应为空")
-                val page = DouyinStreamParser.parseSearchUsersPage(stream)
-                RiloDiagnostics.log("Search", "tab=user q=$keyword count=${page.users.size} sc=${page.statusCode} dt=${dt}ms")
-                SearchUsersResult(page.users, page.nextCursor, page.hasMore, if (page.users.isEmpty()) "未找到匹配用户" else null)
             }
+            val relUrl = "$path?${DouyinWebSign.encodePairs(pairs)}"
+            val wvBody = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                runCatching { webBridge.signedFetch(relUrl, "GET", null, ck) }.getOrNull()
+            }
+            if (!wvBody.isNullOrBlank()) {
+                val page = DouyinStreamParser.parseSearchUsersPage(java.io.StringReader(wvBody))
+                RiloDiagnostics.log("Search", "webview tab=user count=${page.users.size} dt=${System.currentTimeMillis() - t0}ms")
+                return@withContext SearchUsersResult(page.users, page.nextCursor, page.hasMore, if (page.users.isEmpty()) "未找到匹配用户" else null)
+            }
+            SearchUsersResult(emptyList(), errorHint = "未找到匹配用户或搜索超时，请重试")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            RiloDiagnostics.log("Search", "tab=user q=$keyword err ${e.javaClass.simpleName}")
+            RiloDiagnostics.log("Search", "tab=user err ${e.javaClass.simpleName}")
             SearchUsersResult(emptyList(), errorHint = "搜索网络异常")
         }
     }

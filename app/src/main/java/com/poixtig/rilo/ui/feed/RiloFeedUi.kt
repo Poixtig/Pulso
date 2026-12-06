@@ -537,6 +537,7 @@ class FeedViewModel(
     fun dismissExploreDrawer() {
         authorAutoLoadJob?.cancel()
         authorAutoLoadJob = null
+        exploreTargetId = ""
         _screenState.value = _screenState.value.copy(
             exploreTitle = null, exploreAuthorProfile = null, exploreItems = emptyList(),
             isLoadingExplore = false, isLoadingMoreExplore = false, isAutoLoadingExplore = false,
@@ -705,7 +706,7 @@ class FeedViewModel(
                 _screenState.value = _screenState.value.copy(exploreItems = merged, exploreHasMore = page.hasMore)
                 pages++
             }
-            if (exploreTargetId == targetId) {
+            if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
                 _screenState.value = _screenState.value.copy(isAutoLoadingExplore = false)
                 RiloDiagnostics.log("Explore", "MixAutoLoad done pages=$pages total=${_screenState.value.exploreItems.size}")
             }
@@ -816,9 +817,17 @@ class FeedViewModel(
         }
     }
 
+    private var lastReplyToggleMs = 0L
+    private var lastReplyToggleCid = ""
+
     fun toggleCommentReplies(app: com.poixtig.rilo.RiloApp, comment: com.poixtig.rilo.data.api.CommentItem) {
+        val now = System.currentTimeMillis()
+        if (comment.cid == lastReplyToggleCid && now - lastReplyToggleMs < 350L) return
         val st = _screenState.value
         val curThread = st.commentReplyThreads[comment.cid]
+        if (curThread?.isLoading == true) return
+        lastReplyToggleMs = now
+        lastReplyToggleCid = comment.cid
         if (curThread != null && curThread.expanded) {
             _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to curThread.copy(expanded = false)))
             return
@@ -1435,17 +1444,23 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 RiloMiniLoader(size = 34.dp)
             }
         }
-        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekCapsuleVisible, enter = fadeIn(tween(140)), exit = fadeOut(tween(200)), modifier = Modifier.align(Alignment.Center)) {
-            Row(Modifier.background(Color(0xA60E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val sMult = (1.0f + (screenState.seekStepSec - 1.0f) * 0.16f).coerceIn(1.0f, 3.6f)
+        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekCapsuleVisible, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
+            Row(
+                Modifier.background(Color(0xCC1B1C24), RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 val tenths = (screenState.seekStepSec * 10f).toInt()
                 val numStr = if (tenths >= 100 || tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+                val dirIcon = if (screenState.seekForward) "»" else "«"
                 val sTag = (if (screenState.seekForward) "+" else "-") + "${numStr}s"
-                RiloTimelineLoader(forward = screenState.seekForward, width = 38.dp, height = 18.dp, speedMultiplier = sMult)
-                Text(sTag, color = RiloColors.CinemaRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(dirIcon, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(sTag, color = Color(0xD9FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
                 val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerHost.positionMs.value
-                Text("${formatMs(dispPos)} / ${formatMs(totalD)}", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("${formatMs(dispPos)} / ${formatMs(totalD)}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -1500,9 +1515,29 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         Spacer(Modifier.height(6.dp))
                         Text(v.desc, color = RiloColors.TextSecondary, fontSize = if (isPortraitVideo) 15.sp else 18.sp, lineHeight = if (isPortraitVideo) 21.sp else 24.sp, maxLines = if (isPortraitVideo) 3 else 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (v.mixName.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        ObsidianCapsule("合集 · ${v.mixName}", accentDot = true)
+                    if (v.mixId.isNotBlank() || v.mixName.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        var mixFocused by remember { mutableStateOf(false) }
+                        Row(
+                            Modifier
+                                .onFocusChanged { mixFocused = it.isFocused }
+                                .focusable()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
+                                        viewModel.openCurrentMixVideos(app); true
+                                    } else false
+                                }
+                                .background(if (mixFocused) RiloColors.ItemFocused else Color(0x18FFFFFF), RoundedCornerShape(8.dp))
+                                .border(1.dp, if (mixFocused) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("合集", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(v.mixName.ifBlank { "查看剧集" }, color = RiloColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("›", color = RiloColors.TextMuted, fontSize = 13.sp)
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1523,7 +1558,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             .graphicsLayer { val sc = if (avFocused) 1.12f else 1f; scaleX = sc; scaleY = sc }
                             .clip(CircleShape)
                             .background(Color(0xFF222533), CircleShape)
-                            .border(if (avFocused) 2.5.dp else 2.dp, if (avFocused) Color.White else RiloColors.CinemaRed, CircleShape)
+                            .border(if (avFocused) 2.dp else 1.5.dp, if (avFocused) Color.White else Color(0x55FFFFFF), CircleShape)
                             .onFocusChanged { avFocused = it.isFocused }
                             .focusable()
                             .onPreviewKeyEvent { ev ->
@@ -1556,12 +1591,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         label = if (v.commentCount > 0L) formatCount(v.commentCount) else "评论",
                         onClick = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) }
                     ) { CommentVectorIcon(Color.White, size = 20.dp) }
-                    // Mix / Collection (focusable if present)
-                    if (v.mixId.isNotBlank()) {
-                        RightRailActionItem(
-                            label = "合集",
-                            onClick = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) }
-                        ) { StarVectorIcon(Color(0xFFFACE15), filled = true, size = 20.dp) }
+                    // Collect count (always shown, never replaced by Mix!)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.size(42.dp).background(Color(0xFF222430), CircleShape), contentAlignment = Alignment.Center) {
+                            StarVectorIcon(Color.White, filled = false, size = 20.dp)
+                        }
+                        Text(if (v.collectCount > 0L) formatCount(v.collectCount) else "收藏", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                     // Menu (focusable -> opens Minimal 5-Entry Menu)
                     RightRailActionItem(
@@ -1616,7 +1651,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(Modifier.size(7.dp).background(RiloColors.CinemaRed, CircleShape))
+                Box(Modifier.size(6.dp).background(Color.White, CircleShape))
                 Text("2.0x 倍速中 · 双击左键恢复", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
@@ -1709,7 +1744,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
 @Composable
 private fun ObsidianCapsule(text: String, accentDot: Boolean = false) {
     Row(Modifier.background(RiloColors.SurfaceCapsule, RoundedCornerShape(6.dp)).border(1.dp, RiloColors.BorderHairline, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (accentDot) { Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape)); Spacer(Modifier.width(6.dp)) }
+        if (accentDot) { Box(Modifier.size(5.dp).background(Color(0xCCFFFFFF), CircleShape)); Spacer(Modifier.width(6.dp)) }
         Text(text, color = RiloColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
@@ -1736,7 +1771,7 @@ private fun ExitConfirmDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
 private fun DialogBtn(label: String, danger: Boolean, modifier: Modifier, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     Box(
-        modifier.background(if (f && danger) RiloColors.CinemaRed else if (f) Color(0xFF282E3B) else RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
+        modifier.background(if (f) RiloColors.ItemFocused else RiloColors.SurfaceElevated, RoundedCornerShape(8.dp))
             .border(1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(8.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
@@ -1875,7 +1910,7 @@ private fun QuickPauseActionBar(
                     Modifier.size(34.dp)
                         .clip(CircleShape)
                         .background(Color(0xCC161823), CircleShape)
-                        .border(1.5.dp, RiloColors.CinemaRed, CircleShape),
+                        .border(1.5.dp, Color(0x44FFFFFF), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (item.authorAvatarUrl.isNotBlank()) {
@@ -1932,8 +1967,8 @@ private fun QuickPauseActionBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(Modifier.weight(1f).height(3.dp).background(Color(0x38FFFFFF), RoundedCornerShape(2.dp))) {
-                    Box(Modifier.fillMaxWidth(frac).height(3.dp).background(RiloColors.CinemaRed, RoundedCornerShape(2.dp)))
+                Box(Modifier.weight(1f).height(3.dp).background(RiloColors.ProgressTrack, RoundedCornerShape(2.dp))) {
+                    Box(Modifier.fillMaxWidth(frac).height(3.dp).background(RiloColors.ProgressFill, RoundedCornerShape(2.dp)))
                 }
                 Text(
                     "${formatMs(livePosMs)} / ${formatMs(rawDur)}",
@@ -1985,12 +2020,11 @@ private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, on
         label = "qbar_chip_scale"
     )
     val bg = when {
-        f && primary -> RiloColors.CinemaRed
-        f -> RiloColors.ItemFocusedWhite
-        primary -> Color(0x38FFFFFF)
+        f -> RiloColors.ItemFocused
+        primary -> RiloColors.ItemSelected
         else -> RiloColors.ItemIdle
     }
-    val fg = if (f && !primary) RiloColors.TextOnWhite else Color.White
+    val fg = Color.White
     Box(
         modifier = modifier
             .graphicsLayer(scaleX = scale, scaleY = scale)
@@ -1998,7 +2032,7 @@ private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, on
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .background(bg, RoundedCornerShape(999.dp))
-            .border(if (f) 1.8.dp else 1.dp, if (f) Color.White else Color(0x28FFFFFF), RoundedCornerShape(999.dp))
+            .border(if (f) 1.5.dp else 1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(999.dp))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }
@@ -2029,8 +2063,9 @@ private fun ScopedBottomProgressBar(
                     Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = RiloColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            Box(Modifier.fillMaxWidth().height(if (seekBarActive) 4.dp else 2.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
-                Box(Modifier.fillMaxWidth(frac).height(if (seekBarActive) 4.dp else 2.dp).background(RiloColors.CinemaRed, RoundedCornerShape(2.dp)))
+            val barH = if (seekBarActive) 5.dp else 2.5.dp
+            Box(Modifier.fillMaxWidth().height(barH).background(RiloColors.ProgressTrack, RoundedCornerShape(3.dp))) {
+                Box(Modifier.fillMaxWidth(frac).height(barH).background(RiloColors.ProgressFill, RoundedCornerShape(3.dp)))
             }
         }
     }
@@ -2050,7 +2085,7 @@ private fun ScopedAutoplayPreviewPill(
     }.collectAsState(initial = false)
     AnimatedVisibility(visible = showPill, enter = fadeIn(tween(180)), exit = fadeOut(tween(180)), modifier = modifier) {
         Row(Modifier.background(Color(0xD812151C), RoundedCornerShape(12.dp)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(6.dp).background(RiloColors.CinemaRed, CircleShape))
+            Box(Modifier.size(5.dp).background(Color.White, CircleShape))
             Text("$dirText：《$nextTitle》", color = RiloColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
@@ -2069,8 +2104,8 @@ private fun RightRailActionItem(
         Box(
             Modifier.size(42.dp)
                 .graphicsLayer { scaleX = sc; scaleY = sc }
-                .background(if (f) RiloColors.CinemaRed else Color(0xFF222533), CircleShape)
-                .border(if (f) 2.dp else 1.dp, if (f) Color.White else Color(0x28FFFFFF), CircleShape)
+                .background(if (f) RiloColors.ItemFocused else Color(0xFF222430), CircleShape)
+                .border(if (f) 1.5.dp else 1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, CircleShape)
                 .onFocusChanged { f = it.isFocused }
                 .focusable()
                 .onPreviewKeyEvent { ev ->

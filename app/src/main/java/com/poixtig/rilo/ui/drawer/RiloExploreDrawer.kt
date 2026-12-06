@@ -219,7 +219,7 @@ fun RiloExploreDrawer(
                                     Text("粉丝 ${fmtStat(authorProfile.followerCount)}", color = RiloColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     Text("获赞 ${fmtStat(authorProfile.totalFavorited)}", color = RiloColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 }
-                                Text(loadStatus, color = if (isAutoLoading) RiloColors.CinemaRed else RiloColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(loadStatus, color = if (isAutoLoading) Color.White else RiloColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (!authorProfile?.signature.isNullOrBlank()) {
                                 Spacer(Modifier.height(2.dp))
@@ -361,9 +361,9 @@ private fun HeaderActionPill(label: String, selected: Boolean, onClick: () -> Un
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, spring(0.74f, Spring.StiffnessMedium), label = "hdr_pill")
     val bg = when {
-        focused && selected -> RiloColors.CinemaRed
+        focused && selected -> RiloColors.ItemFocused
         focused -> RiloColors.ItemFocusedWhite
-        selected -> RiloColors.CinemaRed.copy(alpha = 0.28f)
+        selected -> RiloColors.ItemSelected
         else -> RiloColors.ItemIdle
     }
     val fg = if (focused && !selected) RiloColors.TextOnWhite else Color.White
@@ -371,7 +371,7 @@ private fun HeaderActionPill(label: String, selected: Boolean, onClick: () -> Un
         modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale)
             .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
             .background(bg, RoundedCornerShape(12.dp))
-            .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) RiloColors.CinemaRed else Color(0x2EFFFFFF), RoundedCornerShape(12.dp))
+            .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) Color(0x44FFFFFF) else Color(0x2EFFFFFF), RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -418,7 +418,7 @@ private fun ExploreGridCard(
             .background(cardBg, RoundedCornerShape(14.dp))
             .border(
                 width = if (focused) 2.2.dp else if (isCurrent) 1.5.dp else 1.dp,
-                color = if (focused) Color.White else if (isCurrent) RiloColors.CinemaRed else Color(0x22FFFFFF),
+                color = if (focused) Color.White else if (isCurrent) Color(0x38FFFFFF) else Color(0x22FFFFFF),
                 shape = RoundedCornerShape(14.dp)
             )
             .focusRequester(focusRequester)
@@ -453,11 +453,11 @@ private fun ExploreGridCard(
             )
             Row(Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 when {
-                    isMixMode -> MiniBadge("第 $epNum 集", if (isCurrent) RiloColors.CinemaRed else Color(0xCC121620))
-                    item.isTop -> MiniBadge("置顶", RiloColors.CinemaRed)
+                    isMixMode -> MiniBadge("第 $epNum 集", if (isCurrent) Color(0x38FFFFFF) else Color(0xCC121620))
+                    item.isTop -> MiniBadge("置顶", Color(0x29FFFFFF))
                     item.mixId.isNotBlank() -> MiniBadge("合集", Color(0xCC2A4D8F))
                 }
-                if (isCurrent) MiniBadge("播放中", RiloColors.CinemaRed)
+                if (isCurrent) MiniBadge("播放中", Color(0x33FFFFFF))
             }
             if (item.durationMs > 0L) {
                 Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
@@ -470,7 +470,7 @@ private fun ExploreGridCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = if (highlightLikes) Modifier.background(RiloColors.CinemaRed.copy(alpha = 0.85f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 2.dp) else Modifier,
+                    modifier = if (highlightLikes) Modifier.background(Color(0x29FFFFFF), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 2.dp) else Modifier,
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {

@@ -398,17 +398,26 @@ class DanmakuOverlayView(
         perfFrames = 0; perfDropped = 0; perfDrawNsSum = 0L; perfActiveMax = 0; perfActiveNs = 0L
     }
 
+    private val idleWakeRunnable = Runnable {
+        if (running) {
+            lastFrameNanos = 0L
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
     private fun startLoop() {
         if (running) return
         running = true
         lastFrameNanos = 0L
         perfActiveNs = 0L
+        removeCallbacks(idleWakeRunnable)
         Choreographer.getInstance().postFrameCallback(this)
     }
 
     fun stopLoop() {
         if (!running) return
         running = false
+        removeCallbacks(idleWakeRunnable)
         Choreographer.getInstance().removeFrameCallback(this)
         flushPerfTelemetry()
     }
@@ -426,14 +435,17 @@ class DanmakuOverlayView(
         if (!readyAndPlaying) {
             lastFrameNanos = 0L
             if (active.isNotEmpty() && !exoPlayer.isPlaying) invalidate()
-            Choreographer.getInstance().postFrameCallback(this)
+            postDelayed(idleWakeRunnable, 220L)
             return
         }
-        val dtNs = if (lastFrameNanos == 0L) 16_666_667L else (frameTimeNanos - lastFrameNanos)
-        val dt = (dtNs / 1_000_000_000f).coerceIn(0f, 0.05f)
+        val refreshHz = (display?.refreshRate ?: 60f).coerceIn(24f, 120f)
+        val expectedFrameNs = (1_000_000_000f / refreshHz).toLong()
+        val dropThresholdNs = maxOf((expectedFrameNs * 1.65).toLong(), 36_000_000L)
+        val dtNs = if (lastFrameNanos == 0L) expectedFrameNs else (frameTimeNanos - lastFrameNanos)
+        val dt = (dtNs / 1_000_000_000f).coerceIn(0f, 0.06f)
         if (lastFrameNanos != 0L && active.isNotEmpty()) {
             perfActiveNs += dtNs.coerceAtMost(100_000_000L)
-            if (dtNs > 26_000_000L) perfDropped++
+            if (dtNs > dropThresholdNs) perfDropped++
         }
         lastFrameNanos = frameTimeNanos
 
@@ -487,7 +499,7 @@ class DanmakuOverlayView(
             while (cursorIdx < timeline.size && spawned < 2 && active.size < maxActive) {
                 val next = timeline[cursorIdx]
                 if (next.offsetTimeMs > effectivePosMs + 120L) break
-                if (effectivePosMs - next.offsetTimeMs > 1_400L) {
+                if (effectivePosMs - next.offsetTimeMs > 2_600L) {
                     cursorIdx++
                     continue
                 }
@@ -517,12 +529,20 @@ class DanmakuOverlayView(
                 perfFrames++
                 if (perfFrames >= 1200) flushPerfTelemetry()
                 invalidate()
+                Choreographer.getInstance().postFrameCallback(this)
+            } else {
+                // No active danmaku on screen: avoid 30-60Hz empty Choreographer spin
+                val nextUpcomingMs = timeline.getOrNull(cursorIdx)?.offsetTimeMs
+                val waitMs = if (nextUpcomingMs != null && nextUpcomingMs - effectivePosMs <= 1_200L) 40L else 220L
+                lastFrameNanos = 0L
+                postDelayed(idleWakeRunnable, waitMs)
             }
+            return
         } else if (active.isNotEmpty() && !exoPlayer.isPlaying) {
             invalidate()
         }
 
-        Choreographer.getInstance().postFrameCallback(this)
+        postDelayed(idleWakeRunnable, 220L)
     }
 
     private val videoRect = android.graphics.RectF()

@@ -39,22 +39,22 @@ data class RiloPalette(
 
 val RiloDouyinDarkPalette = RiloPalette(
     isDark = true,
-    background = Color(0xFF0E0F14),
-    panelBg = Color(0xF2161823),
-    panelSidebar = Color(0xFF1B1E2B),
-    cardBg = Color(0xFF1E202E),
-    cardFocusedBg = Color(0xFF2B2E40),
-    chipBg = Color(0x22FFFFFF),
-    focusFill = Color(0xFFFE2C55),
+    background = Color(0xFF161823),
+    panelBg = Color(0xF51B1C24),
+    panelSidebar = Color(0xFF161823),
+    cardBg = Color(0x0FFFFFFF),
+    cardFocusedBg = Color(0x29FFFFFF),
+    chipBg = Color(0x14FFFFFF),
+    focusFill = Color(0x29FFFFFF),
     focusText = Color(0xFFFFFFFF),
-    textPrimary = Color(0xFFF5F6FA),
-    textSecondary = Color(0xFFB8BCC8),
-    textMuted = Color(0xFF7C8194),
-    border = Color(0x22FFFFFF),
-    divider = Color(0x1EFFFFFF),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xADFFFFFF),
+    textMuted = Color(0x6BFFFFFF),
+    border = Color(0x14FFFFFF),
+    divider = Color(0x14FFFFFF),
     douyinRed = Color(0xFFFE2C55),
     douyinCyan = Color(0xFF25F4EE),
-    replyBg = Color(0xFF222536)
+    replyBg = Color(0xFF222430)
 )
 
 val RiloDouyinLightPalette = RiloPalette(
@@ -81,20 +81,24 @@ val LocalRiloPalette = staticCompositionLocalOf { RiloDouyinDarkPalette }
 
 /** Backward-compatible colors updated to authentic Douyin Crimson (#FE2C55) & Cyan (#25F4EE) */
 object RiloColors {
-    val Obsidian = Color(0xFF0E0F14)
-    val SurfaceElevated = Color(0xFF161823)
-    val SurfaceCapsule = Color(0xCC161823)
-    val GlassSurface = Color(0xCC161823)
-    val GlassPanel = Color(0xF2161823)
-    val GlassHighlight = Color(0x1AFFFFFF)
-    val ItemIdle = Color(0x1CFFFFFF)
-    val ItemFocusedWhite = Color(0xF5FFFFFF)
-    val TextOnWhite = Color(0xFF161823)
-    val BorderHairline = Color(0x28FFFFFF)
-    val BorderFocused = Color(0xF0FFFFFF)
-    val TextPrimary = Color(0xFFF5F7FA)
-    val TextSecondary = Color(0xFFB8C0CC)
-    val TextMuted = Color(0xFF7B8494)
+    val Obsidian = Color(0xFF161823)
+    val SurfaceElevated = Color(0xFF1B1C24)
+    val SurfaceCapsule = Color(0xCC1B1C24)
+    val GlassSurface = Color(0xCC1B1C24)
+    val GlassPanel = Color(0xF51B1C24)
+    val GlassHighlight = Color(0x14FFFFFF)
+    val ItemIdle = Color(0x14FFFFFF)
+    val ItemSelected = Color(0x1FFFFFFF)
+    val ItemFocused = Color(0x29FFFFFF)
+    val ItemFocusedWhite = Color(0x29FFFFFF)
+    val TextOnWhite = Color(0xFFFFFFFF)
+    val BorderHairline = Color(0x14FFFFFF)
+    val BorderFocused = Color(0xB8FFFFFF)
+    val TextPrimary = Color(0xFFFFFFFF)
+    val TextSecondary = Color(0xADFFFFFF)
+    val TextMuted = Color(0x6BFFFFFF)
+    val ProgressTrack = Color(0x40FFFFFF)
+    val ProgressFill = Color(0xFFFFFFFF)
     val CinemaRed = Color(0xFFFE2C55)
     val DouyinCyan = Color(0xFF25F4EE)
 }

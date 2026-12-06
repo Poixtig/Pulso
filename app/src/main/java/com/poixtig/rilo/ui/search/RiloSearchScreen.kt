@@ -125,6 +125,7 @@ fun RiloSearchScreen(
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val keys = remember {
         listOf("A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","1","2","3","4","5","6","7","8","9","0")
@@ -158,23 +159,39 @@ fun RiloSearchScreen(
         imeMode = false; keyboard?.hide()
         showResults = true
         history = saveSearchHistory(ctx, kw)
+        searchJob?.cancel()
         loading = true; loadingMore = false; errorMsg = null; nextOffset = 0; hasMore = false
-        scope.launch {
-            runCatching { gridState.scrollToItem(0) }
-            if (tab == SearchTab.USER) {
-                val r = DouyinExploreApi.searchUsers(app.httpClient, app.webBridge, app.sessionManager, kw, 0)
-                users = r.users
-                nextOffset = r.nextCursor
-                hasMore = r.hasMore
-                errorMsg = r.errorHint ?: if (r.users.isEmpty()) "未找到相关博主" else null
-            } else {
-                val r = DouyinExploreApi.searchVideos(app.httpClient, app.webBridge, app.sessionManager, kw, 0, tab.key, sort.code, qualityPref, codecPref)
-                videos = r.items
-                nextOffset = r.nextCursor.toInt()
-                hasMore = r.hasMore && r.items.isNotEmpty()
-                errorMsg = r.errorHint ?: if (r.items.isEmpty()) "未找到相关视频" else null
+        searchJob = scope.launch {
+            try {
+                runCatching { gridState.scrollToItem(0) }
+                if (tab == SearchTab.USER) {
+                    val r = kotlinx.coroutines.withTimeoutOrNull(14_000L) {
+                        DouyinExploreApi.searchUsers(app.httpClient, app.webBridge, app.sessionManager, kw, 0)
+                    }
+                    if (r == null) {
+                        users = emptyList(); errorMsg = "搜索请求超时，请按确认键重试"
+                    } else {
+                        users = r.users
+                        nextOffset = r.nextCursor
+                        hasMore = r.hasMore
+                        errorMsg = r.errorHint ?: if (r.users.isEmpty()) "未找到相关博主" else null
+                    }
+                } else {
+                    val r = kotlinx.coroutines.withTimeoutOrNull(14_000L) {
+                        DouyinExploreApi.searchVideos(app.httpClient, app.webBridge, app.sessionManager, kw, 0, tab.key, sort.code, qualityPref, codecPref)
+                    }
+                    if (r == null) {
+                        videos = emptyList(); errorMsg = "搜索请求超时，请按确认键重试"
+                    } else {
+                        videos = r.items
+                        nextOffset = r.nextCursor.toInt()
+                        hasMore = r.hasMore && r.items.isNotEmpty()
+                        errorMsg = r.errorHint ?: if (r.items.isEmpty()) "未找到相关视频" else null
+                    }
+                }
+            } finally {
+                loading = false
             }
-            loading = false
             delay(70)
             runCatching { firstResultFocus.requestFocus() }
         }
@@ -256,7 +273,7 @@ fun RiloSearchScreen(
                     if (imeMode) {
                         Box(
                             Modifier.fillMaxWidth().background(Color(0xFF12141E), RoundedCornerShape(10.dp))
-                                .border(2.dp, RiloColors.CinemaRed, RoundedCornerShape(10.dp))
+                                .border(1.5.dp, RiloColors.BorderFocused, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             BasicTextField(
@@ -264,7 +281,7 @@ fun RiloSearchScreen(
                                 onValueChange = { if (it.length <= 32) query = it },
                                 singleLine = true,
                                 textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                                cursorBrush = SolidColor(RiloColors.CinemaRed),
+                                cursorBrush = SolidColor(Color.White),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { runSearch() }),
                                 modifier = Modifier.fillMaxWidth().focusRequester(imeFocus)
@@ -274,8 +291,8 @@ fun RiloSearchScreen(
                         var bf by remember { mutableStateOf(false) }
                         Box(
                             Modifier.fillMaxWidth()
-                                .background(if (bf) Color(0x33FE2C55) else Color(0xFF12141E), RoundedCornerShape(10.dp))
-                                .border(if (bf) 2.dp else 1.dp, if (bf) RiloColors.CinemaRed else Color(0x26FFFFFF), RoundedCornerShape(10.dp))
+                                .background(if (bf) RiloColors.ItemFocused else Color(0xFF222430), RoundedCornerShape(10.dp))
+                                .border(if (bf) 1.5.dp else 1.dp, if (bf) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(10.dp))
                                 .onFocusChanged { bf = it.isFocused }.focusable()
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -305,7 +322,7 @@ fun RiloSearchScreen(
                             var kf by remember { mutableStateOf(false) }
                             Box(
                                 Modifier.height(34.dp)
-                                    .background(if (kf) RiloColors.CinemaRed else Color(0xFF25293A), RoundedCornerShape(7.dp))
+                                    .background(if (kf) RiloColors.ItemFocused else Color(0xFF222430), RoundedCornerShape(7.dp))
                                     .border(1.dp, if (kf) Color.White else Color(0x20FFFFFF), RoundedCornerShape(7.dp))
                                     .onFocusChanged { kf = it.isFocused }.focusable()
                                     .onPreviewKeyEvent { ev ->
@@ -329,7 +346,7 @@ fun RiloSearchScreen(
                 ) {
                     if (suggestions.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("搜索联想", color = RiloColors.CinemaRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("搜索联想", color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(suggestions.size) { i ->
                                     val sg = suggestions[i]
@@ -359,7 +376,7 @@ fun RiloSearchScreen(
                             var hf by remember { mutableStateOf(false) }
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .background(if (hf) RiloColors.CinemaRed else Color(0xFF25293A), RoundedCornerShape(10.dp))
+                                    .background(if (hf) RiloColors.ItemFocused else Color(0xFF222430), RoundedCornerShape(10.dp))
                                     .border(1.dp, if (hf) Color.White else Color(0x20FFFFFF), RoundedCornerShape(10.dp))
                                     .onFocusChanged { hf = it.isFocused }.focusable()
                                     .onPreviewKeyEvent { ev ->
@@ -371,7 +388,7 @@ fun RiloSearchScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("${i + 1}", color = if (hf) Color.White else if (i < 3) RiloColors.CinemaRed else Color(0x88FFFFFF), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("${i + 1}", color = if (hf || i < 3) Color.White else RiloColors.TextMuted, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(hw, color = Color.White, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -466,7 +483,7 @@ private fun SearchVideoCard(item: ShortVideoItem, modifier: Modifier = Modifier,
         modifier
             .graphicsLayer { scaleX = sc; scaleY = sc }
             .background(if (f) Color(0xFF25293A) else Color(0xFF1D202E), RoundedCornerShape(12.dp))
-            .border(if (f) 2.2.dp else 1.dp, if (f) RiloColors.CinemaRed else Color(0x22FFFFFF), RoundedCornerShape(12.dp))
+            .border(if (f) 1.8.dp else 1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(12.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -505,7 +522,7 @@ private fun SearchUserCard(user: SearchUserItem, modifier: Modifier = Modifier, 
         modifier.fillMaxWidth()
             .graphicsLayer { scaleX = sc; scaleY = sc }
             .background(if (f) Color(0xFF25293A) else Color(0xFF1D202E), RoundedCornerShape(14.dp))
-            .border(if (f) 2.2.dp else 1.dp, if (f) RiloColors.CinemaRed else Color(0x22FFFFFF), RoundedCornerShape(14.dp))
+            .border(if (f) 1.8.dp else 1.dp, if (f) RiloColors.BorderFocused else RiloColors.BorderHairline, RoundedCornerShape(14.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -519,7 +536,7 @@ private fun SearchUserCard(user: SearchUserItem, modifier: Modifier = Modifier, 
         AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF12141E)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(user.nickname, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("粉丝 ${formatSearchNum(user.followerCount)}", color = RiloColors.CinemaRed, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            Text("粉丝 ${formatSearchNum(user.followerCount)}", color = RiloColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
             if (user.signature.isNotBlank()) Text(user.signature, color = Color(0x99FFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -531,8 +548,8 @@ private fun SearchPill(label: String, active: Boolean = false, modifier: Modifie
     var f by remember { mutableStateOf(false) }
     Box(
         modifier
-            .background(if (f) RiloColors.CinemaRed else if (active) Color(0x44FE2C55) else Color(0xFF25293A), RoundedCornerShape(999.dp))
-            .border(if (f) 1.8.dp else 1.dp, if (f) Color.White else if (active) RiloColors.CinemaRed else Color(0x28FFFFFF), RoundedCornerShape(999.dp))
+            .background(if (f) RiloColors.ItemFocused else if (active) RiloColors.ItemSelected else Color(0xFF222430), RoundedCornerShape(999.dp))
+            .border(if (f) 1.5.dp else 1.dp, if (f) RiloColors.BorderFocused else if (active) Color(0x44FFFFFF) else RiloColors.BorderHairline, RoundedCornerShape(999.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
