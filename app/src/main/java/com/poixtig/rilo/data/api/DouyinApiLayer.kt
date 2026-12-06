@@ -360,9 +360,9 @@ class DouyinWebBridge(private val appContext: Context) {
             webView = wv
             wv.loadUrl(DouyinEndpoints.apiUrl("/").addQueryParameter("recommend", "1").build().toString())
         }
-        val ok = withTimeoutOrNull(12_000L) { readyDeferred.await() } ?: false
-        if (ok) kotlinx.coroutines.delay(650L)
-        else com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Warm-up timed out (12s)")
+        val ok = withTimeoutOrNull(7_500L) { readyDeferred.await() } ?: false
+        if (ok) kotlinx.coroutines.delay(450L)
+        else com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "Warm-up timed out (7.5s)")
         ok
     }
 
@@ -379,17 +379,25 @@ class DouyinWebBridge(private val appContext: Context) {
     }
 
     suspend fun signedFetch(relativeUrl: String, method: String, jsonBody: String?, cookieHeader: String): String? {
-        if (!ensureWarmedUp(cookieHeader)) { consecutiveTimeouts++; return null }
-        val id = seq.getAndIncrement()
-        val def = CompletableDeferred<String>()
-        pending[id] = def
-        val bodyArg = if (jsonBody != null) JSONObject.quote(jsonBody) else "null"
-        val js = "(function(){try{var x=new XMLHttpRequest();x.open(${JSONObject.quote(method)},${JSONObject.quote(relativeUrl)},true);x.withCredentials=true;x.timeout=11500;x.setRequestHeader('Accept','application/json,text/plain,*/*');if($bodyArg!==null){x.setRequestHeader('Content-Type','application/json;charset=UTF-8');}x.onload=function(){window.RiloBridge.onResult($id,x.responseText||'');};x.onerror=function(){window.RiloBridge.onResult($id,'');};x.ontimeout=function(){window.RiloBridge.onResult($id,'');};x.send($bodyArg);}catch(e){window.RiloBridge.onResult($id,'');}})();"
-        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
-        val res = withTimeoutOrNull(12_000L) { def.await() }
-        if (res == null) consecutiveTimeouts++ else consecutiveTimeouts = 0
-        com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "XHR $method len=${res?.length ?: -1}")
-        return res?.takeIf { it.isNotBlank() }
+        for (attempt in 0..1) {
+            if (!ensureWarmedUp(cookieHeader)) { consecutiveTimeouts++; return null }
+            val id = seq.getAndIncrement()
+            val def = CompletableDeferred<String>()
+            pending[id] = def
+            val bodyArg = if (jsonBody != null) JSONObject.quote(jsonBody) else "null"
+            val js = "(function(){try{var x=new XMLHttpRequest();x.open(${JSONObject.quote(method)},${JSONObject.quote(relativeUrl)},true);x.withCredentials=true;x.timeout=6200;x.setRequestHeader('Accept','application/json,text/plain,*/*');if($bodyArg!==null){x.setRequestHeader('Content-Type','application/json;charset=UTF-8');}x.onload=function(){window.RiloBridge.onResult($id,x.responseText||'');};x.onerror=function(){window.RiloBridge.onResult($id,'');};x.ontimeout=function(){window.RiloBridge.onResult($id,'');};x.send($bodyArg);}catch(e){window.RiloBridge.onResult($id,'');}})();"
+            withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+            val res = withTimeoutOrNull(6_800L) { def.await() }
+            pending.remove(id)
+            com.poixtig.rilo.diag.RiloDiagnostics.log("Bridge", "XHR $method try=$attempt len=${res?.length ?: -1}")
+            if (!res.isNullOrBlank()) {
+                consecutiveTimeouts = 0
+                return res
+            }
+            consecutiveTimeouts++
+            if (attempt == 0) kotlinx.coroutines.delay(250L)
+        }
+        return null
     }
 
     /** Real WebView signature-only fallback: invokes Douyin's own window.use('webSignUrl') to sign URL without downloading JSON. */
@@ -466,7 +474,7 @@ class DouyinFeedApi(
                     .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383")
                     .addQueryParameter("channel", "channel_pc_web").addQueryParameter("live_insert_room", "0")
                     .addQueryParameter("refresh_index", safeIdx.toString())
-                    .addQueryParameter("video_type_select", "1").addQueryParameter("globalwid", webid)
+                    .addQueryParameter("globalwid", webid)
                     .addQueryParameter("fresh_type", "0")
                     .addQueryParameter("pull_type", if (safeIdx <= 1) "0" else "2")
                     .addQueryParameter("count", count.coerceAtLeast(16).toString())

@@ -69,13 +69,12 @@ class ThreeLayerDedupEngine(
 
     private var diversityCursor = 0
     private val diversityPool = listOf(
-        FeedChannel.FEATURED,
-        FeedChannel.KNOWLEDGE,
-        FeedChannel.MOVIE,
-        FeedChannel.GAME,
         FeedChannel.FOOD,
+        FeedChannel.MUSIC,
         FeedChannel.ANIME,
-        FeedChannel.MUSIC
+        FeedChannel.GAME,
+        FeedChannel.KNOWLEDGE,
+        FeedChannel.MOVIE
     )
 
     fun resetPoolForManualRefresh(channel: FeedChannel) {
@@ -180,6 +179,12 @@ class ThreeLayerDedupEngine(
             if (settings.hasUserCookie) CookieHealth.VALID else CookieHealth.GUEST, msg
         )
         RiloDiagnostics.log("Dedup", "ch=${channel.key} idx=$currentIndex raw=$totalRaw uniq=${collected.size} vSkip=$landscapeSkipped dup=$dupRate% tries=$attempts")
+        if (channel == FeedChannel.RECOMMEND && !settings.landscapeOnly && collected.size > 1) {
+            // Prioritize vertical short videos first (natural Douyin portrait experience)
+            val vertical = collected.filter { it.height >= it.width }
+            val horizontal = collected.filter { it.width > it.height }
+            return vertical + horizontal
+        }
         return collected
     }
 

@@ -225,11 +225,26 @@ class SinglePlayerHost(
                 val item = currentItem
                 val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
                 val resumePos = exoPlayer.currentPosition.coerceAtLeast(_uiState.value.positionMs).coerceAtLeast(0L)
-                if (item != null && isDecodeErr && !usedH264Fallback && item.h264FallbackUrl.isNotBlank() && item.h264FallbackUrl != lastLoadedUrl) {
+                if (item != null && isDecodeErr && !usedH264Fallback) {
                     usedH264Fallback = true
-                    com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Decode err (${error.errorCodeName}), auto-fallback to H.264 resumePos=${resumePos}ms")
-                    loadUrl(item.h264FallbackUrl, resumePos)
-                    return
+                    val vidId = runCatching { android.net.Uri.parse(item.videoUrl).getQueryParameter("video_id") }.getOrNull().orEmpty()
+                    val freshRedirect = if (vidId.isNotBlank()) {
+                        com.poixtig.rilo.data.api.DouyinEndpoints.apiUrl("/aweme/v1/play/")
+                            .addQueryParameter("video_id", vidId)
+                            .addQueryParameter("ratio", "720p")
+                            .addQueryParameter("line", "1")
+                            .build().toString()
+                    } else ""
+                    val target = when {
+                        freshRedirect.isNotBlank() && freshRedirect != lastLoadedUrl -> freshRedirect
+                        item.h264FallbackUrl.isNotBlank() && item.h264FallbackUrl != lastLoadedUrl -> item.h264FallbackUrl
+                        else -> ""
+                    }
+                    if (target.isNotBlank()) {
+                        com.poixtig.rilo.diag.RiloDiagnostics.log("Player", "Decode err (${error.errorCodeName}), fallback 720p/H264 resumePos=${resumePos}ms")
+                        loadUrl(target, resumePos)
+                        return
+                    }
                 }
                 if (item != null && backupUrlIndex < item.backupUrls.size) {
                     val nextUrl = item.backupUrls[backupUrlIndex++]

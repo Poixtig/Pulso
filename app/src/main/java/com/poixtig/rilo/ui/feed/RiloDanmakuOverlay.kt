@@ -141,7 +141,7 @@ class DanmakuOverlayView(
         private const val SEGMENT_MS = 60_000L
         private const val PREFETCH_AHEAD_MS = 15_000L
         private const val ENTRY_LEAD_MS = 900L
-        private const val MAX_ACTIVE_HARD_CAP = 24
+        private const val MAX_ACTIVE_HARD_CAP = 14
     }
 
     private val density = context.resources.displayMetrics.density
@@ -479,7 +479,9 @@ class DanmakuOverlayView(
             val lanes = laneCount()
             val maxActive = minOf(lanes * 3, MAX_ACTIVE_HARD_CAP)
             val speedMult = (when (speedLevel) { 0 -> 0.75f; 2 -> 1.35f; else -> 1.0f }) * playSpeed
-            val wF = width.toFloat()
+            val vRect = computeVideoRect()
+            val vRight = vRect.right
+            val vLeft = vRect.left
 
             var spawned = 0
             while (cursorIdx < timeline.size && spawned < 2 && active.size < maxActive) {
@@ -489,9 +491,9 @@ class DanmakuOverlayView(
                     cursorIdx++
                     continue
                 }
-                val startX = wF + 16f
-                val candSpeed = (172f * (density / 2f).coerceAtLeast(0.85f) + (cursorIdx % 3) * 18f) * speedMult
-                val lane = findFreeLane(lanes, wF, startX, candSpeed)
+                val startX = vRight + 8f
+                val candSpeed = (158f * (density / 2f).coerceAtLeast(0.85f) + (cursorIdx % 3) * 14f) * speedMult
+                val lane = findFreeLane(lanes, vRight, startX, candSpeed)
                 cursorIdx++
                 if (lane >= 0) {
                     val item = obtainItem()
@@ -508,7 +510,7 @@ class DanmakuOverlayView(
             for (i in active.lastIndex downTo 0) {
                 val d = active[i]
                 d.x -= d.speedPxPerSec * dt
-                if (d.x + d.widthPx < -40f) recycleItem(active.removeAt(i))
+                if (d.x + d.widthPx < vLeft - 16f) recycleItem(active.removeAt(i))
             }
             if (active.size > perfActiveMax) perfActiveMax = active.size
             if (active.isNotEmpty()) {
@@ -521,6 +523,32 @@ class DanmakuOverlayView(
         }
 
         Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private val videoRect = android.graphics.RectF()
+
+    private fun computeVideoRect(): android.graphics.RectF {
+        val vw = width.toFloat().coerceAtLeast(1f)
+        val vh = height.toFloat().coerceAtLeast(1f)
+        val sz = exoPlayer.videoSize
+        if (sz.width <= 0 || sz.height <= 0) {
+            videoRect.set(0f, 0f, vw, vh)
+            return videoRect
+        }
+        val videoAspect = sz.width.toFloat() / sz.height.toFloat()
+        val viewAspect = vw / vh
+        if (viewAspect > videoAspect) {
+            // Portrait or narrower video centered horizontally
+            val drawW = vh * videoAspect
+            val left = (vw - drawW) * 0.5f
+            videoRect.set(left, 0f, left + drawW, vh)
+        } else {
+            // Wider video centered vertically
+            val drawH = vw / videoAspect
+            val top = (vh - drawH) * 0.5f
+            videoRect.set(0f, top, vw, top + drawH)
+        }
+        return videoRect
     }
 
     private fun laneCount(): Int = when {
@@ -553,15 +581,19 @@ class DanmakuOverlayView(
     override fun onDraw(canvas: Canvas) {
         if (!isEnabledFlag || !firstFrameReady || !exoPlayer.isPlaying || active.isEmpty()) return
         val t0 = System.nanoTime()
+        val vRect = computeVideoRect()
+        val saveClip = canvas.save()
+        canvas.clipRect(vRect)
         val lanes = laneCount()
-        val usableH = (height - topSafePx - 28f * density).coerceAtLeast(140f)
-        val maxH = (usableH * areaRatio).coerceAtLeast(120f)
+        val baseTop = vRect.top + topSafePx
+        val usableH = (vRect.height() - topSafePx - 24f * density).coerceAtLeast(120f)
+        val maxH = (usableH * areaRatio).coerceAtLeast(100f)
         val laneH = (maxH / lanes).coerceAtLeast(textPaint.textSize * 1.48f)
         for (i in 0 until active.size) {
             val d = active[i]
             if (d.lane < lanes) {
-                val y = topSafePx + d.lane * laneH
-                if (y + d.heightPx <= height - 12f) {
+                val y = baseTop + d.lane * laneH
+                if (y + d.heightPx <= vRect.bottom - 10f) {
                     val node = d.renderNode
                     val drawX = kotlin.math.round(d.x)
                     val drawY = kotlin.math.round(y)
@@ -578,6 +610,7 @@ class DanmakuOverlayView(
                 }
             }
         }
+        canvas.restoreToCount(saveClip)
         perfDrawNsSum += (System.nanoTime() - t0)
     }
 }

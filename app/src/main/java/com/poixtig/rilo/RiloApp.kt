@@ -41,11 +41,23 @@ class RiloApp : Application() {
             .dispatcher(lowPrioDispatcher)
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS).build()
+        val coilClient = httpClient.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val orig = chain.request()
+                val req = orig.newBuilder()
+                    .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                    .header("Referer", com.poixtig.rilo.data.api.DouyinEndpoints.baseOrigin() + "/")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
         coil.Coil.setImageLoader(
             coil.ImageLoader.Builder(this)
-                .okHttpClient(httpClient)
+                .okHttpClient(coilClient)
                 .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.12).build() }
+                .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizeBytes(16L * 1024L * 1024L).build() }
                 .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("rilo_img_cache")).maxSizeBytes(40L * 1024L * 1024L).build() }
                 .respectCacheHeaders(false)
                 .build()
