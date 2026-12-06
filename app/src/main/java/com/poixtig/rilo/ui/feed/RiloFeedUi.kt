@@ -248,7 +248,9 @@ class FeedViewModel(
             try {
                 val batch = dedupEngine.fetchNextUniqueBatch(ch)
                 val prevItems = if (resetQueue) emptyList() else _screenState.value.items
-                val merged = prevItems + batch
+                val rawMerged = prevItems + batch
+                val trimShift = if (!resetQueue && rawMerged.size > 90 && _screenState.value.currentIndex > 35) 30 else 0
+                val merged = if (trimShift > 0) rawMerged.drop(trimShift) else rawMerged
                 if (batch.isEmpty()) {
                     pendingAdvanceAfterLoad = false
                     val reason = dedupEngine.diagnostic.value.statusMessage.ifBlank { "未拉取到新的未看视频，按确认键重试或按菜单键切换精选/更新 Cookie" }
