@@ -6,6 +6,9 @@ import androidx.core.content.FileProvider
 import com.poixtig.rilo.BuildConfig
 import com.poixtig.rilo.diag.RiloDiagnostics
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -42,6 +45,7 @@ object RiloUpdater {
         "ghproxy.net",
         "mirror.ghproxy.com",
         "gh.llkk.cc",
+        "gh.ddlc.top",
         "github.moeyy.xyz"
     )
     @Volatile private var fastestProxyHost: String? = null
@@ -86,107 +90,86 @@ object RiloUpdater {
 
     suspend fun checkLatestRelease(httpClient: OkHttpClient): Result<UpdateCheckOutcome> = withContext(Dispatchers.IO) {
         val client = shortTimeoutClient(httpClient)
-        val errors = mutableListOf<String>()
         val allCands = buildManifestCandidates()
-        val proxyCands = allCands.filter { it.first.startsWith("国内镜像(") }
-        val fallbackCands = allCands.filter { !it.first.startsWith("国内镜像(") }
-        val cacheBust = System.currentTimeMillis()
-        val racedWinner = coroutineScope {
-            val winner = CompletableDeferred<Pair<String, UpdateCheckOutcome>?>()
-            val wonFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-            val remaining = java.util.concurrent.atomic.AtomicInteger(proxyCands.size)
-            val jobs = proxyCands.map { (label, url) ->
-                async(Dispatchers.IO) {
-                    val r = runCatching {
-                        val bustedUrl = if (url.contains("?")) "$url&t=$cacheBust" else "$url?t=$cacheBust"
-                        val req = Request.Builder().url(bustedUrl).get()
+        val wonOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ch = Channel<Result<UpdateCheckOutcome>>(allCands.size)
+        coroutineScope {
+            for ((label, url) in allCands) {
+                launch(Dispatchers.IO) {
+                    val res = runCatching {
+                        // NEVER append ?t= to proxy URLs (many gh-proxy mirrors reject query strings!)
+                        val req = Request.Builder().url(url).get()
                             .header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}")
-                            .header("Cache-Control", "no-cache, no-store")
+                            .header("Cache-Control", "no-cache")
                             .build()
                         client.newCall(req).execute().use { resp ->
                             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                            val obj = JSONObject(resp.body?.string().orEmpty())
-                            val ver = obj.optString("version").trim().ifBlank { obj.optString("versionName").trim() }.ifBlank { obj.optString("tag").trim().removePrefix("v") }
-                            val tag = obj.optString("tag").trim().takeIf { it.removePrefix("v") == ver } ?: "v$ver"
-                            val notes = obj.optString("notes").ifBlank { obj.optString("releaseNotes").ifBlank { "包含性能优化与问题修复。" } }
-                            val apkName = "Rilo-$ver-tv-armeabi-v7a.apk"
-                            val rawUrl = obj.optString("apkUrl").trim().takeIf { it.contains(ver) && it.endsWith(".apk") }
-                                ?: HttpUrl.Builder().scheme("https").host("github.com").encodedPath("/Poixtig/Rilo/releases/download/$tag/$apkName").build().toString()
-                            if (ver.isBlank() || rawUrl.isBlank()) throw IllegalStateException("版本字段缺失")
-                            val updateInfo = if (compareVersions(ver, BuildConfig.VERSION_NAME) > 0) UpdateReleaseInfo(tag, ver, notes, apkName, rawUrl, label) else null
+                            val bodyStr = resp.body?.string().orEmpty().trim()
+                            if (!bodyStr.startsWith("{")) throw IllegalStateException("非 JSON 响应")
+                            val obj = JSONObject(bodyStr)
+                            val ver: String
+                            val tag: String
+                            val notes: String
+                            val apkName: String
+                            val apkUrl: String
+                            val remoteCode: Int
+                            if (obj.has("tag_name")) {
+                                tag = obj.optString("tag_name").trim()
+                                ver = tag.removePrefix("v").removePrefix("V")
+                                remoteCode = 0
+                                notes = obj.optString("body").ifBlank { "包含性能优化与问题修复。" }
+                                val assets = obj.optJSONArray("assets")
+                                var foundName = ""; var foundUrl = ""
+                                if (assets != null) {
+                                    for (i in 0 until assets.length()) {
+                                        val a = assets.getJSONObject(i)
+                                        if (a.optString("name").endsWith(".apk")) {
+                                            foundName = a.optString("name")
+                                            foundUrl = a.optString("browser_download_url")
+                                            break
+                                        }
+                                    }
+                                }
+                                apkName = foundName; apkUrl = foundUrl
+                            } else {
+                                ver = obj.optString("version").trim()
+                                    .ifBlank { obj.optString("versionName").trim() }
+                                    .ifBlank { obj.optString("tag").trim().removePrefix("v") }
+                                tag = obj.optString("tag").trim().takeIf { it.removePrefix("v") == ver } ?: "v$ver"
+                                remoteCode = obj.optInt("versionCode", 0)
+                                notes = obj.optString("notes").ifBlank { obj.optString("releaseNotes").ifBlank { "包含性能优化与问题修复。" } }
+                                apkName = "Rilo-$ver-tv-armeabi-v7a.apk"
+                                apkUrl = obj.optString("apkUrl").trim().takeIf { it.contains(ver) && it.endsWith(".apk") }
+                                    ?: HttpUrl.Builder().scheme("https").host("github.com")
+                                        .encodedPath("/Poixtig/Rilo/releases/download/$tag/$apkName").build().toString()
+                            }
+                            if (ver.isBlank() || apkUrl.isBlank()) throw IllegalStateException("版本字段缺失")
+                            val isNewer = compareVersions(ver, BuildConfig.VERSION_NAME) > 0 || (remoteCode > BuildConfig.VERSION_CODE)
+                            if (wonOnce.compareAndSet(false, true)) {
+                                if (label.startsWith("国内镜像(")) {
+                                    fastestProxyHost = label.substringAfter("(").substringBefore(")")
+                                }
+                                RiloDiagnostics.log("Update", "Fastest mirror won: $label remote=$ver($remoteCode) local=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
+                            }
+                            val updateInfo = if (isNewer) UpdateReleaseInfo(tag, ver, notes, apkName, apkUrl, label) else null
                             UpdateCheckOutcome(updateInfo, label, ver)
                         }
                     }
-                    if (r.isSuccess) {
-                        if (wonFlag.compareAndSet(false, true)) {
-                            val host = label.substringAfter("(").substringBefore(")")
-                            fastestProxyHost = host
-                            RiloDiagnostics.log("Update", "Fastest mirror won: $label remote=${r.getOrThrow().remoteVersion}")
-                            winner.complete(label to r.getOrThrow())
-                        }
-                    } else {
-                        if (remaining.decrementAndGet() == 0 && wonFlag.compareAndSet(false, true)) winner.complete(null)
-                    }
+                    ch.trySend(res)
                 }
             }
-            val out = winner.await()
-            jobs.forEach { it.cancel() }
-            out
-        }
-        if (racedWinner != null) return@withContext Result.success(racedWinner.second)
-        for ((label, url) in fallbackCands) {
-            val res = runCatching {
-                val req = Request.Builder().url(url).get()
-                    .header("User-Agent", "Rilo-TV/${BuildConfig.VERSION_NAME}").build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                    val obj = JSONObject(resp.body?.string().orEmpty())
-                    val tag: String
-                    val ver: String
-                    val notes: String
-                    val apkName: String
-                    val apkUrl: String
-                    if (obj.has("tag_name")) {
-                        // GitHub Releases API format
-                        tag = obj.optString("tag_name").trim()
-                        ver = tag.removePrefix("v").removePrefix("V")
-                        notes = obj.optString("body").ifBlank { "包含性能优化与问题修复。" }
-                        val assets = obj.optJSONArray("assets")
-                        var foundName = ""; var foundUrl = ""
-                        if (assets != null) {
-                            for (i in 0 until assets.length()) {
-                                val a = assets.getJSONObject(i)
-                                if (a.optString("name").endsWith(".apk")) {
-                                    foundName = a.optString("name")
-                                    foundUrl = a.optString("browser_download_url")
-                                    break
-                                }
-                            }
-                        }
-                        apkName = foundName; apkUrl = foundUrl
-                    } else {
-                        // latest.json format
-                        tag = obj.optString("tag").trim()
-                        ver = obj.optString("version").trim().ifBlank { tag.removePrefix("v") }
-                        notes = obj.optString("notes").ifBlank { "包含性能优化与问题修复。" }
-                        apkName = obj.optString("apkName").ifBlank { "Rilo-$ver-tv-armeabi-v7a.apk" }
-                        apkUrl = HttpUrl.Builder().scheme("https").host("github.com")
-                            .encodedPath("/Poixtig/Rilo/releases/download/$tag/$apkName").build().toString()
-                    }
-                    if (ver.isBlank() || apkUrl.isBlank()) throw IllegalStateException("版本字段缺失")
-                    RiloDiagnostics.log("Update", "Checked via $label: remote=$ver local=${BuildConfig.VERSION_NAME}")
-                    val updateInfo = if (compareVersions(ver, BuildConfig.VERSION_NAME) > 0) {
-                        UpdateReleaseInfo(tag, ver, notes, apkName, apkUrl, label)
-                    } else null
-                    UpdateCheckOutcome(updateInfo, label, ver)
+            var lastErr: Throwable = IllegalStateException("所有更新线路暂时不可用")
+            repeat(allCands.size) {
+                val r = ch.receive()
+                if (r.isSuccess) {
+                    coroutineContext.cancelChildren()
+                    return@coroutineScope r
+                } else {
+                    lastErr = r.exceptionOrNull() ?: lastErr
                 }
             }
-            if (res.isSuccess) return@withContext res
-            val err = "$label(${res.exceptionOrNull()?.message})"
-            errors.add(err)
-            RiloDiagnostics.log("Update", "Fail: $err")
+            Result.failure(lastErr)
         }
-        Result.failure(IllegalStateException(errors.joinToString("；")))
     }
 
     suspend fun downloadApk(

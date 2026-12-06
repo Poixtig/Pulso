@@ -67,10 +67,21 @@ class ThreeLayerDedupEngine(
         sessionSeenIds.clear(); cachedFeedDao.clearAll(); return watchedDao.clearAll()
     }
 
+    private var diversityCursor = 0
+    private val diversityPool = listOf(
+        FeedChannel.FEATURED,
+        FeedChannel.KNOWLEDGE,
+        FeedChannel.MOVIE,
+        FeedChannel.GAME,
+        FeedChannel.FOOD,
+        FeedChannel.ANIME,
+        FeedChannel.MUSIC
+    )
+
     fun resetPoolForManualRefresh(channel: FeedChannel) {
-        val nextSeed = (preferences.settings.value.rollingRefreshSeed + 1).coerceAtLeast(1)
-        preferences.update { it.copy(rollingRefreshSeed = nextSeed) }
-        refreshIndexByChannel[channel] = nextSeed
+        // Reset session refresh_index back to 1 (pull_type=0) so Douyin serves a genuinely fresh feed!
+        refreshIndexByChannel[channel] = 1
+        preferences.update { it.copy(rollingRefreshSeed = 1) }
         if (channel == FeedChannel.FOLLOW) { followCursor = 0L; followHasMore = true }
     }
 
@@ -87,30 +98,48 @@ class ThreeLayerDedupEngine(
         var landscapeSkipped = 0
         var attempts = 0
         var usedBridge = false
-        var currentIndex = refreshIndexByChannel[channel] ?: settings.rollingRefreshSeed
+        // Session-local refresh_index starts at 1..50 (never drifts to 450+!)
+        var currentIndex = (refreshIndexByChannel[channel] ?: 1).coerceIn(1, 50)
         val maxAttempts = if (settings.landscapeOnly) 4 else 3
         val timeBudgetMs = if (settings.landscapeOnly) 18_000L else 14_000L
         val startMs = System.currentTimeMillis()
+        val targetMin = if (channel == FeedChannel.RECOMMEND) 6 else 3
 
-        while (collected.size < 3 && attempts < maxAttempts && (System.currentTimeMillis() - startMs) < timeBudgetMs) {
-            if (attempts > 0) delay(450L)
+        while (collected.size < targetMin && attempts < maxAttempts && (System.currentTimeMillis() - startMs) < timeBudgetMs) {
+            if (attempts > 0) delay(350L)
             attempts++
-            val page = feedApi.fetchFeedPage(
-                channel = channel,
-                refreshIndex = currentIndex,
-                cursor = followCursor,
-                count = 12,
-                qualityPref = settings.qualityPref,
-                codecPref = settings.codecPref
-            )
+            // Smart anti-repeat cross-pool mixing: if RECOMMEND attempt 1 had heavy duplicates, pull fresh diverse pool!
+            val fetchChannel = if (channel == FeedChannel.RECOMMEND && attempts >= 2) {
+                val pick = diversityPool[diversityCursor % diversityPool.size]
+                diversityCursor++
+                pick
+            } else channel
+            val fetchIdx = if (fetchChannel == channel) currentIndex else ((refreshIndexByChannel[fetchChannel] ?: 1).coerceIn(1, 20))
+            val page = runCatching {
+                feedApi.fetchFeedPage(
+                    channel = fetchChannel,
+                    refreshIndex = fetchIdx,
+                    cursor = followCursor,
+                    count = 16,
+                    qualityPref = settings.qualityPref,
+                    codecPref = settings.codecPref
+                )
+            }.getOrElse { err ->
+                if (attempts == 1) throw err
+                com.poixtig.rilo.data.api.RawFeedPage(emptyList(), null, false, false)
+            }
             usedBridge = usedBridge || page.viaSigningBridge
-            currentIndex++; refreshIndexByChannel[channel] = currentIndex
-            preferences.update { it.copy(rollingRefreshSeed = currentIndex) }
+            if (fetchChannel == channel) {
+                currentIndex = if (currentIndex >= 40) 1 else currentIndex + 1
+                refreshIndexByChannel[channel] = currentIndex
+            } else {
+                refreshIndexByChannel[fetchChannel] = if (fetchIdx >= 20) 1 else fetchIdx + 1
+            }
             if (channel == FeedChannel.FOLLOW) {
                 if (page.nextCursor != null && page.nextCursor != 0L) followCursor = page.nextCursor
                 followHasMore = page.hasMore
             }
-            if (page.items.isEmpty()) break
+            if (page.items.isEmpty()) continue
             totalRaw += page.items.size
 
             val persistedSeen = watchedDao.findExistingIds(page.items.map { it.awemeId }).toHashSet()

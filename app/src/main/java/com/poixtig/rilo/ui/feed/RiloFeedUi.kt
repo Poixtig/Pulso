@@ -1164,6 +1164,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             else -> viewModel.handleBackPress()
         }
     }
+        var cleanScreenMode by remember { mutableStateOf(false) }
     val hasModalOverlay = screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen
     val isPausedQuickBar = !hasModalOverlay && screenState.isUserPaused && playerState.errorMessage == null && screenState.feedError == null
     LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
@@ -1399,7 +1400,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 durationMs = if (playerState.durationMs > 0L) playerState.durationMs else item.durationMs,
                 firstFrameRendered = playerState.firstFrameRendered,
                 exoPlayer = playerHost.exoPlayer,
-                enabled = settings.danmakuEnabled,
+                enabled = settings.danmakuEnabled && !cleanScreenMode,
                 isPlaying = playerState.isPlaying,
                 opacity = settings.danmakuOpacity,
                 areaRatio = settings.danmakuAreaRatio,
@@ -1482,7 +1483,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        AnimatedVisibility(visible = screenState.hudVisible && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = !cleanScreenMode && screenState.hudVisible && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(176.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0E1013)))))
@@ -1635,8 +1636,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 positionFlow = playerHost.positionMs,
                 seekPreviewMs = screenState.seekPreviewMs,
                 rawDur = rawDur,
+                activeChannel = settings.activeChannel,
+                cleanScreenMode = cleanScreenMode,
                 danmakuEnabled = settings.danmakuEnabled,
                 isTempDoubleSpeed = screenState.isTempDoubleSpeed,
+                onSwitchChannel = { ch -> viewModel.switchChannel(ch) },
+                onToggleCleanScreen = { cleanScreenMode = !cleanScreenMode; viewModel.showToast(if (cleanScreenMode) "已开启清屏模式（暂停可关闭）" else "已关闭清屏模式") },
                 showAutoplayDirection = screenState.playContext != PlayContext.FEED,
                 autoplayShortLabel = settings.autoplayMode.shortLabel,
                 resumeFocus = resumeBtnFocus,
@@ -1830,8 +1835,12 @@ private fun QuickPauseActionBar(
     positionFlow: StateFlow<Long>,
     seekPreviewMs: Long,
     rawDur: Long,
+    activeChannel: FeedChannel,
+    cleanScreenMode: Boolean,
     danmakuEnabled: Boolean,
     isTempDoubleSpeed: Boolean,
+    onSwitchChannel: (FeedChannel) -> Unit,
+    onToggleCleanScreen: () -> Unit,
     showAutoplayDirection: Boolean,
     autoplayShortLabel: String,
     resumeFocus: FocusRequester,
@@ -1939,6 +1948,24 @@ private fun QuickPauseActionBar(
             }
         }
 
+        // 2.5 Quick Channel Switcher Row (推荐 / 精选 / 关注 / 知识 / 影视 / 游戏 / 美食 / 二次元 / 音乐)
+        androidx.compose.foundation.lazy.LazyRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val chs = FeedChannel.values()
+            items(chs.size) { ci ->
+                val ch = chs[ci]
+                QuickBarChip(
+                    label = ch.label,
+                    primary = (ch == activeChannel),
+                    modifier = Modifier,
+                    onClick = { onSwitchChannel(ch) }
+                )
+            }
+        }
+
         // 3. Unified Single-Row Control Chips (No broken Like button!)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1951,6 +1978,7 @@ private fun QuickPauseActionBar(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (isTempDoubleSpeed) QuickBarChip("恢复 1.0x", primary = false, modifier = Modifier, onClick = onCancelTemp2x)
                 QuickBarChip("搜索", primary = false, modifier = Modifier.focusRequester(searchBtnFocus), onClick = onSearch)
+                QuickBarChip(if (cleanScreenMode) "清屏：开" else "清屏", primary = cleanScreenMode, modifier = Modifier, onClick = onToggleCleanScreen)
                 QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
                 if (showAutoplayDirection) QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
                 QuickBarChip("设置", primary = false, modifier = Modifier, onClick = onSettings)

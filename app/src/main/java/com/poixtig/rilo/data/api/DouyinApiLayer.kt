@@ -32,8 +32,16 @@ import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-enum class FeedChannel(val label: String, val key: String) {
-    RECOMMEND("推荐", "recommend"), FEATURED("精选", "featured"), FOLLOW("关注", "follow")
+enum class FeedChannel(val label: String, val key: String, val tagId: String = "") {
+    RECOMMEND("推荐", "recommend", ""),
+    FEATURED("精选", "featured", ""),
+    FOLLOW("关注", "follow", ""),
+    KNOWLEDGE("知识", "knowledge", "300203"),
+    MOVIE("影视", "movie", "300201"),
+    GAME("游戏", "game", "300205"),
+    FOOD("美食", "food", "300204"),
+    ANIME("二次元", "anime", "300206"),
+    MUSIC("音乐", "music", "300209")
 }
 
 enum class CookieHealth(val label: String) {
@@ -447,17 +455,21 @@ class DouyinFeedApi(
         qualityPref: com.poixtig.rilo.data.prefs.VideoQualityPref = com.poixtig.rilo.data.prefs.VideoQualityPref.AUTO, codecPref: com.poixtig.rilo.data.prefs.VideoCodecPref = com.poixtig.rilo.data.prefs.VideoCodecPref.AUTO
     ): RawFeedPage = withContext(Dispatchers.IO) {
         val cookieHeader = sessionManager.buildEffectiveCookieHeader()
-        val msToken = sessionManager.generateMsToken()
+        // CRITICAL FIX: use REAL session msToken (not random fake token every pull!) so Douyin tracks seen videos!
+        val msToken = sessionManager.resolveMsToken(cookieHeader)
         val webid = sessionManager.getOrCreateWebId()
+        val safeIdx = refreshIndex.coerceIn(1, 50)
 
         val (urlObj, method, bodyJson) = when (channel) {
             FeedChannel.RECOMMEND -> Triple(
                 DouyinEndpoints.apiUrl("/aweme/v1/web/tab/feed/")
                     .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383")
                     .addQueryParameter("channel", "channel_pc_web").addQueryParameter("live_insert_room", "0")
-                    .addQueryParameter("refresh_index", refreshIndex.toString())
+                    .addQueryParameter("refresh_index", safeIdx.toString())
                     .addQueryParameter("video_type_select", "1").addQueryParameter("globalwid", webid)
-                    .addQueryParameter("pull_type", "2").addQueryParameter("count", count.toString())
+                    .addQueryParameter("fresh_type", "0")
+                    .addQueryParameter("pull_type", if (safeIdx <= 1) "0" else "2")
+                    .addQueryParameter("count", count.coerceAtLeast(16).toString())
                     .addQueryParameter("pc_client_type", "1").addQueryParameter("version_code", "170400")
                     .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
                 "GET", null
@@ -466,7 +478,7 @@ class DouyinFeedApi(
                 DouyinEndpoints.apiUrl("/aweme/v2/web/module/feed/")
                     .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383")
                     .addQueryParameter("channel", "channel_pc_web").addQueryParameter("module_id", "3003101")
-                    .addQueryParameter("count", "20").addQueryParameter("refresh_index", refreshIndex.toString())
+                    .addQueryParameter("count", "20").addQueryParameter("refresh_index", safeIdx.toString())
                     .addQueryParameter("refer_type", "10").addQueryParameter("pc_client_type", "1")
                     .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
                 "POST", "{}"
@@ -484,6 +496,18 @@ class DouyinFeedApi(
                     "GET", null
                 )
             }
+            else -> Triple(
+                DouyinEndpoints.apiUrl("/aweme/v1/web/channel/feed/")
+                    .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383")
+                    .addQueryParameter("channel", "channel_pc_web")
+                    .addQueryParameter("tag_id", channel.tagId)
+                    .addQueryParameter("count", "16")
+                    .addQueryParameter("refresh_index", safeIdx.toString())
+                    .addQueryParameter("pull_type", if (safeIdx <= 1) "0" else "2")
+                    .addQueryParameter("pc_client_type", "1").addQueryParameter("version_code", "170400")
+                    .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
+                "GET", null
+            )
         }
 
         var usedBridge = false
