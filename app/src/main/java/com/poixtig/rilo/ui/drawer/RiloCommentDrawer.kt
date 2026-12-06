@@ -543,16 +543,34 @@ private fun ReplyFooterRow(
     onCollapse: () -> Unit
 ) {
     val p = LocalRiloPalette.current
+    val collapseFocus = remember { FocusRequester() }
+    var wasLoadingMore by remember { mutableStateOf(false) }
+    LaunchedEffect(thread.isLoading, thread.hasMore) {
+        if (thread.isLoading) {
+            wasLoadingMore = true
+        } else if (wasLoadingMore) {
+            wasLoadingMore = false
+            if (!thread.hasMore) {
+                delay(40)
+                runCatching { collapseFocus.requestFocus() }
+            }
+        }
+    }
     Column(
         Modifier.fillMaxWidth().padding(start = 34.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (thread.isLoading) {
-            Text("加载回复中...", color = p.textMuted, fontSize = 11.sp)
-        } else {
-            if (thread.hasMore) ReplyActionChip("展开更多回复 ▾", onClick = onLoadMoreReplies)
-            ReplyActionChip("收起回复 ▲", onClick = onCollapse)
+        if (thread.hasMore || thread.isLoading) {
+            ReplyActionChip(
+                label = if (thread.isLoading) "加载更多回复中..." else "展开更多回复 ▾",
+                onClick = { if (!thread.isLoading) onLoadMoreReplies() }
+            )
         }
+        ReplyActionChip(
+            label = "收起回复 ▲",
+            modifier = Modifier.focusRequester(collapseFocus),
+            onClick = onCollapse
+        )
     }
 }
 
@@ -566,11 +584,11 @@ private fun CommentBadge(text: String, bg: Color, textColor: Color = Color.White
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun ReplyActionChip(label: String, onClick: () -> Unit) {
+private fun ReplyActionChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = LocalRiloPalette.current
     var f by remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->

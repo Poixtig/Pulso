@@ -292,6 +292,24 @@ class SinglePlayerHost(
         loadUrl(item.videoUrl, startPositionMs)
     }
     fun retryCurrent() { currentItem?.let { playItem(it) } }
+    fun playExternalUrl(url: String, startPositionMs: Long = 0L) {
+        currentItem = null; backupUrlIndex = 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancel()
+        exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
+        exoPlayer.playbackParameters = PlaybackParameters(1.0f)
+        _positionMs.value = startPositionMs.coerceAtLeast(0L)
+        _uiState.value = PlayerUiState(isBuffering = true, videoWidth = 1920, videoHeight = 1080, playbackSpeed = 1.0f)
+        lastLoadedUrl = url
+        val mi = MediaItem.Builder().setUri(Uri.parse(url)).build()
+        if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+    fun setPlaying(play: Boolean) { exoPlayer.playWhenReady = play; if (!play) exoPlayer.pause() }
+    fun seekToMs(targetMs: Long) {
+        val d = exoPlayer.duration.coerceAtLeast(0L)
+        val t = if (d > 0L) targetMs.coerceIn(0L, d) else targetMs.coerceAtLeast(0L)
+        exoPlayer.seekTo(t); _positionMs.value = t; _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
+    }
     private fun loadUrl(url: String, startPositionMs: Long = 0L) { lastLoadedUrl = url; val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build(); if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi); exoPlayer.prepare(); exoPlayer.playWhenReady = true }
     fun togglePlayPause(): Boolean {
         if (_uiState.value.errorMessage != null) { retryCurrent(); return true }

@@ -157,14 +157,11 @@ fun RiloSettingsDrawer(
                         SearchVectorIcon(if (sf) pal.focusText else pal.textPrimary, 17.dp)
                     }
                 }
-                // 4 Core Channels: 推荐 / 关注 / 精选 / 直播
+                // 3 Core Channels: 推荐 / 关注 / 精选
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelPill("推荐", settings.activeChannel == FeedChannel.RECOMMEND, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.RECOMMEND) }
                     ChannelPill("关注", settings.activeChannel == FeedChannel.FOLLOW, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.FOLLOW) }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelPill("精选", settings.activeChannel == FeedChannel.FEATURED, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.FEATURED) }
-                    ChannelPill("直播", false, Modifier.weight(1f)) { viewModel.openLiveScreen() }
                 }
                 DrawerRow("刷新当前推荐流", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
                 DrawerCategory.entries.forEach { cat ->
@@ -230,6 +227,8 @@ fun RiloSettingsDrawer(
                         DrawerRow("仅看横屏视频", if (settings.landscapeOnly) "已开启" else "关闭") { viewModel.toggleLandscapeOnly() }
                         DrawerRow("Surface 绿带兼容修复", if (settings.enableMtkSurfaceWorkaround) "开启" else "关闭") { viewModel.toggleMtkWorkaround() }
                         DrawerRow("渲染视图模式", if (settings.useTextureViewFallback) "TextureView" else "SurfaceView") { viewModel.toggleTextureViewFallback() }
+                        SubSectionTitle("多屏互动")
+                        DrawerRow("原生投屏接收 (DLNA)", if (settings.dlnaCastEnabled) screenState.dlnaStatusText.ifBlank { "已开启" } else "已关闭") { viewModel.toggleDlnaCast() }
                     }
                     DrawerCategory.DISPLAY -> {
                         SubSectionTitle("弹幕设置（支持左右键快捷调节）")

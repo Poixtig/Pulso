@@ -5,14 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import com.poixtig.rilo.brand.RiloSplashScreen
+import com.poixtig.rilo.cast.DlnaCastCallbacks
+import com.poixtig.rilo.cast.DlnaPlaybackSnapshot
+import com.poixtig.rilo.cast.RiloDlnaCastReceiver
 import com.poixtig.rilo.data.pairing.LanCookieServer
 import com.poixtig.rilo.ui.feed.FeedPlayerScreen
 import com.poixtig.rilo.ui.feed.FeedViewModel
@@ -30,10 +29,21 @@ class MainActivity : ComponentActivity() {
         val app = application as RiloApp
         lateinit var vm: FeedViewModel
         val bridgeHost = android.widget.FrameLayout(this)
-                  addContentView(bridgeHost, android.view.ViewGroup.LayoutParams(1, 1))
-                  app.webBridge.attachHostContainer(bridgeHost)
-                  val lanServer = LanCookieServer(app.preferences, app.sessionManager, applicationContext) { h -> vm.onCookiePushedFromLan(h) }
-        vm = FeedViewModel(app.dedupEngine, app.singlePlayerHost, app.preferences, lanServer, lifecycleScope) { finish() }
+        addContentView(bridgeHost, android.view.ViewGroup.LayoutParams(1, 1))
+        app.webBridge.attachHostContainer(bridgeHost)
+        val lanServer = LanCookieServer(app.preferences, app.sessionManager, applicationContext) { h -> vm.onCookiePushedFromLan(h) }
+        val dlnaReceiver = RiloDlnaCastReceiver(
+            context = applicationContext,
+            callbacks = object : DlnaCastCallbacks {
+                override fun onSetMediaUri(url: String, title: String) = vm.onDlnaSetMediaUri(url, title)
+                override fun onPlay() = vm.onDlnaPlay()
+                override fun onPause() = vm.onDlnaPause()
+                override fun onStop() = vm.onDlnaStop()
+                override fun onSeek(positionMs: Long) = vm.onDlnaSeek(positionMs)
+                override fun getSnapshot(): DlnaPlaybackSnapshot = vm.getDlnaSnapshot()
+            }
+        )
+        vm = FeedViewModel(app.dedupEngine, app.singlePlayerHost, app.preferences, lanServer, dlnaReceiver, lifecycleScope) { finish() }
         feedViewModel = vm
         setContent {
             val appSettings by app.preferences.settings.collectAsState()
@@ -42,5 +52,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    override fun onStop() { feedViewModel?.onStop(); super.onStop() }
+    override fun onStart() {
+        super.onStart()
+        feedViewModel?.onStart()
+    }
+    override fun onStop() {
+        feedViewModel?.onStop()
+        super.onStop()
+    }
 }

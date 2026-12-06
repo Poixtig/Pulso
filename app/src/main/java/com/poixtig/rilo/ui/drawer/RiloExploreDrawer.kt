@@ -113,7 +113,6 @@ fun RiloExploreDrawer(
     onSelect: (List<ShortVideoItem>, Int) -> Unit,
     onLoadMore: () -> Unit = {},
     onRetry: () -> Unit = {},
-    onOpenLiveRoom: ((String, String, String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler(enabled = true) { onDismiss() }
@@ -193,11 +192,10 @@ fun RiloExploreDrawer(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (!isMixMode) {
-                        val authorIsLive = !authorProfile?.liveRoomId.isNullOrBlank() && authorProfile?.liveRoomId != "0"
                         Box(
                             modifier = Modifier.size(52.dp).clip(CircleShape)
                                 .background(Color(0xFF202532))
-                                .border(if (authorIsLive) 2.5.dp else 1.5.dp, if (authorIsLive) RiloColors.CinemaRed else Color(0x44FFFFFF), CircleShape),
+                                .border(1.5.dp, Color(0x44FFFFFF), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             val av = authorProfile?.avatarUrl.orEmpty()
@@ -261,12 +259,6 @@ fun RiloExploreDrawer(
                 } else if (!isMixMode && displayItems.isNotEmpty()) {
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val liveRid = authorProfile?.liveRoomId.orEmpty()
-                            if (liveRid.isNotBlank() && liveRid != "0" && onOpenLiveRoom != null) {
-                                HeaderActionPill("直播中 · 进入", selected = true) {
-                                    onOpenLiveRoom(liveRid, authorProfile?.nickname.orEmpty(), authorProfile?.avatarUrl.orEmpty())
-                                }
-                            }
                             AuthorSortMode.entries.forEachIndexed { idx, mode ->
                                 HeaderActionPill(
                                     label = mode.label,

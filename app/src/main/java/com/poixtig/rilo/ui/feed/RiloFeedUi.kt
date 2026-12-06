@@ -153,8 +153,10 @@ data class FeedScreenState(
     val commentError: String? = null,
     val commentReplyThreads: Map<String, com.poixtig.rilo.ui.drawer.ReplyThreadState> = emptyMap(),
     val searchScreenOpen: Boolean = false,
-    val liveScreenOpen: Boolean = false,
-    val directLiveRoom: com.poixtig.rilo.data.api.DouyinExploreApi.DouyinLiveRoom? = null,
+    val dlnaCastActive: Boolean = false,
+    val dlnaCastTitle: String = "",
+    val dlnaCastUrl: String = "",
+    val dlnaStatusText: String = "",
     val isCheckingUpdate: Boolean = false,
     val infoDialogTitle: String? = null,
     val infoDialogBody: String? = null,
@@ -186,6 +188,7 @@ class FeedViewModel(
     private val playerHost: SinglePlayerHost,
     private val preferences: RiloPreferences,
     private val lanCookieServer: LanCookieServer,
+    private val dlnaReceiver: com.poixtig.rilo.cast.RiloDlnaCastReceiver,
     private val scope: CoroutineScope,
     private val onRequestExitApp: () -> Unit
 ) {
@@ -966,35 +969,89 @@ class FeedViewModel(
         }
     }
 
-    fun openLiveScreen() {
-        if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
-        _screenState.value = _screenState.value.copy(
-            isUserPaused = false, hudVisible = false, drawerOpen = false,
-            commentDrawerOpen = false, searchScreenOpen = false, liveScreenOpen = true, directLiveRoom = null
-        )
+    fun toggleDlnaCast() {
+        val next = !preferences.settings.value.dlnaCastEnabled
+        preferences.update { it.copy(dlnaCastEnabled = next) }
+        if (next) {
+            dlnaReceiver.start()
+            scope.launch { delay(300L); _screenState.value = _screenState.value.copy(dlnaStatusText = dlnaReceiver.statusSummary()) }
+            showToast("已开启原生投屏接收（设备名：Rilo TV）")
+        } else {
+            dlnaReceiver.stop()
+            _screenState.value = _screenState.value.copy(dlnaStatusText = "已关闭")
+            showToast("已关闭原生投屏接收")
+        }
     }
 
-    fun openDirectLiveRoom(app: com.poixtig.rilo.RiloApp, roomId: String, anchorName: String = "", avatarUrl: String = "") {
-        if (roomId.isBlank() || roomId == "0") return
-        showToast("正在连接 @${anchorName.ifBlank { "主播" }} 的直播间...")
-        scope.launch(Dispatchers.IO) {
-            val room = com.poixtig.rilo.data.api.DouyinExploreApi.fetchLiveRoomById(app.httpClient, app.sessionManager, roomId, anchorName, avatarUrl)
-            if (room != null) {
-                if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
-                _screenState.value = _screenState.value.copy(
-                    isUserPaused = false, hudVisible = false, drawerOpen = false,
-                    commentDrawerOpen = false, searchScreenOpen = false, exploreTitle = null,
-                    liveScreenOpen = true, directLiveRoom = room
-                )
-            } else {
-                showToast("该主播暂未开播或直播流解析失败")
+    fun onDlnaSetMediaUri(url: String, title: String) {
+        scope.launch(Dispatchers.Main) {
+            _screenState.value = _screenState.value.copy(
+                dlnaCastActive = true,
+                dlnaCastTitle = title.ifBlank { "投屏视频" },
+                dlnaCastUrl = url,
+                isUserPaused = false,
+                hudVisible = false,
+                drawerOpen = false,
+                commentDrawerOpen = false,
+                searchScreenOpen = false,
+                exploreTitle = null,
+                showExitDialog = false
+            )
+            playerHost.playExternalUrl(url)
+            showToast("原生投屏已连接：${title.take(20).ifBlank { "正在播放" }}")
+        }
+    }
+
+    fun onDlnaPlay() {
+        scope.launch(Dispatchers.Main) {
+            if (_screenState.value.dlnaCastActive) {
+                playerHost.setPlaying(true)
+                _screenState.value = _screenState.value.copy(isUserPaused = false)
             }
         }
     }
 
-    fun closeLiveScreen() {
-        _screenState.value = _screenState.value.copy(liveScreenOpen = false, directLiveRoom = null)
-        if (!playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+    fun onDlnaPause() {
+        scope.launch(Dispatchers.Main) {
+            if (_screenState.value.dlnaCastActive) {
+                playerHost.setPlaying(false)
+                _screenState.value = _screenState.value.copy(isUserPaused = true)
+            }
+        }
+    }
+
+    fun onDlnaStop() {
+        scope.launch(Dispatchers.Main) {
+            if (_screenState.value.dlnaCastActive) exitDlnaCast()
+        }
+    }
+
+    fun onDlnaSeek(positionMs: Long) {
+        scope.launch(Dispatchers.Main) {
+            if (_screenState.value.dlnaCastActive) playerHost.seekToMs(positionMs)
+        }
+    }
+
+    fun getDlnaSnapshot(): com.poixtig.rilo.cast.DlnaPlaybackSnapshot {
+        val st = _screenState.value
+        val ps = playerHost.uiState.value
+        return com.poixtig.rilo.cast.DlnaPlaybackSnapshot(
+            isActive = st.dlnaCastActive,
+            isPlaying = ps.isPlaying,
+            isBuffering = ps.isBuffering,
+            positionMs = playerHost.positionMs.value,
+            durationMs = ps.durationMs,
+            currentUri = st.dlnaCastUrl
+        )
+    }
+
+    fun exitDlnaCast() {
+        val st = _screenState.value
+        if (!st.dlnaCastActive) return
+        _screenState.value = st.copy(dlnaCastActive = false, dlnaCastTitle = "", dlnaCastUrl = "", isUserPaused = false)
+        val cur = st.currentItem
+        if (cur != null) playAt(st.currentIndex, cur)
+        showToast("已退出原生投屏")
     }
 
     private val recover403Attempts = mutableMapOf<String, Int>()
@@ -1101,7 +1158,7 @@ class FeedViewModel(
 
     fun openDrawer() {
         val u = lanCookieServer.start(scope)
-        _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), hudVisible = true)
+        _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), dlnaStatusText = dlnaReceiver.statusSummary(), hudVisible = true)
         hudJob?.cancel()
     }
 
@@ -1302,7 +1359,15 @@ class FeedViewModel(
     }
     fun showToast(m: String) { _screenState.value = _screenState.value.copy(toastMessage = m); toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.value = _screenState.value.copy(toastMessage = null) } }
     private fun showSym(s: String) { _screenState.value = _screenState.value.copy(centerActionSymbol = s); symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.value = _screenState.value.copy(centerActionSymbol = null) } }
-    fun onStop() { playerHost.pauseForBackground(); lanCookieServer.stop() }
+    fun onStart() {
+        if (preferences.settings.value.dlnaCastEnabled) {
+            dlnaReceiver.start()
+            scope.launch { delay(300L); _screenState.value = _screenState.value.copy(dlnaStatusText = dlnaReceiver.statusSummary()) }
+        } else {
+            _screenState.value = _screenState.value.copy(dlnaStatusText = "已关闭")
+        }
+    }
+    fun onStop() { playerHost.pauseForBackground(); lanCookieServer.stop(); dlnaReceiver.stop() }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -1316,6 +1381,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val focusReq = remember { FocusRequester() }
     BackHandler(enabled = true) {
         when {
+            screenState.dlnaCastActive -> viewModel.exitDlnaCast()
             screenState.searchScreenOpen -> viewModel.closeSearchScreen()
             screenState.commentDrawerOpen -> viewModel.closeCommentDrawer()
             screenState.exploreTitle != null -> viewModel.dismissExploreDrawer()
@@ -1325,7 +1391,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     }
         var cleanScreenMode by remember { mutableStateOf(false) }
     var shareDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
-    val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.liveScreenOpen
+    val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen
     val isPausedQuickBar = !hasModalOverlay && screenState.isUserPaused && playerState.errorMessage == null && screenState.feedError == null
     LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
         if (!hasModalOverlay && !isPausedQuickBar) {
@@ -1405,16 +1471,17 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_BACK) {
                     if (shareDialogItem != null) { shareDialogItem = null; return@onPreviewKeyEvent true }
-                    if (screenState.liveScreenOpen || screenState.searchScreenOpen || screenState.commentDrawerOpen) {
+                    if (screenState.searchScreenOpen || screenState.commentDrawerOpen) {
                         return@onPreviewKeyEvent false
                     }
                     if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
+                    if (screenState.dlnaCastActive) { viewModel.exitDlnaCast(); return@onPreviewKeyEvent true }
                     if (isPausedQuickBar) { viewModel.togglePlayPause(); return@onPreviewKeyEvent true }
                     return@onPreviewKeyEvent viewModel.handleBackPress()
                 }
                 if (code == KeyEvent.KEYCODE_MENU) {
                     if (screenState.exploreTitle != null || screenState.commentDrawerOpen) return@onPreviewKeyEvent false
-                    if (screenState.searchScreenOpen || screenState.liveScreenOpen) return@onPreviewKeyEvent false
+                    if (screenState.searchScreenOpen) return@onPreviewKeyEvent false
                     if (screenState.drawerOpen) viewModel.closeDrawer() else viewModel.openDrawer()
                     return@onPreviewKeyEvent true
                 }
@@ -1490,11 +1557,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     ) {
         val ratio = (if (playerState.videoHeight > 0) playerState.videoWidth.toFloat() / playerState.videoHeight else 9f / 16f).coerceIn(0.42f, 2.4f)
         val isPortraitVideo = ratio < 1.15f
-        val commentRightShift by animateDpAsState(
-            targetValue = if (screenState.commentDrawerOpen) 380.dp else 0.dp,
-            animationSpec = tween(220),
-            label = "comment_shift"
-        )
+        val commentRightShift = if (screenState.commentDrawerOpen) 380.dp else 0.dp
 
         // Pure Douyin Default Dark Backdrop (#161823) — ZERO stretched cover background!
         val bgCoverUrl = cur?.coverUrl.orEmpty()
@@ -1583,13 +1646,14 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 RiloMiniLoader(size = 34.dp)
             }
         }
-        // Authentic Douyin native seek timestamp: centered cleanly above bottom progress bar
+        // Authentic Douyin native seek timestamp: borderless high-contrast amber-gold + crisp shadow (clearly distinct from white subtitles)
         AnimatedVisibility(visible = !isSceneASwitching && screenState.seekCapsuleVisible, enter = fadeIn(tween(100)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp)) {
             val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
             val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerHost.positionMs.value
+            val tsShadow = androidx.compose.ui.graphics.Shadow(Color(0xD9000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(formatMs(dispPos), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text("/ ${formatMs(totalD)}", color = Color(0xA6FFFFFF), fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 2.dp))
+                Text(formatMs(dispPos), color = Color(0xFFFFD166), fontSize = 26.sp, fontWeight = FontWeight.Bold, style = androidx.compose.ui.text.TextStyle(shadow = tsShadow))
+                Text("/ ${formatMs(totalD)}", color = Color(0xD9FFFFFF), fontSize = 20.sp, fontWeight = FontWeight.Medium, style = androidx.compose.ui.text.TextStyle(shadow = tsShadow), modifier = Modifier.padding(bottom = 2.dp))
             }
         }
 
@@ -1612,7 +1676,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        AnimatedVisibility(visible = !cleanScreenMode && (isPortraitVideo || screenState.hudVisible) && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        val showLandscapeLoadingOrSeek = !isPortraitVideo && (isSceneASwitching || isSceneBPlayingBuffer || screenState.seekBarActive)
+        AnimatedVisibility(visible = !cleanScreenMode && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && (isPortraitVideo || screenState.hudVisible || showLandscapeLoadingOrSeek) && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
                 if (!isPortraitVideo) {
@@ -1674,29 +1739,26 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         if (settings.playbackSpeed != 1.0f) ObsidianCapsule("${settings.playbackSpeed}x")
                     }
                 }
-                // Right-side vertical action rail (Focusable with D-Pad on Portrait whitespace; pure white icons!)
+                // Right-side vertical action rail: gently lowered to align cleanly with bottom-left details (Search icon stays fixed at TopEnd)
                 Column(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 34.dp),
+                    Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 52.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
-                    // Author real avatar (clickable -> Author Profile; if LIVE shows #FE2C55 ring + LIVE pill!)
-                    val isCreatorLive = v.liveRoomId.isNotBlank() && v.liveRoomId != "0"
+                    // Author real avatar (clickable -> Author Profile)
                     var avFocused by remember { mutableStateOf(false) }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Box(
                         Modifier.size(48.dp)
                             .graphicsLayer { val sc = if (avFocused) 1.12f else 1f; scaleX = sc; scaleY = sc }
                             .clip(CircleShape)
                             .background(Color(0xFF222533), CircleShape)
-                            .border(if (avFocused) 2.2.dp else if (isCreatorLive) 2.2.dp else 1.5.dp, if (avFocused) Color.White else if (isCreatorLive) RiloColors.CinemaRed else Color(0x55FFFFFF), CircleShape)
+                            .border(if (avFocused) 2.2.dp else 1.5.dp, if (avFocused) Color.White else Color(0x55FFFFFF), CircleShape)
                             .onFocusChanged { avFocused = it.isFocused }
                             .focusable()
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
                                     val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
-                                    if (isCreatorLive) viewModel.openDirectLiveRoom(app, v.liveRoomId, v.authorName, v.authorAvatarUrl)
-                                    else viewModel.openCurrentAuthorVideos(app)
+                                    viewModel.openCurrentAuthorVideos(app)
                                     true
                                 } else false
                             },
@@ -1711,12 +1773,6 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         } else {
                             Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
-                    }
-                    if (isCreatorLive) {
-                        Box(Modifier.background(RiloColors.CinemaRed, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)) {
-                            Text("直播中", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
                     }
                     // Native Douyin solid white Like count (zero dark circle backdrop!)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1748,7 +1804,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
 
         val rawDur = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-        val showBottomProgress = !isPausedQuickBar && (screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer)
+        val showBottomProgress = !isPausedQuickBar && !screenState.commentDrawerOpen && (screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer)
         if (cur != null) {
             ScopedBottomProgressBar(
                 visible = showBottomProgress,
@@ -1779,7 +1835,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 rawDur = rawDur,
                 dirText = if (effUp) "即将向上连播" else "即将连播",
                 nextTitle = nextPreviewItem.desc.take(16).ifBlank { "@${nextPreviewItem.authorName}" },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 42.dp)
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 112.dp, bottom = 46.dp)
             )
         }
         if (screenState.isTempDoubleSpeed && !isPausedQuickBar && !hasModalOverlay) {
@@ -1796,7 +1852,20 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
         // Top-right standalone native magnifying glass Search icon
-        if (!hasModalOverlay && !cleanScreenMode && (isPortraitVideo || screenState.hudVisible || isPausedQuickBar)) {
+        if (screenState.dlnaCastActive) {
+            Row(
+                Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 34.dp)
+                    .background(Color(0xCC12161E), RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.size(7.dp).background(Color(0xFF34D399), CircleShape))
+                Text("原生投屏中 · ${screenState.dlnaCastTitle.take(24)} · 按返回退出", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        if (!hasModalOverlay && !screenState.dlnaCastActive && !cleanScreenMode && (isPortraitVideo || screenState.hudVisible || isPausedQuickBar)) {
             var topSearchFocused by remember { mutableStateOf(false) }
             Box(
                 Modifier.align(Alignment.TopEnd)
@@ -1851,7 +1920,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
         // Brio-inspired sleek unified Bottom Pause Detail & Control Bar
-        if (isPausedQuickBar && cur != null) {
+        if (isPausedQuickBar && !screenState.dlnaCastActive && cur != null) {
             QuickPauseActionBar(
                 item = cur,
                 activeSubFeedTitle = screenState.activeSubFeedTitle,
@@ -1873,7 +1942,6 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onComment = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) },
                 onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
                 onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
-                onLive = { viewModel.openLiveScreen() },
                 onSearch = { viewModel.openSearchScreen() },
                 onSettings = { viewModel.openDrawer() },
                 onCancelTemp2x = { viewModel.toggleTempDoubleSpeed() },
@@ -1905,12 +1973,6 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 viewModel.recoverExpiredCurrentVideo(app)
             }
         }
-        if (screenState.liveScreenOpen) {
-            com.poixtig.rilo.ui.live.RiloLiveScreen(
-                directRoom = screenState.directLiveRoom,
-                onDismiss = { viewModel.closeLiveScreen() }
-            )
-        }
         if (screenState.searchScreenOpen || screenState.playContext == PlayContext.SEARCH) {
             val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
             Box(if (screenState.searchScreenOpen) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
@@ -1938,7 +2000,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
         if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
-        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onOpenLiveRoom = { rid, nick, av -> viewModel.openDirectLiveRoom(app, rid, nick, av) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
+        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
         if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
         screenState.toastMessage?.let { msg ->
             Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xF212151B), RoundedCornerShape(8.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -2088,7 +2150,6 @@ private fun QuickPauseActionBar(
     onComment: () -> Unit,
     onAuthor: () -> Unit,
     onMix: () -> Unit,
-    onLive: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     onCancelTemp2x: () -> Unit,
@@ -2197,7 +2258,6 @@ private fun QuickPauseActionBar(
             QuickBarChip("推荐", primary = (activeChannel == FeedChannel.RECOMMEND), modifier = Modifier) { onSwitchChannel(FeedChannel.RECOMMEND) }
             QuickBarChip("关注", primary = (activeChannel == FeedChannel.FOLLOW), modifier = Modifier) { onSwitchChannel(FeedChannel.FOLLOW) }
             QuickBarChip("精选", primary = (activeChannel == FeedChannel.FEATURED), modifier = Modifier) { onSwitchChannel(FeedChannel.FEATURED) }
-            QuickBarChip("直播", primary = false, modifier = Modifier) { onLive() }
         }
 
         // 3. Unified Single-Row Control Chips (No broken Like button!)

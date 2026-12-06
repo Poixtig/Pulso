@@ -5,11 +5,11 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
-val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "2.3.5"
-val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 47
+val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "2.4.0"
+val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 48
 android {
     namespace = "com.poixtig.rilo"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.poixtig.rilo"
         minSdk = 26
@@ -55,7 +55,6 @@ dependencies {
     implementation(libs.androidx.tv.foundation)
     implementation(libs.androidx.tv.material)
     implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.room.runtime)

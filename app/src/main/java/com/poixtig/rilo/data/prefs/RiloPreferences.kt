@@ -63,7 +63,8 @@ data class RiloSettings(
     val danmakuMergeCount: Boolean = true,
     val danmakuOffsetMs: Int = 0,
     val showDetailsOnSwitch: Boolean = false,
-    val themeMode: RiloThemeMode = RiloThemeMode.DARK
+    val themeMode: RiloThemeMode = RiloThemeMode.DARK,
+    val dlnaCastEnabled: Boolean = true
 ) {
     val hasUserCookie: Boolean get() = cookie.isNotBlank()
 }
@@ -112,7 +113,8 @@ class RiloPreferences(context: Context) {
             danmakuMergeCount = prefs.getBoolean("danmaku_merge_count", true),
             danmakuOffsetMs = prefs.getInt("danmaku_offset_ms", 0).coerceIn(-3000, 3000),
             showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false),
-            themeMode = RiloThemeMode.fromKey(prefs.getString("theme_mode", RiloThemeMode.DARK.key))
+            themeMode = RiloThemeMode.fromKey(prefs.getString("theme_mode", RiloThemeMode.DARK.key)),
+            dlnaCastEnabled = prefs.getBoolean("dlna_cast_enabled", true)
         )
     }
 
@@ -131,7 +133,7 @@ class RiloPreferences(context: Context) {
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
             .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
-            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("theme_mode", u.themeMode.key)
+            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("theme_mode", u.themeMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
             .apply()
     }
 }
