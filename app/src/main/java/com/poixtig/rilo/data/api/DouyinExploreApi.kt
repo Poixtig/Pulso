@@ -745,9 +745,9 @@ object DouyinExploreApi {
                     roomId = rid,
                     title = room.optString("title").ifBlank { owner?.optString("nickname").orEmpty().ifBlank { "抖音直播间" } },
                     anchorName = owner?.optString("nickname").orEmpty().ifBlank { "主播" },
-                    anchorAvatar = avatar,
+                    avatarUrl = avatar,
                     coverUrl = cover,
-                    viewerText = stats,
+                    userCountStr = stats,
                     streamUrl = cands.first(),
                     backupUrls = cands.drop(1)
                 )

@@ -36,6 +36,7 @@ import com.poixtig.rilo.data.api.CommentItem
 import com.poixtig.rilo.ui.feed.DanmakuCleaner
 import com.poixtig.rilo.ui.icons.HeartVectorIcon
 import com.poixtig.rilo.ui.theme.LocalRiloPalette
+import com.poixtig.rilo.ui.theme.RiloColors
 import kotlinx.coroutines.delay
 
 data class ReplyThreadState(
