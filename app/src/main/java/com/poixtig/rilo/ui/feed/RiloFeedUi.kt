@@ -1342,6 +1342,7 @@ class FeedViewModel(
         preferences.update { it.copy(playbackSpeed = next) }; playerHost.applySpeed(next); showToast("倍速：${next}x")
     }
     fun toggleAutoAdvance() { val n = !preferences.settings.value.autoAdvanceNext; preferences.update { it.copy(autoAdvanceNext = n) }; playerHost.applyAutoAdvance(n) }
+    fun toggleShowPlayerStats() { val n = !preferences.settings.value.showPlayerStats; preferences.update { it.copy(showPlayerStats = n) }; showToast(if (n) "已开启极客播放信息浮窗" else "已关闭极客播放信息浮窗") }
     fun toggleSyncCloudHistory() { val n = !preferences.settings.value.syncCloudHistory; preferences.update { it.copy(syncCloudHistory = n) }; showToast(if (n) "已开启同步观看历史到抖音" else "已关闭同步观看历史") }
     fun togglePreloadEnabled() { val n = !preferences.settings.value.preloadEnabled; preferences.update { it.copy(preloadEnabled = n) }; if (!n) playerHost.prebufferManager.cancel() }
     fun togglePreloadCount() { preferences.update { it.copy(preloadCount = if (it.preloadCount == 1) 2 else 1) } }
@@ -1476,8 +1477,22 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     LaunchedEffect(hasModalOverlay) {
         if (hasModalOverlay) menuQuickBarVisible = false
     }
+    var menuQuickBarTouchNonce by remember { mutableStateOf(0) }
+    var lastModalCloseMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(hasModalOverlay) {
+        if (!hasModalOverlay) lastModalCloseMs = System.currentTimeMillis()
+    }
     LaunchedEffect(screenState.currentItem?.awemeId) {
         menuQuickBarVisible = false
+    }
+    LaunchedEffect(menuQuickBarVisible, screenState.isUserPaused, menuQuickBarTouchNonce) {
+        if (menuQuickBarVisible && !screenState.isUserPaused) {
+            delay(6_000L)
+            if (menuQuickBarVisible && !screenState.isUserPaused) {
+                menuQuickBarVisible = false
+                runCatching { focusReq.requestFocus() }
+            }
+        }
     }
     val isPausedQuickBar = !hasModalOverlay && (screenState.isUserPaused || menuQuickBarVisible) && playerState.errorMessage == null && screenState.feedError == null
     LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
@@ -1586,6 +1601,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         }
                         return@onPreviewKeyEvent true
                     }
+                    if (System.currentTimeMillis() - lastModalCloseMs < 250L) return@onPreviewKeyEvent true
                     return@onPreviewKeyEvent viewModel.handleBackPress()
                 }
                 if (code == KeyEvent.KEYCODE_MENU) {
@@ -1603,6 +1619,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 if (hasModalOverlay) return@onPreviewKeyEvent false
                 if (isPausedQuickBar) {
+                    if (menuQuickBarVisible && !screenState.isUserPaused) menuQuickBarTouchNonce++
                     // Let all D-Pad & OK keys flow natively to QuickPauseActionBar so every button is 100% focusable & clickable!
                     return@onPreviewKeyEvent false
                 }
@@ -2213,6 +2230,35 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = screenState.exploreTitle ?: cachedExploreTitle, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() })
         }
         if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
+        // SmartTube-style compact Stats-for-Nerds HUD (zero overhead when disabled)
+        if (settings.showPlayerStats && !isPausedQuickBar && !hasModalOverlay && cur != null) {
+            var statsLine by remember { mutableStateOf("") }
+            LaunchedEffect(cur.awemeId, settings.showPlayerStats) {
+                while (true) {
+                    val bps = playerHost.sampleRealtimeSpeed()
+                    val spd = when {
+                        bps >= 1_048_576L -> "%.1f MB/s".format(bps / 1_048_576.0)
+                        bps >= 1024L -> "${bps / 1024L} KB/s"
+                        else -> "0 KB/s"
+                    }
+                    val host = playerHost.currentLoadedHost().ifBlank { "-" }
+                    val buf = "%.1fs".format(playerHost.bufferedAheadSec())
+                    statsLine = "${playerState.videoWidth}×${playerState.videoHeight} · ${cur.codecLabel} · ${settings.playbackSpeed}x\nCDN: $host\n网速: $spd · 缓冲: $buf"
+                    delay(1_000L)
+                }
+            }
+            if (statsLine.isNotBlank()) {
+                Box(
+                    Modifier.align(Alignment.TopStart)
+                        .padding(start = 24.dp, top = 74.dp)
+                        .background(Color(0xAA0B0E14), RoundedCornerShape(10.dp))
+                        .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(statsLine, color = Color(0xDD7CE8FF), fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
         screenState.toastMessage?.let { msg ->
             Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xF212151B), RoundedCornerShape(8.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 20.dp, vertical = 10.dp)) {
                 Text(msg, color = RiloColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)

@@ -1,9 +1,9 @@
 {
-  "versionCode": 54,
-  "versionName": "2.8.0",
-  "version": "2.8.0",
-  "tag": "v2.8.0",
-  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v2.8.0/Rilo-2.8.0-tv-armeabi-v7a.apk",
-  "notes": "Rilo TV v2.8.0 冷启动卡顿根治、禁止后台播放与抖音云端历史同步：\n1. 彻底根治开机与刷推荐流卡顿：推荐流改走纯 Kotlin 原生 a_bogus 签名 + OkHttp 直连（废除 WebView 传 2 MB JSON 引发的 4 秒阻塞与 GC 冻结），开机不再抢跑加载 Chromium WebView；\n2. 在 onPause 与 onStop 双重立即暂停播放并释放音频焦点，退回桌面、切应用或进屏保彻底杜绝后台出声；\n3. 新增「同步观看历史到抖音」设置开关（默认开启）：补全解析作者数字 authorUid，单条视频连续播放满 5 秒后纯原生静默上报至抖音云端（不唤醒 WebView，带单会话去重与 3 次失败熔断），手机端抖音观看历史同步可见。",
-  "releaseNotes": "Rilo TV v2.8.0 冷启动卡顿根治、禁止后台播放与抖音云端历史同步：\n1. 彻底根治开机与刷推荐流卡顿：推荐流改走纯 Kotlin 原生 a_bogus 签名 + OkHttp 直连（废除 WebView 传 2 MB JSON 引发的 4 秒阻塞与 GC 冻结），开机不再抢跑加载 Chromium WebView；\n2. 在 onPause 与 onStop 双重立即暂停播放并释放音频焦点，退回桌面、切应用或进屏保彻底杜绝后台出声；\n3. 新增「同步观看历史到抖音」设置开关（默认开启）：补全解析作者数字 authorUid，单条视频连续播放满 5 秒后纯原生静默上报至抖音云端（不唤醒 WebView，带单会话去重与 3 次失败熔断），手机端抖音观看历史同步可见。"
+  "versionCode": 55,
+  "versionName": "2.9.0",
+  "version": "2.9.0",
+  "tag": "v2.9.0",
+  "apkUrl": "https://github.com/Poixtig/Rilo/releases/download/v2.9.0/Rilo-2.9.0-tv-armeabi-v7a.apk",
+  "notes": "Rilo TV v2.9.0 SmartTube 交互精修升级：\n1. 借鉴 SmartTube 自动隐藏逻辑：播放中按菜单键不暂停呼出的快捷控制栏，无操作 6 秒自动柔和收回（按任意方向键重置计时），画面自动恢复纯净；\n2. 新增 SmartTube 风格「极客播放信息浮窗」设置开关，一键查看实时分辨率、编码、倍速、当前 CDN 节点、实时网速与缓冲秒数（关闭零开销）；\n3. 新增弹窗关闭 250ms 返回键防误触保护，避免连按返回键误触退出确认弹窗。",
+  "releaseNotes": "Rilo TV v2.9.0 SmartTube 交互精修升级：\n1. 借鉴 SmartTube 自动隐藏逻辑：播放中按菜单键不暂停呼出的快捷控制栏，无操作 6 秒自动柔和收回（按任意方向键重置计时），画面自动恢复纯净；\n2. 新增 SmartTube 风格「极客播放信息浮窗」设置开关，一键查看实时分辨率、编码、倍速、当前 CDN 节点、实时网速与缓冲秒数（关闭零开销）；\n3. 新增弹窗关闭 250ms 返回键防误触保护，避免连按返回键误触退出确认弹窗。"
 }

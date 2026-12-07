@@ -221,6 +221,7 @@ fun RiloSettingsDrawer(
                         DrawerRow("播完自动连播", "‹ ${settings.autoplayMode.label} ›", onStepLeft = { viewModel.stepAutoplayMode(-1) }, onStepRight = { viewModel.stepAutoplayMode(1) }) { viewModel.stepAutoplayMode(1) }
                         DrawerRow("提前加载后续视频", if (settings.preloadEnabled) "开启" else "关闭") { viewModel.togglePreloadEnabled() }
                         DrawerRow("同步观看历史到抖音", if (settings.syncCloudHistory) "开启" else "关闭") { viewModel.toggleSyncCloudHistory() }
+                        DrawerRow("极客播放信息浮窗", if (settings.showPlayerStats) "开启" else "关闭") { viewModel.toggleShowPlayerStats() }
                         if (settings.preloadEnabled) DrawerRow("预加载数量", "${settings.preloadCount} 条（磁盘缓存）") { viewModel.togglePreloadCount() }
                         SubSectionTitle("硬件解码与画面兼容")
                         DrawerRow("画质偏好", settings.qualityPref.label) { viewModel.cycleQualityPref() }

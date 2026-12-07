@@ -363,6 +363,9 @@ class SinglePlayerHost(
         val props = if (ttwid.isNotBlank()) mapOf("Referer" to DouyinEndpoints.baseOrigin(), "Cookie" to "ttwid=$ttwid") else mapOf("Referer" to DouyinEndpoints.baseOrigin())
         okHttpFactory.setDefaultRequestProperties(props)
     }
+    fun currentLoadedHost(): String = RiloCdnHealthTracker.extractHost(lastLoadedUrl)
+    fun bufferedAheadSec(): Float = ((exoPlayer.bufferedPosition - exoPlayer.currentPosition).coerceAtLeast(0L) / 1000f)
+
     fun sampleRealtimeSpeed(): Long {
         val now = android.os.SystemClock.elapsedRealtime()
         val dt = (now - lastSpeedSampleMs).coerceAtLeast(1L)
