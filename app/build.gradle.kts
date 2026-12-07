@@ -5,13 +5,13 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
-val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "2.9.0"
-val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 55
+val appVersionName = (findProperty("PULSO_VERSION_NAME") as String?) ?: "3.0.0"
+val appVersionCode = (findProperty("PULSO_VERSION_CODE") as String?)?.toIntOrNull() ?: 56
 android {
-    namespace = "com.poixtig.rilo"
+    namespace = "com.poixtig.pulso"
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.poixtig.rilo"
+        applicationId = "com.poixtig.pulso"
         minSdk = 26
         targetSdk = 34
         versionCode = appVersionCode
@@ -19,11 +19,11 @@ android {
         ndk { abiFilters += listOf("armeabi-v7a") }
     }
     signingConfigs {
-        create("riloFixed") {
-            storeFile = file("rilo-signing.jks")
-            storePassword = "rilo2026tv"
-            keyAlias = "rilo"
-            keyPassword = "rilo2026tv"
+        create("pulsoFixed") {
+            storeFile = file("pulso-signing.jks")
+            storePassword = "pulso2026tv"
+            keyAlias = "pulso"
+            keyPassword = "pulso2026tv"
         }
     }
     buildTypes {
@@ -31,7 +31,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("riloFixed")
+            signingConfig = signingConfigs.getByName("pulsoFixed")
         }
     }
     compileOptions {

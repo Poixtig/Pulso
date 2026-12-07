@@ -1,4 +1,4 @@
 -keepattributes *Annotation*, InnerClasses
 -keep class androidx.media3.** { *; }
--keep class com.poixtig.rilo.data.** { *; }
--keepclassmembers class com.poixtig.rilo.data.api.DouyinWebBridge$JsCallback { *; }
+-keep class com.poixtig.pulso.data.** { *; }
+-keepclassmembers class com.poixtig.pulso.data.api.DouyinWebBridge$JsCallback { *; }

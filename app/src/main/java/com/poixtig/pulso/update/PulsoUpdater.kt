@@ -1,0 +1,234 @@
+package com.poixtig.pulso.update
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import com.poixtig.pulso.BuildConfig
+import com.poixtig.pulso.diag.PulsoDiagnostics
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+data class UpdateReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val releaseNotes: String,
+    val apkName: String,
+    val rawApkUrl: String,
+    val sourceUsed: String
+)
+
+data class UpdateCheckOutcome(
+    val latest: UpdateReleaseInfo?,
+    val sourceUsed: String,
+    val remoteVersion: String
+)
+
+object PulsoUpdater {
+    private val chinaProxyHosts = listOf(
+        "gh-proxy.com",
+        "gh-proxy.net",
+        "gh-proxy.org",
+        "ghfast.top",
+        "ghproxy.net",
+        "mirror.ghproxy.com",
+        "gh.llkk.cc",
+        "gh.ddlc.top",
+        "github.moeyy.xyz"
+    )
+    @Volatile private var fastestProxyHost: String? = null
+    private val autoCheckDone = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun claimAutoCheckOnce(): Boolean = autoCheckDone.compareAndSet(false, true)
+
+    private fun shortTimeoutClient(base: OkHttpClient): OkHttpClient =
+        base.newBuilder().connectTimeout(7, TimeUnit.SECONDS).readTimeout(9, TimeUnit.SECONDS).build()
+
+    private fun buildManifestCandidates(): List<Pair<String, String>> {
+        val jsDelivr = HttpUrl.Builder().scheme("https").host("cdn.jsdelivr.net")
+            .encodedPath("/gh/Poixtig/Pulso@main/latest.json").build().toString()
+        val rawGh = HttpUrl.Builder().scheme("https").host("raw.githubusercontent.com")
+            .encodedPath("/Poixtig/Pulso/main/latest.json").build().toString()
+        val apiGh = HttpUrl.Builder().scheme("https").host("api.github.com")
+            .encodedPath("/repos/Poixtig/Pulso/releases/latest").build().toString()
+        val list = mutableListOf<Pair<String, String>>()
+        for (proxy in chinaProxyHosts) {
+            list.add("国内镜像($proxy)" to ("https" + "://$proxy/$rawGh"))
+        }
+        val fastlyJsDelivr = HttpUrl.Builder().scheme("https").host("fastly.jsdelivr.net")
+            .encodedPath("/gh/Poixtig/Pulso@main/latest.json").build().toString()
+        list.add("jsDelivr 国内直连" to jsDelivr)
+        list.add("Fastly jsDelivr 镜像" to fastlyJsDelivr)
+        list.add("GitHub Raw 直连" to rawGh)
+        list.add("GitHub API 直连" to apiGh)
+        return list
+    }
+
+    private fun buildDownloadCandidates(rawApkUrl: String): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        val ordered = buildList {
+            fastestProxyHost?.let { add(it) }
+            for (p in chinaProxyHosts) if (p != fastestProxyHost) add(p)
+        }
+        for (proxy in ordered) {
+            out.add("国内高速镜像($proxy)" to ("https" + "://$proxy/$rawApkUrl"))
+        }
+        out.add("GitHub 直连" to rawApkUrl)
+        return out
+    }
+
+    suspend fun checkLatestRelease(httpClient: OkHttpClient): Result<UpdateCheckOutcome> = withContext(Dispatchers.IO) {
+        val client = shortTimeoutClient(httpClient)
+        val allCands = buildManifestCandidates()
+        val wonOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ch = Channel<Result<UpdateCheckOutcome>>(allCands.size)
+        coroutineScope {
+            for ((label, url) in allCands) {
+                launch(Dispatchers.IO) {
+                    val res = runCatching {
+                        // NEVER append ?t= to proxy URLs (many gh-proxy mirrors reject query strings!)
+                        val req = Request.Builder().url(url).get()
+                            .header("User-Agent", "Pulso/${BuildConfig.VERSION_NAME}")
+                            .header("Cache-Control", "no-cache")
+                            .build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                            val bodyStr = resp.body?.string().orEmpty().trim()
+                            if (!bodyStr.startsWith("{")) throw IllegalStateException("非 JSON 响应")
+                            val obj = JSONObject(bodyStr)
+                            val ver: String
+                            val tag: String
+                            val notes: String
+                            val apkName: String
+                            val apkUrl: String
+                            val remoteCode: Int
+                            if (obj.has("tag_name")) {
+                                tag = obj.optString("tag_name").trim()
+                                ver = tag.removePrefix("v").removePrefix("V")
+                                remoteCode = 0
+                                notes = obj.optString("body").ifBlank { "包含性能优化与问题修复。" }
+                                val assets = obj.optJSONArray("assets")
+                                var foundName = ""; var foundUrl = ""
+                                if (assets != null) {
+                                    for (i in 0 until assets.length()) {
+                                        val a = assets.getJSONObject(i)
+                                        if (a.optString("name").endsWith(".apk")) {
+                                            foundName = a.optString("name")
+                                            foundUrl = a.optString("browser_download_url")
+                                            break
+                                        }
+                                    }
+                                }
+                                apkName = foundName; apkUrl = foundUrl
+                            } else {
+                                ver = obj.optString("version").trim()
+                                    .ifBlank { obj.optString("versionName").trim() }
+                                    .ifBlank { obj.optString("tag").trim().removePrefix("v") }
+                                tag = obj.optString("tag").trim().takeIf { it.removePrefix("v") == ver } ?: "v$ver"
+                                remoteCode = obj.optInt("versionCode", 0)
+                                notes = obj.optString("notes").ifBlank { obj.optString("releaseNotes").ifBlank { "包含性能优化与问题修复。" } }
+                                apkName = "Pulso-$ver-tv-armeabi-v7a.apk"
+                                apkUrl = obj.optString("apkUrl").trim().takeIf { it.contains(ver) && it.endsWith(".apk") }
+                                    ?: HttpUrl.Builder().scheme("https").host("github.com")
+                                        .encodedPath("/Poixtig/Pulso/releases/download/$tag/$apkName").build().toString()
+                            }
+                            if (ver.isBlank() || apkUrl.isBlank()) throw IllegalStateException("版本字段缺失")
+                            val isNewer = compareVersions(ver, BuildConfig.VERSION_NAME) > 0 || (remoteCode > BuildConfig.VERSION_CODE)
+                            if (wonOnce.compareAndSet(false, true)) {
+                                if (label.startsWith("国内镜像(")) {
+                                    fastestProxyHost = label.substringAfter("(").substringBefore(")")
+                                }
+                                PulsoDiagnostics.log("Update", "Fastest mirror won: $label remote=$ver($remoteCode) local=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})")
+                            }
+                            val updateInfo = if (isNewer) UpdateReleaseInfo(tag, ver, notes, apkName, apkUrl, label) else null
+                            UpdateCheckOutcome(updateInfo, label, ver)
+                        }
+                    }
+                    ch.trySend(res)
+                }
+            }
+            var lastErr: Throwable = IllegalStateException("所有更新线路暂时不可用")
+            repeat(allCands.size) {
+                val r = ch.receive()
+                if (r.isSuccess) {
+                    coroutineContext.cancelChildren()
+                    return@coroutineScope r
+                } else {
+                    lastErr = r.exceptionOrNull() ?: lastErr
+                }
+            }
+            Result.failure(lastErr)
+        }
+    }
+
+    suspend fun downloadApk(
+        context: Context, httpClient: OkHttpClient, info: UpdateReleaseInfo, onProgress: (Int) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val outFile = File(dir, "pulso-update.apk")
+        val errors = mutableListOf<String>()
+        for ((label, url) in buildDownloadCandidates(info.rawApkUrl)) {
+            val res = runCatching {
+                PulsoDiagnostics.log("Update", "Downloading via $label")
+                val req = Request.Builder().url(url).get()
+                    .header("User-Agent", "Pulso/${BuildConfig.VERSION_NAME}").build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                    val body = resp.body ?: throw IllegalStateException("Empty body")
+                    val total = body.contentLength()
+                    body.byteStream().use { input ->
+                        FileOutputStream(outFile).use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            var downloaded = 0L; var lastPct = -1
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                output.write(buf, 0, read); downloaded += read
+                                if (total > 0L) {
+                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                    if (pct != lastPct) { lastPct = pct; onProgress(pct) }
+                                }
+                            }
+                        }
+                    }
+                    if (outFile.length() < 500_000L) throw IllegalStateException("APK 不完整")
+                    onProgress(100); outFile
+                }
+            }
+            if (res.isSuccess) return@withContext res
+            errors.add("$label(${res.exceptionOrNull()?.message})")
+        }
+        Result.failure(IllegalStateException(errors.joinToString("；")))
+    }
+
+    fun launchInstaller(context: Context, apkFile: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    private fun compareVersions(a: String, b: String): Int {
+        val pa = a.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+        val pb = b.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val va = pa.getOrElse(i) { 0 }; val vb = pb.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+}

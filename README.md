@@ -1,6 +1,6 @@
-# Rilo
+# Pulso
 
-**Rilo**（`com.poixtig.rilo`）是一款面向 Android TV 10-foot 大屏与纯遥控器交互从零开发的轻量级抖音短视频客户端，专为 **小米电视 S Pro 65 Mini LED（MT9653 / 32 位 `armeabi-v7a` / 4GB RAM / Mali-G52）** 等大屏设备调优。
+**Pulso**（`com.poixtig.pulso`）是一款面向 Android TV 10-foot 大屏与纯遥控器交互从零开发的轻量级抖音短视频客户端，专为 **小米电视 S Pro 65 Mini LED（MT9653 / 32 位 `armeabi-v7a` / 4GB RAM / Mali-G52）** 等大屏设备调优。
 
 应用坚持极简暗黑影院（Obsidian）视觉体系：**零实时高斯模糊、全局单 Media3 播放器、纯矢量与 Canvas 动效、固定签名支持无损覆盖升级**。
 
@@ -50,13 +50,13 @@
 
 ## 安装、登录与无损覆盖升级
 
-1. **下载安装**：前往本仓库 **Releases** 页面下载最新 `Rilo-*-tv-armeabi-v7a.apk`（仅约 2.6 MB），使用 U 盘或 ADB 安装到电视：
+1. **下载安装**：前往本仓库 **Releases** 页面下载最新 `Pulso-*-tv-armeabi-v7a.apk`（仅约 2.6 MB），使用 U 盘或 ADB 安装到电视：
    ```bash
    adb connect <电视局域网IP>:5555
-   adb install -r Rilo-0.5.0-tv-armeabi-v7a.apk
+   adb install -r Pulso-0.5.0-tv-armeabi-v7a.apk
    ```
-2. **登录方式**：按遥控器 **菜单键 → 账号与登录 → 抖音 App 扫码登录**，用手机抖音扫一扫即可完成登录；亦可在同页面使用局域网网页推送 Cookie 或本地 `Download/rilo_cookie.txt` 兜底。
-3. **覆盖升级与数据保留**：自 `v0.4.0` 起已固化统一签名证书 `app/rilo-signing.jks` 与包名 `com.poixtig.rilo`，并从 `v0.5.0` 起全面启用 Room 显式数据库迁移（`Migration`）。后续所有新版本均可直接覆盖安装，**登录 Cookie、个人播放配置与本地去重记录将完整保留**。
+2. **登录方式**：按遥控器 **菜单键 → 账号与登录 → 抖音 App 扫码登录**，用手机抖音扫一扫即可完成登录；亦可在同页面使用局域网网页推送 Cookie 或本地 `Download/pulso_cookie.txt` 兜底。
+3. **覆盖升级与数据保留**：自 `v0.4.0` 起已固化统一签名证书 `app/pulso-signing.jks` 与包名 `com.poixtig.pulso`，并从 `v0.5.0` 起全面启用 Room 显式数据库迁移（`Migration`）。后续所有新版本均可直接覆盖安装，**登录 Cookie、个人播放配置与本地去重记录将完整保留**。
 
 ---
 

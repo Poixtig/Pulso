@@ -1,12 +1,16 @@
-name: Build Rilo TV (armeabi-v7a)
+name: Build Pulso (armeabi-v7a)
 
 on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 0.3.0)"
+        description: "Release version name"
         required: false
-        default: "0.3.0"
+        default: "3.0.0"
+      version_code:
+        description: "Release version code"
+        required: false
+        default: "56"
   push:
     branches: [ main ]
     tags: [ "v*" ]
@@ -37,20 +41,19 @@ jobs:
 
       - name: Assemble 32-bit armeabi-v7a Release APK
         run: |
-          VERSION="${{ github.event.inputs.version_name || '0.3.0' }}"
-          gradle :app:assembleRelease -PRILO_VERSION_NAME="$VERSION" --stacktrace
+          VERSION="${{ github.event.inputs.version_name || '3.0.0' }}"
+          VCODE="${{ github.event.inputs.version_code || '56' }}"
+          gradle :app:assembleRelease -PPULSO_VERSION_NAME="$VERSION" -PPULSO_VERSION_CODE="$VCODE" --stacktrace
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          APK_OUT="app/build/outputs/apk/release/Rilo-${VERSION}-tv-armeabi-v7a.apk"
+          APK_OUT="app/build/outputs/apk/release/Pulso-v${VERSION}-armeabi-v7a-release.apk"
           cp "$APK_SRC" "$APK_OUT"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_OUT=$APK_OUT" >> "$GITHUB_ENV"
-          echo "=== Verifying native ABIs in APK ==="
-          unzip -l "$APK_OUT" | grep "lib/" || echo "Pure Java/Kotlin/Compose APK (no mismatched 64-bit .so)"
 
       - name: Upload TV APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Rilo-TV-armeabi-v7a-APK
+          name: Pulso-armeabi-v7a-APK
           path: ${{ env.APK_OUT }}
           retention-days: 30
 
@@ -63,6 +66,6 @@ jobs:
             gh release upload "$TAG" "$APK_OUT" --clobber
           else
             gh release create "$TAG" "$APK_OUT" \
-              --title "Rilo TV ${TAG}" \
-              --notes "$(python3 -c 'import json; d=json.load(open("latest.json", encoding="utf-8")); print(d.get("notes") or d.get("releaseNotes") or "Android TV client release.")')"
+              --title "Pulso ${TAG}" \
+              --notes "$(python3 -c 'import json; d=json.load(open("latest.json", encoding="utf-8")); print(d.get("notes") or "Pulso release.")')"
           fi
