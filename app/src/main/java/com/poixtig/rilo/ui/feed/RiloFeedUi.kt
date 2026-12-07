@@ -1659,7 +1659,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
-        // Danmaku layer strictly above Video SurfaceView and strictly BELOW all HUD, QuickBar, Menus & Dialogs!
+        // Danmaku layer strictly above Video SurfaceView, shifting in lockstep with commentRightShift!
+        Box(Modifier.fillMaxSize().padding(end = commentRightShift)) {
         cur?.let { item ->
             RiloDanmakuOverlay(
                 awemeId = item.awemeId,
@@ -1692,6 +1693,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     )
                 }
             }
+        }
         }
 
         val isBlockingFeedLoad = screenState.isLoadingFeed && (screenState.items.isEmpty() || !playerState.firstFrameRendered)
