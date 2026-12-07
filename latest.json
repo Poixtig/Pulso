@@ -1,9 +1,9 @@
 {
-  "tag": "v3.0.0",
-  "version": "3.0.0",
-  "versionName": "3.0.0",
-  "versionCode": 56,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v3.0.0/Pulso-v3.0.0-armeabi-v7a-release.apk",
-  "notes": "Pulso v3.0.0 正式更名、流畅度优化与评论焦点修复：\n1. 软件与仓库正式更名为 Pulso（全新脉动视觉标准图标与 16:9 横版大屏封面）；\n2. 修复评论区展开二级回复时焦点直接跳到底部「收起回复」的问题，现在展开后精准落焦并定位到第一条二级回复；\n3. 推荐流大幅减负：单次分页从 20 条降至 12 条，降低后台跨频道大包拉取与 GC 停顿；过滤无效备用节点并立即熔断云端历史 403 请求。",
-  "releaseNotes": "Pulso v3.0.0 正式更名、流畅度优化与评论焦点修复：\n1. 软件与仓库正式更名为 Pulso（全新脉动视觉标准图标与 16:9 横版大屏封面）；\n2. 修复评论区展开二级回复时焦点直接跳到底部「收起回复」的问题，现在展开后精准落焦并定位到第一条二级回复；\n3. 推荐流大幅减负：单次分页从 20 条降至 12 条，降低后台跨频道大包拉取与 GC 停顿；过滤无效备用节点并立即熔断云端历史 403 请求。"
+  "versionCode": 60,
+  "versionName": "1.0.0",
+  "version": "1.0.0",
+  "tag": "v1.0.0",
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
+  "notes": "Pulso v1.0.0 正式版发布（抖音大屏 TV 客户端）：\n1. 彻底根治闪退：修复播放器在后台协程调用 ExoPlayer.setRepeatMode 引发的线程非法异常（IllegalStateException），所有播放控制严格收敛至主线程；\n2. 彻底禁止后台出声：新增前台生命周期硬门控（onUserLeaveHint / onPause / onStop 立即静音并暂停），即使异步视频流在切后台后返回也绝不偷偷起播；\n3. 开屏与刷流流畅度大幅提速：取消首屏重复拉取 1.6MB 跨频道大包，缩短首帧耗时；\n4. 优化评论区二级回复体验：展开子回复时仅在目标不可见时平滑滚动，消除画面突然跳动，并精准落焦到第一条二级回复。",
+  "releaseNotes": "Pulso v1.0.0 正式版发布（抖音大屏 TV 客户端）：\n1. 彻底根治闪退：修复播放器在后台协程调用 ExoPlayer.setRepeatMode 引发的线程非法异常（IllegalStateException），所有播放控制严格收敛至主线程；\n2. 彻底禁止后台出声：新增前台生命周期硬门控（onUserLeaveHint / onPause / onStop 立即静音并暂停），即使异步视频流在切后台后返回也绝不偷偷起播；\n3. 开屏与刷流流畅度大幅提速：取消首屏重复拉取 1.6MB 跨频道大包，缩短首帧耗时；\n4. 优化评论区二级回复体验：展开子回复时仅在目标不可见时平滑滚动，消除画面突然跳动，并精准落焦到第一条二级回复。"
 }

@@ -120,7 +120,8 @@ fun PulsoCommentDrawer(
                 val targetReply = th.replies[pendingExpandPrevCount]
                 val rowIdx = flatRows.indexOfFirst { it is PulsoCommentRow.SubReply && it.reply.cid == targetReply.cid }
                 if (rowIdx >= 0) {
-                    runCatching { listState.scrollToItem(rowIdx) }
+                    val alreadyVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == rowIdx }
+                    if (!alreadyVisible) runCatching { listState.animateScrollToItem((rowIdx - 1).coerceAtLeast(0)) }
                     delay(50)
                     val ok = runCatching { subReplyFocusMap[targetReply.cid]?.requestFocus() }.isSuccess && subReplyFocusMap[targetReply.cid] != null
                     if (!ok) {
