@@ -81,6 +81,9 @@ fun RiloCommentDrawer(
     val retryFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val rootFocusMap = remember { mutableMapOf<String, FocusRequester>() }
+    val subReplyFocusMap = remember { mutableMapOf<String, FocusRequester>() }
+    var pendingExpandParentCid by remember { mutableStateOf<String?>(null) }
+    var pendingExpandPrevCount by remember { mutableStateOf(0) }
     var pendingFocusCid by remember { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var previewSourceCid by remember { mutableStateOf<String?>(null) }
@@ -106,6 +109,29 @@ fun RiloCommentDrawer(
                 }
             }
             out
+        }
+    }
+
+    LaunchedEffect(pendingExpandParentCid, replyThreads, flatRows.size) {
+        val parentCid = pendingExpandParentCid ?: return@LaunchedEffect
+        val th = replyThreads[parentCid] ?: return@LaunchedEffect
+        if (!th.isLoading) {
+            if (th.replies.size > pendingExpandPrevCount) {
+                val targetReply = th.replies[pendingExpandPrevCount]
+                val rowIdx = flatRows.indexOfFirst { it is RiloCommentRow.SubReply && it.reply.cid == targetReply.cid }
+                if (rowIdx >= 0) {
+                    runCatching { listState.scrollToItem(rowIdx) }
+                    delay(50)
+                    val ok = runCatching { subReplyFocusMap[targetReply.cid]?.requestFocus() }.isSuccess && subReplyFocusMap[targetReply.cid] != null
+                    if (!ok) {
+                        delay(70)
+                        runCatching { subReplyFocusMap[targetReply.cid]?.requestFocus() }
+                    }
+                }
+            } else if (!th.hasMore) {
+                pendingFocusCid = parentCid
+            }
+            pendingExpandParentCid = null
         }
     }
 
@@ -262,12 +288,20 @@ fun RiloCommentDrawer(
                                     )
                                 }
                                 is RiloCommentRow.SubReply -> {
-                                    SubReplyRow(reply = row.reply)
+                                    val subFocus = remember(row.reply.cid) {
+                                        subReplyFocusMap.getOrPut(row.reply.cid) { FocusRequester() }
+                                    }
+                                    SubReplyRow(reply = row.reply, modifier = Modifier.focusRequester(subFocus))
                                 }
                                 is RiloCommentRow.ReplyFooter -> {
                                     ReplyFooterRow(
                                         thread = row.thread,
-                                        onLoadMoreReplies = { onLoadMoreReplies(row.parent) },
+                                        totalReplyCount = row.parent.replyTotal,
+                                        onLoadMoreReplies = {
+                                            pendingExpandParentCid = row.parent.cid
+                                            pendingExpandPrevCount = row.thread.replies.size
+                                            onLoadMoreReplies(row.parent)
+                                        },
                                         onCollapse = {
                                             pendingFocusCid = row.parent.cid
                                             onToggleReplies(row.parent)
@@ -279,7 +313,7 @@ fun RiloCommentDrawer(
                         if (isLoadingMore) {
                             item(key = "loading_more", contentType = "footer") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text("加载更多评论...", color = p.textMuted, fontSize = 12.sp)
+                                    Text(if (totalCount > 0) "正在加载更多... (已加载 ${comments.size} / ${formatCommentNum(totalCount)})" else "正在加载更多... (已加载 ${comments.size})", color = p.textMuted, fontSize = 12.sp)
                                 }
                             }
                         } else if (!hasMore && comments.isNotEmpty()) {
@@ -465,7 +499,7 @@ private fun RootCommentRow(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SubReplyRow(reply: CommentItem) {
+private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier) {
     val p = LocalRiloPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
@@ -488,7 +522,7 @@ private fun SubReplyRow(reply: CommentItem) {
                 .background(if (focused) p.focusBorder else p.border, RoundedCornerShape(1.dp))
         )
         Row(
-            Modifier.weight(1f)
+            modifier.weight(1f)
                 .onFocusChanged { focused = it.isFocused }
                 .focusable()
                 .background(if (focused) p.cardFocusedBg else p.replyBg, RoundedCornerShape(10.dp))
@@ -539,6 +573,7 @@ private fun SubReplyRow(reply: CommentItem) {
 @Composable
 private fun ReplyFooterRow(
     thread: ReplyThreadState,
+    totalReplyCount: Long = 0L,
     onLoadMoreReplies: () -> Unit,
     onCollapse: () -> Unit
 ) {
@@ -562,7 +597,7 @@ private fun ReplyFooterRow(
     ) {
         if (thread.hasMore || thread.isLoading) {
             ReplyActionChip(
-                label = if (thread.isLoading) "加载更多回复中..." else "展开更多回复 ▾",
+                label = if (thread.isLoading) "加载更多回复中... (已加载 ${thread.replies.size})" else if (totalReplyCount > 0L) "展开更多回复 (${thread.replies.size}/$totalReplyCount) ▾" else "展开更多回复 (已加载 ${thread.replies.size}) ▾",
                 onClick = { if (!thread.isLoading) onLoadMoreReplies() }
             )
         }

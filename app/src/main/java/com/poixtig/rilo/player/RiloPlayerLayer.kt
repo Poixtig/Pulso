@@ -127,7 +127,7 @@ class MtkRenderersFactory(
             MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY
         ) {
             override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean {
-                if (workaroundEnabledProvider()) {
+                if (android.os.Build.VERSION.SDK_INT < 31 && workaroundEnabledProvider()) {
                     val lower = name.lowercase()
                     if (lower.contains("mtk") || lower.contains("omx.ms") || lower.contains("hevc")) return true
                 }
@@ -166,7 +166,7 @@ class FeedPrebufferManager(
         cancel()
         lastBatchKey = batchKey
         activeJob = scope.launch(Dispatchers.IO) {
-            delay(250L)
+            delay(120L)
             for (u in clean) {
                 val k = cacheKeyFor(u)
                 if (!inFlightKeys.add(k)) continue
@@ -175,7 +175,7 @@ class FeedPrebufferManager(
                 val res = try {
                     runCatching {
                         val ds = cacheDataSourceFactory.createDataSourceForDownloading()
-                        val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(2250L * 1024L).build()
+                        val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(1280L * 1024L).build()
                         val w = CacheWriter(ds, spec, null, null)
                         activeWriter = w
                         val ok = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
@@ -252,7 +252,7 @@ class SinglePlayerHost(
     val prebufferManager = FeedPrebufferManager(cacheDataSourceFactory, scope)
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(3_000, 12_000, 150, 450)
+        .setBufferDurationsMs(3_000, 12_000, 100, 350)
         .setTargetBufferBytes(16 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true).build()
     private val renderersFactory = MtkRenderersFactory(appContext) { preferences.settings.value.enableMtkSurfaceWorkaround }
@@ -380,7 +380,7 @@ class SinglePlayerHost(
         val ranked = RiloCdnHealthTracker.rankUrls(listOf(item.videoUrl) + item.backupUrls)
         val primaryUrl = ranked.firstOrNull() ?: item.videoUrl
         activeRankedUrls = ranked
-        currentItem = item; backupUrlIndex = if (ranked.size > 1) 1 else 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancelExcept(primaryUrl)
+        currentItem = item; backupUrlIndex = if (ranked.size > 1) 1 else 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancel()
         lastSpeedSampleBytes = transferredBytes.get(); lastSpeedSampleMs = android.os.SystemClock.elapsedRealtime(); lastMeasuredBytesPerSec = 0L
         val s = preferences.settings.value
         exoPlayer.repeatMode = if (s.autoAdvanceNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE

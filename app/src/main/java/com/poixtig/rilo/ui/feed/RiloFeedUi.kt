@@ -6,6 +6,10 @@ import androidx.activity.compose.BackHandler
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.Spring
@@ -230,7 +234,7 @@ class FeedViewModel(
                 val st = preferences.settings.value
                 if (st.preloadEnabled) {
                     val curI = _screenState.value.currentIndex
-                    val nextUrls = (1..st.preloadCount).mapNotNull { off -> _screenState.value.items.getOrNull(curI + off)?.videoUrl }
+                    val nextUrls = (1..st.preloadCount).mapNotNull { off -> _screenState.value.items.getOrNull(curI + off)?.let { v -> com.poixtig.rilo.player.RiloCdnHealthTracker.rankUrls(listOf(v.videoUrl) + v.backupUrls).firstOrNull() } }
                     playerHost.prebufferManager.prebufferQueue(nextUrls)
                 }
             }
@@ -279,14 +283,14 @@ class FeedViewModel(
                     if (resetQueue || shouldAdvance || prevItems.isEmpty()) {
                         merged.getOrNull(targetIdx)?.let { playAt(targetIdx, it) }
                         if (preferences.settings.value.preloadEnabled) {
-                            val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
+                            val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.let { v -> com.poixtig.rilo.player.RiloCdnHealthTracker.rankUrls(listOf(v.videoUrl) + v.backupUrls).firstOrNull() } }
                             playerHost.prebufferManager.prebufferQueue(nextUrls)
                         }
                         if (merged.size - targetIdx <= 8) {
                             scope.launch { delay(900L); if (!_screenState.value.isLoadingFeed && _screenState.value.items.size - _screenState.value.currentIndex <= 8) loadMore(resetQueue = false) }
                         }
                     } else if (preferences.settings.value.preloadEnabled) {
-                        val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.videoUrl }
+                        val nextUrls = (1..preferences.settings.value.preloadCount.coerceAtLeast(3)).mapNotNull { off -> merged.getOrNull(targetIdx + off)?.let { v -> com.poixtig.rilo.player.RiloCdnHealthTracker.rankUrls(listOf(v.videoUrl) + v.backupUrls).firstOrNull() } }
                         playerHost.prebufferManager.prebufferQueue(nextUrls)
                     }
                 }
@@ -354,7 +358,7 @@ class FeedViewModel(
             val nextUrls = buildList {
                 list.getOrNull(trimmedIdx + 1)?.videoUrl?.let { add(it) }
                 list.getOrNull(trimmedIdx + 2)?.videoUrl?.let { add(it) }
-                list.getOrNull(trimmedIdx - 1)?.videoUrl?.let { add(it) }
+                list.getOrNull(trimmedIdx - 1)?.let { v -> com.poixtig.rilo.player.RiloCdnHealthTracker.rankUrls(listOf(v.videoUrl) + v.backupUrls).firstOrNull() }?.let { add(it) }
             }
             playerHost.prebufferManager.prebufferQueue(nextUrls)
         }
@@ -1424,7 +1428,14 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         var cleanScreenMode by remember { mutableStateOf(false) }
     var shareDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
     val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen
-    val isPausedQuickBar = !hasModalOverlay && screenState.isUserPaused && playerState.errorMessage == null && screenState.feedError == null
+    var menuQuickBarVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(hasModalOverlay) {
+        if (hasModalOverlay) menuQuickBarVisible = false
+    }
+    LaunchedEffect(screenState.currentItem?.awemeId) {
+        menuQuickBarVisible = false
+    }
+    val isPausedQuickBar = !hasModalOverlay && (screenState.isUserPaused || menuQuickBarVisible) && playerState.errorMessage == null && screenState.feedError == null
     LaunchedEffect(hasModalOverlay, isPausedQuickBar) {
         if (!hasModalOverlay && !isPausedQuickBar) {
             runCatching { focusReq.requestFocus() }
@@ -1515,12 +1526,29 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     }
                     if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
                     if (screenState.dlnaCastActive) { viewModel.exitDlnaCast(); return@onPreviewKeyEvent true }
-                    if (isPausedQuickBar) { viewModel.togglePlayPause(); return@onPreviewKeyEvent true }
+                    if (isPausedQuickBar) {
+                        if (menuQuickBarVisible && !screenState.isUserPaused) {
+                            menuQuickBarVisible = false
+                            runCatching { focusReq.requestFocus() }
+                        } else {
+                            menuQuickBarVisible = false
+                            viewModel.togglePlayPause()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
                     return@onPreviewKeyEvent viewModel.handleBackPress()
                 }
                 if (code == KeyEvent.KEYCODE_MENU) {
-                    if (screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen) return@onPreviewKeyEvent false
+                    if (screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.dlnaCastActive) return@onPreviewKeyEvent false
                     if (screenState.drawerOpen) { viewModel.closeDrawer(); return@onPreviewKeyEvent true }
+                    if (!hasModalOverlay && cur != null && playerState.errorMessage == null && screenState.feedError == null) {
+                        if (screenState.isUserPaused) {
+                            viewModel.togglePlayPause()
+                        } else {
+                            menuQuickBarVisible = !menuQuickBarVisible
+                        }
+                        return@onPreviewKeyEvent true
+                    }
                     return@onPreviewKeyEvent false
                 }
                 if (hasModalOverlay) return@onPreviewKeyEvent false
@@ -1704,14 +1732,36 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 RiloMiniLoader(size = 34.dp)
             }
         }
-        // Authentic Douyin native seek timestamp: borderless high-contrast amber-gold + crisp shadow (clearly distinct from white subtitles)
-        AnimatedVisibility(visible = !isSceneASwitching && screenState.seekCapsuleVisible, enter = fadeIn(tween(100)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp)) {
-            val totalD = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-            val dispPos = if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerHost.positionMs.value
-            val tsShadow = androidx.compose.ui.graphics.Shadow(Color(0xD9000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(formatMs(dispPos), color = Color(0xFFFFD166), fontSize = 26.sp, fontWeight = FontWeight.Bold, style = androidx.compose.ui.text.TextStyle(shadow = tsShadow))
-                Text("/ ${formatMs(totalD)}", color = Color(0xD9FFFFFF), fontSize = 20.sp, fontWeight = FontWeight.Medium, style = androidx.compose.ui.text.TextStyle(shadow = tsShadow), modifier = Modifier.padding(bottom = 2.dp))
+        // Centered compact seek animation HUD (aligned with Brio, zero bottom-center yellow timestamp)
+        AnimatedVisibility(
+            visible = !isSceneASwitching && screenState.seekCapsuleVisible,
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.90f, animationSpec = spring(0.84f, 480f)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.92f, animationSpec = tween(140)),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            val totalD = (if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)).coerceAtLeast(1L)
+            val dispPos = (if (screenState.seekPreviewMs >= 0L) screenState.seekPreviewMs else playerHost.positionMs.value).coerceIn(0L, totalD)
+            val ratio = (dispPos.toFloat() / totalD.toFloat()).coerceIn(0f, 1f)
+            Column(
+                Modifier.background(Color(0xD810131A), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (screenState.seekForward) "▸▸ 快进" else "◂◂ 快退",
+                        color = Color(0xFF7CE8FF),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(formatMs(dispPos), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("/ ${formatMs(totalD)}", color = Color(0x99FFFFFF), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+                Box(Modifier.width(220.dp).height(4.dp).clip(RoundedCornerShape(999.dp)).background(Color(0x38FFFFFF))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(ratio).background(Color(0xFF7CE8FF), RoundedCornerShape(999.dp)))
+                }
             }
         }
 
@@ -1862,7 +1912,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
 
         val rawDur = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-        val showBottomProgress = !isPausedQuickBar && !screenState.commentDrawerOpen && (screenState.seekBarActive || screenState.hudVisible || isSceneBPlayingBuffer)
+        val showBottomProgress = !isPausedQuickBar && !screenState.commentDrawerOpen && !screenState.seekCapsuleVisible && (screenState.hudVisible || isSceneBPlayingBuffer)
         if (cur != null) {
             ScopedBottomProgressBar(
                 visible = showBottomProgress,
@@ -1977,27 +2027,38 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-        // Top-left Channel Switcher during Pause (推荐 / 关注 / 精选) with deterministic DPAD_DOWN back to bottom bar
-        if (isPausedQuickBar && !screenState.dlnaCastActive && cur != null) {
+        // Top-left Rounded-Square Channel Switcher (红点选中态，与底部胶囊按钮视觉区隔)
+        AnimatedVisibility(
+            visible = isPausedQuickBar && !screenState.dlnaCastActive && cur != null,
+            enter = fadeIn(tween(160)) + slideInVertically(animationSpec = spring(0.86f, 440f)) { -it / 2 },
+            exit = fadeOut(tween(120)) + slideOutVertically(animationSpec = tween(130)) { -it / 2 },
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 28.dp)
+        ) {
             val downToBarMod = Modifier.onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                     runCatching { resumeBtnFocus.requestFocus() }; true
                 } else false
             }
             Row(
-                Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                QuickBarChip("推荐", primary = (settings.activeChannel == FeedChannel.RECOMMEND), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.RECOMMEND) Modifier.focusRequester(topChannelFocus) else Modifier)) { viewModel.switchChannel(FeedChannel.RECOMMEND) }
-                QuickBarChip("关注", primary = (settings.activeChannel == FeedChannel.FOLLOW), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FOLLOW) Modifier.focusRequester(topChannelFocus) else Modifier)) { viewModel.switchChannel(FeedChannel.FOLLOW) }
-                QuickBarChip("精选", primary = (settings.activeChannel == FeedChannel.FEATURED), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FEATURED) Modifier.focusRequester(topChannelFocus) else Modifier)) { viewModel.switchChannel(FeedChannel.FEATURED) }
+                ChannelSquareTab("推荐", selected = (settings.activeChannel == FeedChannel.RECOMMEND), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.RECOMMEND) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.RECOMMEND) }
+                ChannelSquareTab("关注", selected = (settings.activeChannel == FeedChannel.FOLLOW), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FOLLOW) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.FOLLOW) }
+                ChannelSquareTab("精选", selected = (settings.activeChannel == FeedChannel.FEATURED), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FEATURED) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.FEATURED) }
             }
         }
-        // Brio-inspired sleek unified Bottom Pause Detail & Control Bar
-        if (isPausedQuickBar && !screenState.dlnaCastActive && cur != null) {
+        // Unified Bottom Pause / Menu Quick Control Bar with HyperOS 4 spring transition
+        AnimatedVisibility(
+            visible = isPausedQuickBar && !screenState.dlnaCastActive && cur != null,
+            enter = fadeIn(tween(160)) + slideInVertically(animationSpec = spring(0.86f, 440f)) { it / 2 },
+            exit = fadeOut(tween(120)) + slideOutVertically(animationSpec = tween(130)) { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        ) {
+            val activeCur = cur ?: return@AnimatedVisibility
             QuickPauseActionBar(
-                item = cur,
+                item = activeCur,
+                isPlayingNow = playerState.isPlaying,
                 activeSubFeedTitle = screenState.activeSubFeedTitle,
                 playbackSpeed = settings.playbackSpeed,
                 positionFlow = playerHost.positionMs,
@@ -2007,26 +2068,32 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 cleanScreenMode = cleanScreenMode,
                 danmakuEnabled = settings.danmakuEnabled,
                 isTempDoubleSpeed = screenState.isTempDoubleSpeed,
-                onSwitchChannel = { ch -> viewModel.switchChannel(ch) },
+                onSwitchChannel = { ch -> menuQuickBarVisible = false; viewModel.switchChannel(ch) },
                 onToggleCleanScreen = { cleanScreenMode = !cleanScreenMode; viewModel.showToast(if (cleanScreenMode) "已开启清屏模式（暂停可关闭）" else "已关闭清屏模式") },
                 showAutoplayDirection = screenState.playContext != PlayContext.FEED,
                 autoplayShortLabel = settings.autoplayMode.shortLabel,
                 resumeFocus = resumeBtnFocus,
                 searchBtnFocus = searchBtnFocus,
-                onResume = { viewModel.togglePlayPause() },
-                onComment = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) },
-                onAuthor = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
-                onMix = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
-                onSearch = { viewModel.openSearchScreen() },
-                onSettings = { viewModel.openDrawer() },
+                onResume = { menuQuickBarVisible = false; viewModel.togglePlayPause() },
+                onComment = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCommentDrawer(app) },
+                onAuthor = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentAuthorVideos(app) },
+                onMix = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.openCurrentMixVideos(app) },
+                onSearch = { menuQuickBarVisible = false; viewModel.openSearchScreen() },
+                onSettings = { menuQuickBarVisible = false; viewModel.openDrawer() },
                 onCancelTemp2x = { viewModel.toggleTempDoubleSpeed() },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onCycleAutoplay = { viewModel.stepAutoplayMode(1) },
                 onFocusUpToChannels = { runCatching { topChannelFocus.requestFocus() } },
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                modifier = Modifier.fillMaxWidth()
             )
         }
-        if (screenState.commentDrawerOpen) {
+        // HyperOS 4 style interruptible spring transition for Comment Drawer
+        AnimatedVisibility(
+            visible = screenState.commentDrawerOpen,
+            enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = spring(0.88f, 460f)) { it / 2 } + scaleIn(initialScale = 0.96f, animationSpec = spring(0.88f, 460f)),
+            exit = fadeOut(tween(140)) + slideOutHorizontally(animationSpec = tween(150)) { it / 2 } + scaleOut(targetScale = 0.97f, animationSpec = tween(150)),
+            modifier = Modifier.fillMaxSize()
+        ) {
             val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
             com.poixtig.rilo.ui.drawer.RiloCommentDrawer(
                 totalCount = screenState.commentTotalCount,
@@ -2062,7 +2129,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 )
             }
         }
-        if (screenState.drawerOpen) RiloSettingsDrawer(viewModel, screenState, settings, diagnostic)
+        AnimatedVisibility(
+            visible = screenState.drawerOpen,
+            enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = spring(0.88f, 460f)) { it / 2 } + scaleIn(initialScale = 0.96f, animationSpec = spring(0.88f, 460f)),
+            exit = fadeOut(tween(140)) + slideOutHorizontally(animationSpec = tween(150)) { it / 2 } + scaleOut(targetScale = 0.97f, animationSpec = tween(150)),
+            modifier = Modifier.fillMaxSize()
+        ) { RiloSettingsDrawer(viewModel, screenState, settings, diagnostic) }
         if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { ck -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.onQrLoginSuccess(ck, app.webBridge) }, onDismiss = { viewModel.closeQrLogin() })
         LaunchedEffect(Unit) {
             delay(5_000L)
@@ -2075,8 +2147,23 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
-        if (screenState.showExitDialog) ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() })
-        screenState.exploreTitle?.let { et -> val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = et, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() }) }
+        AnimatedVisibility(
+            visible = screenState.showExitDialog,
+            enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.92f, animationSpec = spring(0.84f, 450f)),
+            exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.94f, animationSpec = tween(130)),
+            modifier = Modifier.fillMaxSize()
+        ) { ExitConfirmDialog({ viewModel.dismissExitDialog() }, { viewModel.confirmExit() }) }
+        var cachedExploreTitle by remember { mutableStateOf("") }
+        if (screenState.exploreTitle != null) cachedExploreTitle = screenState.exploreTitle!!
+        AnimatedVisibility(
+            visible = screenState.exploreTitle != null,
+            enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = spring(0.88f, 460f)) { it / 2 } + scaleIn(initialScale = 0.96f, animationSpec = spring(0.88f, 460f)),
+            exit = fadeOut(tween(140)) + slideOutHorizontally(animationSpec = tween(150)) { it / 2 } + scaleOut(targetScale = 0.97f, animationSpec = tween(150)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
+            com.poixtig.rilo.ui.drawer.RiloExploreDrawer(title = screenState.exploreTitle ?: cachedExploreTitle, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() })
+        }
         if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
         screenState.toastMessage?.let { msg ->
             Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xF212151B), RoundedCornerShape(8.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -2207,6 +2294,7 @@ private fun TopLeftSearchCircleButton(modifier: Modifier, onClick: () -> Unit) {
 @Composable
 private fun QuickPauseActionBar(
     item: ShortVideoItem,
+    isPlayingNow: Boolean = false,
     activeSubFeedTitle: String?,
     playbackSpeed: Float,
     positionFlow: StateFlow<Long>,
@@ -2337,7 +2425,7 @@ private fun QuickPauseActionBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                QuickBarChip("继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
+                QuickBarChip(if (isPlayingNow) "暂停播放" else "继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0x2EFFFFFF)))
                 QuickBarChip(if (item.commentCount > 0L) "评论 ${formatCount(item.commentCount)}" else "评论", primary = false, modifier = Modifier, onClick = onComment)
                 if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)
@@ -2352,6 +2440,47 @@ private fun QuickPauseActionBar(
                 QuickBarChip("设置", primary = false, modifier = Modifier, onClick = onSettings)
             }
         }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ChannelSquareTab(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (f) 1.05f else 1f, spring(0.78f, Spring.StiffnessMediumLow), label = "ch_sq_sc")
+    val bg = when {
+        f -> Color(0x45FFFFFF)
+        selected -> Color(0xCC1B1F29)
+        else -> Color(0xA613161E)
+    }
+    val borderColor = when {
+        f -> Color.White
+        selected -> Color(0x66FE2C55)
+        else -> Color(0x2EFFFFFF)
+    }
+    Row(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .onFocusChanged { f = it.isFocused }
+            .focusable()
+            .background(bg, RoundedCornerShape(8.dp))
+            .border(if (f) 2.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
+            }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        if (selected) {
+            Box(Modifier.size(7.dp).background(Color(0xFFFE2C55), CircleShape))
+        }
+        Text(
+            label,
+            color = if (f || selected) Color.White else RiloColors.TextSecondary,
+            fontSize = 15.sp,
+            fontWeight = if (f || selected) FontWeight.Bold else FontWeight.Medium
+        )
     }
 }
 
