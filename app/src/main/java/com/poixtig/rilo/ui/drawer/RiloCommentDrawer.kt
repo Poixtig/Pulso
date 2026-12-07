@@ -296,7 +296,7 @@ fun RiloCommentDrawer(
                                 is RiloCommentRow.ReplyFooter -> {
                                     ReplyFooterRow(
                                         thread = row.thread,
-                                        totalReplyCount = row.parent.replyTotal,
+                                        totalReplyCount = row.parent.replyTotal.toLong(),
                                         onLoadMoreReplies = {
                                             pendingExpandParentCid = row.parent.cid
                                             pendingExpandPrevCount = row.thread.replies.size
