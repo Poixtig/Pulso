@@ -531,6 +531,7 @@ class DouyinFeedApi(
             )
         }
 
+        var usedBridge = false
         var bodyText = ""
         val rel = buildString {
             append(urlObj.encodedPath)
@@ -567,13 +568,14 @@ class DouyinFeedApi(
                 val bridgeAb = webBridge.extractABogusSignature(rel, cookieHeader)
                 if (!bridgeAb.isNullOrBlank()) {
                     val bUrl = urlObj.newBuilder().addQueryParameter("a_bogus", bridgeAb).build()
+                    usedBridge = true
                     bodyText = executeOkHttp(bUrl)
                     com.poixtig.rilo.diag.RiloDiagnostics.log("FeedApi", "BridgeSig OK ch=${channel.name} ${System.currentTimeMillis() - t0}ms len=${bodyText.length}")
                 }
             }
             if ((bodyText.isBlank() || bodyText.contains("verify_check", true)) && channel == FeedChannel.FOLLOW && webBridge != null) {
                 val bridgeBody = webBridge.signedFetch(rel, method, bodyJson, cookieHeader)
-                if (!bridgeBody.isNullOrBlank()) bodyText = bridgeBody
+                if (!bridgeBody.isNullOrBlank()) { bodyText = bridgeBody; usedBridge = true }
             }
         }
         if (bodyText.isBlank() && channel == FeedChannel.FOLLOW) {
