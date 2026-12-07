@@ -1,0 +1,407 @@
+package com.poixtig.pulso.ui.feed
+
+import android.graphics.Bitmap
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.poixtig.pulso.PulsoApp
+import com.poixtig.pulso.brand.PulsoMiniLoader
+import com.poixtig.pulso.data.api.FeedChannel
+import com.poixtig.pulso.data.api.ShortVideoItem
+import com.poixtig.pulso.data.prefs.VideoCodecPref
+import com.poixtig.pulso.data.prefs.VideoQualityPref
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val JINGXUAN_CHANNELS = listOf(
+    FeedChannel.FEATURED,
+    FeedChannel.KNOWLEDGE,
+    FeedChannel.MOVIE,
+    FeedChannel.GAME,
+    FeedChannel.FOOD,
+    FeedChannel.ANIME,
+    FeedChannel.MUSIC
+)
+
+@Stable
+class PulsoJingxuanState {
+    var activeChannel by mutableStateOf(FeedChannel.FEATURED)
+    var refreshNonce by mutableIntStateOf(1)
+    var items by mutableStateOf<List<ShortVideoItem>>(emptyList())
+    var loading by mutableStateOf(false)
+    var loadingMore by mutableStateOf(false)
+    var hasMore by mutableStateOf(true)
+    var errorMsg by mutableStateOf<String?>(null)
+    var refreshIdx by mutableIntStateOf(1)
+    var lastClickedIndex by mutableIntStateOf(-1)
+    val channelCache = mutableMapOf<FeedChannel, Pair<List<ShortVideoItem>, Int>>()
+    val gridState = LazyGridState()
+}
+
+private suspend fun LazyGridState.pulsoSmoothScrollToTop() {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    val rowH = layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height?.toFloat()?.coerceAtLeast(150f) ?: 220f
+    if (firstVisibleItemIndex > 12) {
+        scrollToItem(8, 0)
+        animateScrollBy(-(rowH * 2.4f), tween(270, easing = FastOutSlowInEasing))
+        if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) scrollToItem(0, 0)
+    } else {
+        val approxRows = (firstVisibleItemIndex / 4f).coerceAtLeast(0.5f)
+        val dist = (approxRows * rowH + firstVisibleItemScrollOffset).coerceIn(180f, rowH * 3.5f)
+        animateScrollBy(-dist, tween(230, easing = FastOutSlowInEasing))
+        if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) scrollToItem(0, 0)
+    }
+}
+
+private fun formatPulsoCount(n: Long): String = when {
+    n >= 100_000_000L -> "%.1f亿".format(n / 100_000_000f)
+    n >= 10_000L -> "%.1f万".format(n / 10_000f)
+    n > 0L -> "$n"
+    else -> ""
+}
+
+private fun formatPulsoDate(sec: Long): String {
+    if (sec <= 0L) return ""
+    return runCatching { SimpleDateFormat("MM-dd", Locale.CHINA).format(Date(sec * 1000L)) }.getOrDefault("")
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun PulsoJingxuanScreen(
+    app: PulsoApp,
+    state: PulsoJingxuanState,
+    qualityPref: VideoQualityPref,
+    codecPref: VideoCodecPref,
+    onPlayQueue: (List<ShortVideoItem>, Int, String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onToast: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val tabRequesters = remember { JINGXUAN_CHANNELS.map { FocusRequester() } }
+    val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+    var jumpJob by remember { mutableStateOf<Job?>(null) }
+    val navPulse = remember { Animatable(0f) }
+
+    fun jumpToTopBar() {
+        jumpJob?.cancel()
+        jumpJob = scope.launch {
+            runCatching { state.gridState.pulsoSmoothScrollToTop() }
+            val idx = JINGXUAN_CHANNELS.indexOf(state.activeChannel).coerceAtLeast(0)
+            runCatching { tabRequesters[idx].requestFocus() }
+            launch {
+                navPulse.snapTo(0f)
+                navPulse.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
+                navPulse.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+
+    BackHandler(enabled = true) {
+        if (state.gridState.firstVisibleItemIndex > 0) jumpToTopBar() else onDismiss()
+    }
+
+    fun fetchChannel(ch: FeedChannel, nextIdx: Int, isMore: Boolean) {
+        scope.launch {
+            if (isMore) state.loadingMore = true else { state.loading = true; state.errorMsg = null }
+            try {
+                val page = runCatching {
+                    app.feedApi.fetchFeedPage(ch, nextIdx, cursor = 0L, count = 20, qualityPref = qualityPref, codecPref = codecPref)
+                }.getOrNull()
+                val fetched = page?.items.orEmpty()
+                if (state.activeChannel != ch) return@launch
+                if (isMore) {
+                    val seen = state.items.map { it.awemeId }.toHashSet()
+                    val fresh = fetched.filter { it.awemeId.isNotBlank() && it.awemeId !in seen }
+                    if (fresh.isNotEmpty()) {
+                        state.items = state.items + fresh
+                        state.refreshIdx = nextIdx
+                        state.channelCache[ch] = state.items to nextIdx
+                    } else {
+                        state.hasMore = false
+                    }
+                } else {
+                    state.items = fetched
+                    state.refreshIdx = nextIdx
+                    state.hasMore = fetched.size >= 6
+                    if (fetched.isNotEmpty()) {
+                        state.channelCache[ch] = fetched to nextIdx
+                    } else {
+                        state.errorMsg = "暂无精选内容，可再按一次「${ch.label}」刷新"
+                    }
+                }
+            } finally {
+                if (state.activeChannel == ch) {
+                    state.loading = false
+                    state.loadingMore = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(state.activeChannel, state.refreshNonce) {
+        val cached = state.channelCache[state.activeChannel]
+        if (cached != null && cached.first.isNotEmpty()) {
+            state.items = cached.first
+            state.refreshIdx = cached.second
+            state.loading = false
+            state.errorMsg = null
+            state.hasMore = true
+        } else {
+            runCatching { state.gridState.scrollToItem(0) }
+            fetchChannel(state.activeChannel, 1, isMore = false)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(80)
+        val idx = state.lastClickedIndex
+        if (idx in state.items.indices) {
+            runCatching { cardRequesters[idx]?.requestFocus() }
+        } else {
+            val tIdx = JINGXUAN_CHANNELS.indexOf(state.activeChannel).coerceAtLeast(0)
+            runCatching { tabRequesters[tIdx].requestFocus() }
+        }
+    }
+
+    var lastPagedIdx by remember(state.activeChannel, state.refreshNonce) { mutableIntStateOf(-1) }
+    val curLastVisible by remember {
+        derivedStateOf { state.gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+    }
+    val nearBottom by remember {
+        derivedStateOf {
+            val total = state.gridState.layoutInfo.totalItemsCount
+            total > 0 && curLastVisible >= total - 8
+        }
+    }
+    LaunchedEffect(nearBottom, curLastVisible, state.loading, state.loadingMore, state.hasMore) {
+        if (nearBottom && curLastVisible > lastPagedIdx && state.items.size < 200 && state.hasMore && !state.loading && !state.loadingMore) {
+            lastPagedIdx = curLastVisible
+            delay(250L)
+            fetchChannel(state.activeChannel, state.refreshIdx + 1, isMore = true)
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0D12))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+                    jumpToTopBar(); true
+                } else false
+            }
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Floating Apple tvOS Frosted Glass Top Capsule Bar
+        val pVal = navPulse.value
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val s = 1f + 0.018f * pVal
+                    scaleX = s; scaleY = s
+                }
+                .pulsoTvOsGlass(RoundedCornerShape(999.dp), focused = pVal > 0.15f)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            JingxuanPill("← 刷推荐", active = false) { onDismiss() }
+
+            LazyRow(
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(JINGXUAN_CHANNELS.size) { i ->
+                    val ch = JINGXUAN_CHANNELS[i]
+                    val act = (state.activeChannel == ch)
+                    JingxuanPill(ch.label, active = act, modifier = Modifier.focusRequester(tabRequesters[i])) {
+                        if (act) {
+                            state.channelCache.remove(ch)
+                            state.refreshNonce++
+                            onToast("正在刷新${ch.label}...")
+                        } else {
+                            state.activeChannel = ch
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                JingxuanPill("搜索", active = false) { onOpenSearch() }
+                JingxuanPill("设置", active = false) { onOpenSettings() }
+            }
+        }
+
+        // Main 4-Column Curated Video Grid (Onda-Aligned Card Layout)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                state.loading && state.items.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PulsoMiniLoader(size = 32.dp)
+                            Text("正在加载抖音${state.activeChannel.label}...", color = Color(0xAAFFFFFF), fontSize = 14.sp)
+                        }
+                    }
+                }
+                state.errorMsg != null && state.items.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(state.errorMsg!!, color = Color(0xAAFFFFFF), fontSize = 14.sp)
+                    }
+                }
+                else -> {
+                    LazyVerticalGrid(
+                        state = state.gridState,
+                        columns = GridCells.Fixed(4),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(state.items, key = { i, item -> "${item.awemeId}_$i" }) { idx, item ->
+                            val req = cardRequesters.getOrPut(idx) { FocusRequester() }
+                            var focused by remember { mutableStateOf(false) }
+                            val scale by animateFloatAsState(if (focused) 1.045f else 1f, spring(0.78f, Spring.StiffnessMediumLow), label = "jx_sc")
+                            val imgReq = remember(item.coverUrl) {
+                                ImageRequest.Builder(ctx).data(item.coverUrl).size(384, 216).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
+                            }
+                            Column(
+                                Modifier
+                                    .focusRequester(req)
+                                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                                    .background(if (focused) Color(0xFF232836) else Color(0xFF151821), RoundedCornerShape(12.dp))
+                                    .border(if (focused) 2.2.dp else 1.dp, if (focused) Color(0xFFFE2C55) else Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .focusable()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                            state.lastClickedIndex = idx
+                                            onPlayQueue(state.items, idx, "抖音${state.activeChannel.label}")
+                                            true
+                                        } else false
+                                    }
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1C202B))) {
+                                    AsyncImage(model = imgReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
+                                    Row(
+                                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val lk = formatPulsoCount(item.likeCount)
+                                        Text(if (lk.isNotBlank()) "♡ $lk" else "", color = Color(0xEEFFFFFF), fontSize = 10.sp)
+                                        val durSec = item.durationMs / 1000L
+                                        if (durSec > 0L) {
+                                            Text("%02d:%02d".format(durSec / 60L, durSec % 60L), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+                                }
+                                Text(
+                                    item.desc.ifBlank { "${item.authorName} 的作品" },
+                                    color = Color(0xFFF5F6FA),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 17.sp,
+                                    modifier = Modifier.height(34.dp)
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(item.authorName, color = Color(0xFF9AA3B5), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    val dt = formatPulsoDate(item.createTimeSec)
+                                    if (dt.isNotBlank()) Text(dt, color = Color(0xFF828B9E), fontSize = 10.sp)
+                                }
+                            }
+                        }
+                        if (state.loadingMore) {
+                            item(span = { GridItemSpan(4) }) {
+                                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                                    Text("正在加载更多精选...", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun JingxuanPill(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (active) Color(0xFFFE2C55) else Color(0x22FFFFFF),
+            focusedContainerColor = Color.White,
+            contentColor = Color.White,
+            focusedContentColor = Color(0xFF12141A)
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
+    ) {
+        Text(
+            label,
+            fontSize = 13.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+        )
+    }
+}

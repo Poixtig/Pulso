@@ -134,3 +134,50 @@ class LanCookieServer(
         private const val HTML = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pulso 配对</title><style>body{margin:0;background:#0E1013;color:#F5F7FA;font-family:sans-serif;padding:24px}.w{max-width:540px;margin:0 auto}textarea{width:100%;height:150px;background:#161920;color:#F5F7FA;border:1px solid #2D3340;border-radius:10px;padding:12px;box-sizing:border-box}.r{display:flex;gap:10px;margin-top:12px}button{flex:1;padding:12px;border-radius:8px;border:none;font-weight:600;cursor:pointer}.p{background:#FF3B30;color:#FFF}.g{background:#1E222B;color:#F5F7FA;border:1px solid #353C4A}</style></head><body><div class="w"><h2>Pulso 局域网 Cookie 配对</h2><textarea id="ck" placeholder="粘贴抖音 Cookie"></textarea><div class="r"><button class="p" onclick="pushCk()">推送并校验</button><button class="g" onclick="clearCk()">切访客态</button></div><p id="m">检查中...</p></div><script>async function rf(){const r=await fetch('/api/status').then(x=>x.json());m.textContent='当前状态：'+r.status}async function pushCk(){const v=ck.value.trim();if(!v)return;const r=await fetch('/api/cookie',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'cookie='+encodeURIComponent(v)}).then(x=>x.json());m.textContent='已推送 · '+r.status}async function clearCk(){const r=await fetch('/api/clear',{method:'POST'}).then(x=>x.json());ck.value='';m.textContent='已清除 · '+r.status}rf();</script></body></html>"""
     }
 }
+
+
+class PulsoLanSearchServer {
+    private var ss: java.net.ServerSocket? = null
+    private var job: kotlinx.coroutines.Job? = null
+    @Volatile var onSearch: ((String) -> Unit)? = null
+
+    fun start(scope: kotlinx.coroutines.CoroutineScope, cb: (String) -> Unit): String? {
+        stop()
+        onSearch = cb
+        val ip = LanIpResolver.resolveLanIpv4() ?: return null
+        val sock = runCatching { java.net.ServerSocket(0) }.getOrNull() ?: return null
+        ss = sock
+        val port = sock.localPort
+        job = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            while (kotlinx.coroutines.isActive && !sock.isClosed) {
+                val client = runCatching { sock.accept() }.getOrNull() ?: break
+                launch(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        client.use { c ->
+                            val r = java.io.BufferedReader(java.io.InputStreamReader(c.getInputStream()))
+                            val reqLine = r.readLine().orEmpty()
+                            val path = reqLine.split(" ").getOrNull(1).orEmpty()
+                            val (ct, body) = if (path.startsWith("/api/search")) {
+                                val raw = path.substringAfter("q=", "").substringBefore("&")
+                                val kw = runCatching { java.net.URLDecoder.decode(raw, "UTF-8").trim() }.getOrDefault("")
+                                if (kw.isNotBlank()) onSearch?.invoke(kw)
+                                "application/json; charset=utf-8" to "{\"ok\":true}"
+                            } else {
+                                "text/html; charset=utf-8" to "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'><title>Pulso 手机扫码输入</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0c12;color:#f5f6fa;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:20px;box-sizing:border-box}.card{width:100%;max-width:420px;background:#161a24;border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:24px}h2{margin:0 0 6px;font-size:20px}p{margin:0 0 18px;font-size:13px;color:#9aa3b5}input{width:100%;box-sizing:border-box;padding:14px 16px;border-radius:14px;border:1.5px solid rgba(255,255,255,.18);background:#0d1018;color:#fff;font-size:16px;outline:none}input:focus{border-color:#fe2c55}button{width:100%;margin-top:14px;padding:14px;border:0;border-radius:14px;background:#fe2c55;color:#fff;font-size:16px;font-weight:700}#st{margin-top:12px;font-size:13px;color:#25f4ee;min-height:18px;text-align:center}</style></head><body><div class='card'><h2>Pulso 抖音搜索</h2><p>用手机输入法或语音打字，点发送电视立即搜索</p><form onsubmit='send(event)'><input id='q' placeholder='输入想搜的抖音视频或作者...' autofocus autocomplete='off'><button type='submit'>发送到电视搜索</button></form><div id='st'></div></div><script>function send(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;fetch('/api/search?q='+encodeURIComponent(v)).then(function(){document.getElementById('st').textContent='已发送到电视：'+v;}).catch(function(){document.getElementById('st').textContent='发送失败，请确认与电视在同一 Wi-Fi';});}</script></body></html>"
+                            }
+                            val bytes = body.toByteArray(Charsets.UTF_8)
+                            val hdr = "HTTP/1.1 200 OK\r\nContent-Type: $ct\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                            c.getOutputStream().apply { write(hdr.toByteArray(Charsets.UTF_8)); write(bytes); flush() }
+                        }
+                    }
+                }
+            }
+        }
+        return "http://$ip:$port/search"
+    }
+
+    fun stop() {
+        onSearch = null; job?.cancel(); job = null
+        runCatching { ss?.close() }; ss = null
+    }
+}

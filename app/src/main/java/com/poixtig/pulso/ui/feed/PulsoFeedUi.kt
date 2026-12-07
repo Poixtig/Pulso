@@ -1474,6 +1474,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     var shareDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
     val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen
     var menuQuickBarVisible by remember { mutableStateOf(false) }
+    var jingxuanOpen by remember { mutableStateOf(false) }
+    val jingxuanState = remember { PulsoJingxuanState() }
+    LaunchedEffect(jingxuanOpen) {
+        if (jingxuanOpen && playerHost.exoPlayer.isPlaying) {
+            playerHost.exoPlayer.playWhenReady = false
+        }
+    }
     LaunchedEffect(hasModalOverlay) {
         if (hasModalOverlay) menuQuickBarVisible = false
     }
@@ -2137,7 +2144,15 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 cleanScreenMode = cleanScreenMode,
                 danmakuEnabled = settings.danmakuEnabled,
                 isTempDoubleSpeed = screenState.isTempDoubleSpeed,
-                onSwitchChannel = { ch -> menuQuickBarVisible = false; viewModel.switchChannel(ch) },
+                onSwitchChannel = { ch ->
+                    menuQuickBarVisible = false
+                    if (ch == com.poixtig.pulso.data.api.FeedChannel.FEATURED) {
+                        jingxuanState.activeChannel = ch
+                        jingxuanOpen = true
+                    } else {
+                        viewModel.switchChannel(ch)
+                    }
+                },
                 onToggleCleanScreen = { cleanScreenMode = !cleanScreenMode; viewModel.showToast(if (cleanScreenMode) "已开启清屏模式（暂停可关闭）" else "已关闭清屏模式") },
                 showAutoplayDirection = screenState.playContext != PlayContext.FEED,
                 autoplayShortLabel = settings.autoplayMode.shortLabel,
@@ -2197,6 +2212,23 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     onDismiss = { viewModel.closeSearchScreen() }
                 )
             }
+        }
+        if (jingxuanOpen && !screenState.searchScreenOpen && !screenState.drawerOpen) {
+            val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
+            PulsoJingxuanScreen(
+                app = app,
+                state = jingxuanState,
+                qualityPref = settings.qualityPref,
+                codecPref = settings.codecPref,
+                onPlayQueue = { list, idx, _ ->
+                    jingxuanOpen = false
+                    viewModel.playFromExplore(list, idx)
+                },
+                onOpenSearch = { viewModel.openSearchScreen() },
+                onOpenSettings = { viewModel.openDrawer() },
+                onToast = { viewModel.showToast(it) },
+                onDismiss = { jingxuanOpen = false }
+            )
         }
         AnimatedVisibility(
             visible = screenState.drawerOpen,
