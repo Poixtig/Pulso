@@ -149,7 +149,7 @@ class PulsoLanSearchServer {
         ss = sock
         val port = sock.localPort
         job = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            while (kotlinx.coroutines.isActive && !sock.isClosed) {
+            while (!sock.isClosed) {
                 val client = runCatching { sock.accept() }.getOrNull() ?: break
                 launch(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
