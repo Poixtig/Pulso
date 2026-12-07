@@ -795,7 +795,7 @@ object DouyinExploreApi {
             }
             // Merge complementary Douyin search channel to match native result richness
             val secondary = queryOnce(altTab)
-            val merged = LinkedHashMap<String, VideoItem>()
+            val merged = LinkedHashMap<String, ShortVideoItem>()
             primary?.items?.forEach { merged[it.awemeId] = it }
             secondary?.items?.forEach { merged.putIfAbsent(it.awemeId, it) }
             if (merged.isNotEmpty()) {
