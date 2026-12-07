@@ -21,9 +21,9 @@ android {
     signingConfigs {
         create("pulsoFixed") {
             storeFile = file("pulso-signing.jks")
-            storePassword = "pulso2026tv"
-            keyAlias = "pulso"
-            keyPassword = "pulso2026tv"
+            storePassword = "rilo2026tv"
+            keyAlias = "rilo"
+            keyPassword = "rilo2026tv"
         }
     }
     buildTypes {
