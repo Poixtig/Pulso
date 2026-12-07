@@ -260,6 +260,7 @@ object DouyinStreamParser {
         var isTop = false
         var authorName = "抖音创作者"
         var authorId = ""
+        var authorUid = ""
         var authorAvatar = ""
         var liveRoomId = ""
         var followStatus = 0
@@ -296,6 +297,7 @@ object DouyinStreamParser {
                         when (r.nextName()) {
                             "nickname" -> nextStringSafe(r).takeIf { it.isNotBlank() }?.let { authorName = it }
                             "sec_uid" -> authorId = nextStringSafe(r)
+                            "uid" -> authorUid = nextStringSafe(r)
                             "follow_status" -> followStatus = nextIntSafe(r, 0)
                             "avatar_medium" -> { val u = readFirstUrlFromObj(r); if (u.isNotBlank()) authorAvatar = u }
                             "avatar_thumb" -> { val u = readFirstUrlFromObj(r); if (authorAvatar.isBlank() && u.isNotBlank()) authorAvatar = u }
@@ -401,7 +403,7 @@ object DouyinStreamParser {
         val allBackups = (nonPrimeUrls + sel.urls + h264Urls).distinct().filter { it != primaryUrl }
 
         return ShortVideoItem(
-            awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId, authorAvatarUrl = authorAvatar, liveRoomId = liveRoomId,
+            awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId, authorUid = authorUid, authorAvatarUrl = authorAvatar, liveRoomId = liveRoomId,
             videoUrl = primaryUrl, backupUrls = allBackups, coverUrl = coverUrl,
             durationMs = durationMs, width = sel.w, height = sel.h, codecLabel = sel.codecLabel,
             resolutionLabel = when {

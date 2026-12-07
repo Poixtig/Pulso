@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
-val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "2.7.0"
-val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 53
+val appVersionName = (findProperty("RILO_VERSION_NAME") as String?) ?: "2.8.0"
+val appVersionCode = (findProperty("RILO_VERSION_CODE") as String?)?.toIntOrNull() ?: 54
 android {
     namespace = "com.poixtig.rilo"
     compileSdk = 36

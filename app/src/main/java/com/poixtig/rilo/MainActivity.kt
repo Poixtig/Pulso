@@ -56,6 +56,14 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         feedViewModel?.onStart()
     }
+    override fun onResume() {
+        super.onResume()
+        feedViewModel?.onResume()
+    }
+    override fun onPause() {
+        feedViewModel?.onPause()
+        super.onPause()
+    }
     override fun onStop() {
         feedViewModel?.onStop()
         super.onStop()

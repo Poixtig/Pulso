@@ -58,7 +58,7 @@ data class AccountCheckResult(
 )
 
 data class ShortVideoItem(
-    val awemeId: String, val desc: String, val authorName: String, val authorId: String, val authorAvatarUrl: String = "",
+    val awemeId: String, val desc: String, val authorName: String, val authorId: String, val authorUid: String = "", val authorAvatarUrl: String = "",
     val videoUrl: String, val backupUrls: List<String> = emptyList(), val coverUrl: String = "",
     val durationMs: Long = 0L, val width: Int = 1080, val height: Int = 1920,
     val codecLabel: String = "H.264", val resolutionLabel: String = "1080P",
@@ -425,6 +425,19 @@ class DouyinWebBridge(private val appContext: Context) {
         return res?.takeIf { it.length >= 24 }
     }
 
+    fun isReady(): Boolean = isWarmedUp && webView != null
+
+    /** Lightweight form-urlencoded POST inside already-warmed WebView (only used if already ready). */
+    suspend fun executePostForm(relativeUrl: String, formBody: String, cookieHeader: String): String? {
+        if (!isReady()) return null
+        val id = seq.getAndIncrement()
+        val def = CompletableDeferred<String>()
+        pending[id] = def
+        val js = "(function(){try{fetch(" + JSONObject.quote(relativeUrl) + ",{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','Accept':'application/json, text/plain, */*'},body:" + JSONObject.quote(formBody) + "}).then(function(r){return r.text().then(function(t){window.RiloBridge.onResult(" + id + ",r.status+'|'+t.slice(0,240));});}).catch(function(e){window.RiloBridge.onResult(" + id + ",'0|'+String(e));});}catch(e){window.RiloBridge.onResult(" + id + ",'0|'+String(e));}})();"
+        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+        return withTimeoutOrNull(6_000L) { def.await() }
+    }
+
     /** Lightweight POST fetch inside mounted 1x1 WebView for write-API (digg) 403 fallback. */
     suspend fun executePostFetch(relativeUrl: String, cookieHeader: String): String? {
         if (!ensureWarmedUp(cookieHeader)) return null
@@ -518,46 +531,53 @@ class DouyinFeedApi(
             )
         }
 
-        var usedBridge = false
         var bodyText = ""
-        val hasLoginSession = cookieHeader.contains("sessionid=") || cookieHeader.contains("sessionid_ss=")
         val rel = buildString {
             append(urlObj.encodedPath)
             urlObj.encodedQuery?.let { append('?').append(it) }
         }
-        val preferSignedBridge = webBridge != null && (channel == FeedChannel.FOLLOW || (channel == FeedChannel.RECOMMEND && hasLoginSession))
-        if (preferSignedBridge) {
-            val bridgeBody = webBridge!!.signedFetch(rel, method, bodyJson, cookieHeader)
-            if (!bridgeBody.isNullOrBlank()) {
-                bodyText = bridgeBody
-                usedBridge = true
-            }
-        }
-        // For FOLLOW: NEVER fall back to unsigned OkHttp (which returns guest strangers)
-        if (bodyText.isBlank() && channel == FeedChannel.FOLLOW) {
-            throw FeedApiError.RiskControl("关注接口签名请求未返回数据（请先在账号页校验登录态是否显示真实昵称，或按确认键重试）")
-        }
-        if (bodyText.isBlank()) {
-            val req = Request.Builder().url(urlObj)
+        fun executeOkHttp(targetUrl: okhttp3.HttpUrl): String {
+            val req = Request.Builder().url(targetUrl)
                 .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
-                .header("Referer", DouyinEndpoints.baseOrigin())
+                .header("Referer", DouyinEndpoints.baseOrigin() + "/")
                 .header("Accept", "application/json, text/plain, */*")
                 .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
                 .apply {
                     if (method == "POST") post((bodyJson ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
                     else get()
                 }.build()
-            runCatching {
+            return runCatching {
                 httpClient.newCall(req).execute().use { r ->
-                    if (r.isSuccessful) bodyText = r.body?.string().orEmpty()
+                    if (r.isSuccessful) r.body?.string().orEmpty() else ""
                 }
             }.onFailure { err ->
-                com.poixtig.rilo.diag.RiloDiagnostics.log("Api", "Direct OkHttp err=${err.message}")
+                com.poixtig.rilo.diag.RiloDiagnostics.log("Api", "OkHttp err=${err.message}")
+            }.getOrDefault("")
+        }
+
+        val rawQ = urlObj.encodedQuery.orEmpty()
+        val nativeAb = runCatching { DouyinABogusSigner.signQuery(rawQ, bodyJson.orEmpty(), DouyinSessionManager.DESKTOP_USER_AGENT) }.getOrNull().orEmpty()
+        val signedUrl = if (nativeAb.isNotBlank()) urlObj.newBuilder().addQueryParameter("a_bogus", nativeAb).build() else urlObj
+        val t0 = System.currentTimeMillis()
+        bodyText = executeOkHttp(signedUrl)
+        if (bodyText.isNotBlank() && !bodyText.contains("verify_check", true)) {
+            com.poixtig.rilo.diag.RiloDiagnostics.log("FeedApi", "Native OK ch=${channel.name} ${System.currentTimeMillis() - t0}ms len=${bodyText.length}")
+        } else {
+            if (webBridge != null) {
+                val bridgeAb = webBridge.extractABogusSignature(rel, cookieHeader)
+                if (!bridgeAb.isNullOrBlank()) {
+                    val bUrl = urlObj.newBuilder().addQueryParameter("a_bogus", bridgeAb).build()
+                    bodyText = executeOkHttp(bUrl)
+                    com.poixtig.rilo.diag.RiloDiagnostics.log("FeedApi", "BridgeSig OK ch=${channel.name} ${System.currentTimeMillis() - t0}ms len=${bodyText.length}")
+                }
             }
-            if ((bodyText.isBlank() || bodyText.contains("verify_check", true)) && webBridge != null && !usedBridge) {
+            if ((bodyText.isBlank() || bodyText.contains("verify_check", true)) && channel == FeedChannel.FOLLOW && webBridge != null) {
                 val bridgeBody = webBridge.signedFetch(rel, method, bodyJson, cookieHeader)
-                if (!bridgeBody.isNullOrBlank()) { bodyText = bridgeBody; usedBridge = true }
+                if (!bridgeBody.isNullOrBlank()) bodyText = bridgeBody
             }
+        }
+        if (bodyText.isBlank() && channel == FeedChannel.FOLLOW) {
+            throw FeedApiError.RiskControl("关注接口签名请求未返回数据（请先在账号页校验登录态是否显示真实昵称，或按确认键重试）")
         }
 
         if (bodyText.isBlank()) throw FeedApiError.RiskControl("接口返回空体（可能触发风控或需扫码更新 Cookie）")
@@ -585,6 +605,79 @@ class DouyinFeedApi(
         val nc = root["cursor"]?.jsonPrimitive?.longOrNull ?: root["min_time"]?.jsonPrimitive?.longOrNull ?: root["max_time"]?.jsonPrimitive?.longOrNull
         val hm = (root["has_more"]?.jsonPrimitive?.intOrNull ?: 1) != 0
         RawFeedPage(finalItems, nc, hm, usedBridge)
+    }
+
+    suspend fun reportWatchHistory(
+        awemeId: String,
+        authorUid: String,
+        preItemId: String,
+        preItemSeen: Boolean
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (awemeId.isBlank()) return@withContext Result.success(false)
+        val cookieHeader = sessionManager.buildEffectiveCookieHeader()
+        if (!cookieHeader.contains("sessionid=") && !cookieHeader.contains("sessionid_ss=")) {
+            return@withContext Result.success(false)
+        }
+        val msToken = sessionManager.resolveMsToken(cookieHeader)
+        val webid = sessionManager.getOrCreateWebId()
+        val urlObj = DouyinEndpoints.apiUrl("/aweme/v1/web/history/write/")
+            .addQueryParameter("device_platform", "webapp")
+            .addQueryParameter("aid", "6383")
+            .addQueryParameter("channel", "channel_pc_web")
+            .addQueryParameter("pc_client_type", "1")
+            .addQueryParameter("version_code", "170400")
+            .addQueryParameter("version_name", "17.4.0")
+            .addQueryParameter("cookie_enabled", "true")
+            .addQueryParameter("platform", "PC")
+            .addQueryParameter("webid", webid)
+            .addQueryParameter("msToken", msToken)
+            .build()
+        val formParts = buildList {
+            add("aweme_id=${java.net.URLEncoder.encode(awemeId, "UTF-8")}")
+            if (authorUid.isNotBlank() && authorUid.all { it.isDigit() }) {
+                add("author_id=$authorUid")
+            }
+            if (preItemId.isNotBlank()) {
+                add("pre_item_id=${java.net.URLEncoder.encode(preItemId, "UTF-8")}")
+                add("pre_item_seen=${if (preItemSeen) "1" else "0"}")
+            }
+        }
+        val formBody = formParts.joinToString("&")
+        val rawQ = urlObj.encodedQuery.orEmpty()
+        val ab = runCatching { DouyinABogusSigner.signQuery(rawQ, formBody, DouyinSessionManager.DESKTOP_USER_AGENT) }.getOrNull().orEmpty()
+        val finalUrl = if (ab.isNotBlank()) urlObj.newBuilder().addQueryParameter("a_bogus", ab).build() else urlObj
+        val req = Request.Builder().url(finalUrl)
+            .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+            .header("Referer", DouyinEndpoints.baseOrigin() + "/")
+            .header("Origin", DouyinEndpoints.baseOrigin())
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Cookie", cookieHeader)
+            .post(formBody.toRequestBody("application/x-www-form-urlencoded; charset=UTF-8".toMediaType()))
+            .build()
+        var code = -1
+        var statusCode = -1
+        runCatching {
+            httpClient.newCall(req).execute().use { resp ->
+                code = resp.code
+                val txt = resp.body?.string().orEmpty()
+                if (resp.isSuccessful && txt.isNotBlank()) {
+                    statusCode = runCatching { json.parseToJsonElement(txt).jsonObject["status_code"]?.jsonPrimitive?.intOrNull ?: -1 }.getOrDefault(-1)
+                }
+            }
+        }
+        if (statusCode != 0 && webBridge != null && webBridge.isReady()) {
+            val rel = "${urlObj.encodedPath}?${urlObj.encodedQuery.orEmpty()}"
+            val br = webBridge.executePostForm(rel, formBody, cookieHeader).orEmpty()
+            val parts = br.split("|", limit = 2)
+            val bCode = parts.getOrNull(0)?.toIntOrNull() ?: 0
+            val bTxt = parts.getOrNull(1).orEmpty()
+            if (bCode in 200..299 && bTxt.contains("\"status_code\":0")) {
+                code = bCode
+                statusCode = 0
+            }
+        }
+        com.poixtig.rilo.diag.RiloDiagnostics.log("HistorySync", "aweme=${awemeId.takeLast(6)} http=$code sc=$statusCode")
+        if (statusCode == 0) Result.success(true) else Result.failure(IllegalStateException("http=$code sc=$statusCode"))
     }
 
     internal fun parseAweme(
@@ -622,6 +715,7 @@ class DouyinFeedApi(
             awemeId = id, desc = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             authorName = a?.get("nickname")?.jsonPrimitive?.contentOrNull ?: "抖音创作者",
             authorId = a?.get("sec_uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            authorUid = a?.get("uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
             authorAvatarUrl = avatarUrl,
             liveRoomId = a?.get("room_id_str")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && it != "0" } ?: a?.get("room_id")?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.toString().orEmpty(),
             videoUrl = primaryUrl, backupUrls = allBackups, coverUrl = cover,

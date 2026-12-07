@@ -1342,6 +1342,7 @@ class FeedViewModel(
         preferences.update { it.copy(playbackSpeed = next) }; playerHost.applySpeed(next); showToast("倍速：${next}x")
     }
     fun toggleAutoAdvance() { val n = !preferences.settings.value.autoAdvanceNext; preferences.update { it.copy(autoAdvanceNext = n) }; playerHost.applyAutoAdvance(n) }
+    fun toggleSyncCloudHistory() { val n = !preferences.settings.value.syncCloudHistory; preferences.update { it.copy(syncCloudHistory = n) }; showToast(if (n) "已开启同步观看历史到抖音" else "已关闭同步观看历史") }
     fun togglePreloadEnabled() { val n = !preferences.settings.value.preloadEnabled; preferences.update { it.copy(preloadEnabled = n) }; if (!n) playerHost.prebufferManager.cancel() }
     fun togglePreloadCount() { preferences.update { it.copy(preloadCount = if (it.preloadCount == 1) 2 else 1) } }
     fun cycleQualityPref() { val list = VideoQualityPref.entries; val cur = preferences.settings.value.qualityPref; val next = list[(list.indexOf(cur) + 1) % list.size]; preferences.update { it.copy(qualityPref = next) }; showToast("画质偏好：${next.label}") }
@@ -1384,6 +1385,40 @@ class FeedViewModel(
     fun showToast(m: String) { _screenState.value = _screenState.value.copy(toastMessage = m); toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.value = _screenState.value.copy(toastMessage = null) } }
     private fun showSym(s: String) { _screenState.value = _screenState.value.copy(centerActionSymbol = s); symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.value = _screenState.value.copy(centerActionSymbol = null) } }
     private var wasPlayingBeforeStop = false
+    private var historySyncJob: Job? = null
+    private val syncedHistoryIds = java.util.Collections.synchronizedSet(HashSet<String>())
+    private var historySyncConsecutiveErrors = 0
+    private var lastSyncedAwemeId = ""
+    private var lastSyncedSeen95 = false
+
+    fun scheduleCloudHistorySync(item: ShortVideoItem, feedApi: com.poixtig.rilo.data.api.DouyinFeedApi) {
+        historySyncJob?.cancel()
+        if (!preferences.settings.value.syncCloudHistory) return
+        if (_screenState.value.dlnaCastActive) return
+        if (historySyncConsecutiveErrors >= 3) return
+        if (syncedHistoryIds.contains(item.awemeId)) return
+        val preId = lastSyncedAwemeId
+        val preSeen = lastSyncedSeen95
+        historySyncJob = scope.launch(Dispatchers.IO) {
+            delay(5_000L)
+            val curId = _screenState.value.currentItem?.awemeId
+            if (curId != item.awemeId || !playerHost.uiState.value.isPlaying || _screenState.value.dlnaCastActive) return@launch
+            if (!syncedHistoryIds.add(item.awemeId)) return@launch
+            val res = feedApi.reportWatchHistory(item.awemeId, item.authorUid, preId, preSeen)
+            if (res.isSuccess) {
+                historySyncConsecutiveErrors = 0
+                lastSyncedAwemeId = item.awemeId
+                val d = playerHost.uiState.value.durationMs.coerceAtLeast(1L)
+                lastSyncedSeen95 = (playerHost.positionMs.value * 100L / d) >= 95L
+            } else {
+                historySyncConsecutiveErrors++
+                if (historySyncConsecutiveErrors >= 3) {
+                    RiloDiagnostics.log("HistorySync", "Paused for session after 3 consecutive errors")
+                }
+            }
+        }
+    }
+
     fun onStart() {
         if (preferences.settings.value.dlnaCastEnabled) {
             dlnaReceiver.start()
@@ -1391,14 +1426,23 @@ class FeedViewModel(
         } else {
             _screenState.value = _screenState.value.copy(dlnaStatusText = "已关闭")
         }
+    }
+    fun onResume() {
         val st = _screenState.value
         if (wasPlayingBeforeStop && !st.isUserPaused && !st.drawerOpen && !st.searchScreenOpen && !st.showQrLogin) {
             wasPlayingBeforeStop = false
             playerHost.setPlaying(true)
         }
     }
+    fun onPause() {
+        historySyncJob?.cancel()
+        if (playerHost.uiState.value.isPlaying) wasPlayingBeforeStop = true
+        playerHost.setScrubbingMode(false)
+        playerHost.pauseForBackground()
+    }
     fun onStop() {
-        wasPlayingBeforeStop = playerHost.uiState.value.isPlaying
+        historySyncJob?.cancel()
+        if (playerHost.uiState.value.isPlaying) wasPlayingBeforeStop = true
         playerHost.setScrubbingMode(false)
         playerHost.pauseForBackground()
         lanCookieServer.stop()
@@ -1443,6 +1487,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     }
 
     val cur = screenState.currentItem
+    LaunchedEffect(cur?.awemeId, playerState.firstFrameRendered, playerState.isPlaying, settings.syncCloudHistory) {
+        if (cur != null && playerState.firstFrameRendered && playerState.isPlaying && settings.syncCloudHistory && !screenState.dlnaCastActive) {
+            val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
+            viewModel.scheduleCloudHistorySync(cur, app.feedApi)
+        }
+    }
     val tint = remember(cur?.awemeId) { AmbientColorExtractor.sideTintFor(cur?.awemeId.orEmpty()) }
     val keyScope = rememberCoroutineScope()
     val searchBtnFocus = remember { FocusRequester() }
@@ -2142,11 +2192,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             delay(5_000L)
             val app = ctx.applicationContext as com.poixtig.rilo.RiloApp
             viewModel.checkForUpdates(app.httpClient, manual = false)
-            delay(1_500L)
-            val ck = app.sessionManager.buildEffectiveCookieHeader()
-            if (ck.contains("sessionid=") || ck.contains("sessionid_ss=")) {
-                runCatching { app.webBridge.ensureWarmedUp(ck) }
-            }
+            // Lazy-load WebView bridge strictly on demand (zero cold-start lag!)
         }
         screenState.availableUpdate?.let { uInfo -> UpdateDialog(uInfo, screenState.isDownloadingUpdate, screenState.updateProgress, onDownloadAndInstall = { val app = ctx.applicationContext as com.poixtig.rilo.RiloApp; viewModel.startUpdateDownload(ctx, app.httpClient) }, onDismiss = { viewModel.dismissUpdateDialog() }) }
         AnimatedVisibility(

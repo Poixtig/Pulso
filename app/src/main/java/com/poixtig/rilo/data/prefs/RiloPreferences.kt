@@ -52,6 +52,7 @@ data class RiloSettings(
     val sleepTimerMinutes: Int = 0,
     val diskCacheMb: Int = 512,
     val preloadEnabled: Boolean = true,
+    val syncCloudHistory: Boolean = true,
     val preloadCount: Int = 1,
     val activeChannel: FeedChannel = FeedChannel.RECOMMEND,
     val danmakuEnabled: Boolean = false,
@@ -102,6 +103,7 @@ class RiloPreferences(context: Context) {
             sleepTimerMinutes = prefs.getInt("sleep_timer", 0),
             diskCacheMb = prefs.getInt("disk_cache_mb", 512),
             preloadEnabled = prefs.getBoolean("preload_enabled", true),
+            syncCloudHistory = prefs.getBoolean("sync_cloud_history", true),
             preloadCount = prefs.getInt("preload_count", 1).coerceIn(1, 2),
             activeChannel = ch,
             danmakuEnabled = prefs.getBoolean("danmaku_enabled", false),
@@ -131,7 +133,7 @@ class RiloPreferences(context: Context) {
             .putBoolean("texture_view", u.useTextureViewFallback)
             .putBoolean("minimal_transitions", u.minimalTransitions)
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
-            .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled)
+            .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled).putBoolean("sync_cloud_history", u.syncCloudHistory)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
             .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("theme_mode", u.themeMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
             .apply()
