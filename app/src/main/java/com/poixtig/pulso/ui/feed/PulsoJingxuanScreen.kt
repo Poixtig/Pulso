@@ -130,6 +130,8 @@ fun PulsoJingxuanScreen(
     val tabRequesters = remember { JINGXUAN_CHANNELS.map { FocusRequester() } }
     val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     var jumpJob by remember { mutableStateOf<Job?>(null) }
+    var fetchJob by remember { mutableStateOf<Job?>(null) }
+    val retryFocus = remember { FocusRequester() }
     val navPulse = remember { Animatable(0f) }
 
     fun jumpToTopBar() {
@@ -151,7 +153,8 @@ fun PulsoJingxuanScreen(
     }
 
     fun fetchChannel(ch: FeedChannel, nextIdx: Int, isMore: Boolean) {
-        scope.launch {
+        if (!isMore) fetchJob?.cancel()
+        val job = scope.launch {
             if (isMore) state.loadingMore = true else { state.loading = true; state.errorMsg = null }
             try {
                 val page = runCatching {
@@ -186,6 +189,7 @@ fun PulsoJingxuanScreen(
                 }
             }
         }
+        if (!isMore) fetchJob = job
     }
 
     LaunchedEffect(state.activeChannel, state.refreshNonce) {
@@ -197,7 +201,8 @@ fun PulsoJingxuanScreen(
             state.errorMsg = null
             state.hasMore = true
         } else {
-            runCatching { state.gridState.scrollToItem(0) }
+            state.items = emptyList()
+            state.lastClickedIndex = -1
             fetchChannel(state.activeChannel, 1, isMore = false)
         }
     }
@@ -297,8 +302,18 @@ fun PulsoJingxuanScreen(
                     }
                 }
                 state.errorMsg != null && state.items.isEmpty() -> {
+                    LaunchedEffect(state.errorMsg) {
+                        delay(50)
+                        runCatching { retryFocus.requestFocus() }
+                    }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(state.errorMsg!!, color = Color(0xAAFFFFFF), fontSize = 14.sp)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text(state.errorMsg!!, color = Color(0xCCFFFFFF), fontSize = 14.sp)
+                            JingxuanPill("重新加载", active = true, modifier = Modifier.focusRequester(retryFocus)) {
+                                state.channelCache.remove(state.activeChannel)
+                                state.refreshNonce++
+                            }
+                        }
                     }
                 }
                 else -> {
@@ -312,27 +327,31 @@ fun PulsoJingxuanScreen(
                     ) {
                         itemsIndexed(state.items, key = { i, item -> "${item.awemeId}_$i" }) { idx, item ->
                             val req = cardRequesters.getOrPut(idx) { FocusRequester() }
-                            var focused by remember { mutableStateOf(false) }
-                            val scale by animateFloatAsState(if (focused) 1.045f else 1f, spring(0.78f, Spring.StiffnessMediumLow), label = "jx_sc")
                             val imgReq = remember(item.coverUrl) {
                                 ImageRequest.Builder(ctx).data(item.coverUrl).size(384, 216).bitmapConfig(Bitmap.Config.RGB_565).crossfade(false).build()
                             }
+                            Surface(
+                                onClick = {
+                                    state.lastClickedIndex = idx
+                                    onPlayQueue(state.items, idx, "抖音${state.activeChannel.label}")
+                                },
+                                modifier = Modifier.fillMaxWidth().focusRequester(req),
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+                                colors = ClickableSurfaceDefaults.colors(
+                                    containerColor = Color(0xFF151821),
+                                    focusedContainerColor = Color(0xFF232836),
+                                    pressedContainerColor = Color(0xFF2A2F40),
+                                    contentColor = Color.White,
+                                    focusedContentColor = Color.White
+                                ),
+                                border = ClickableSurfaceDefaults.border(
+                                    border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x1EFFFFFF)), shape = RoundedCornerShape(12.dp)),
+                                    focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.2.dp, Color(0xFFFE2C55)), shape = RoundedCornerShape(12.dp))
+                                ),
+                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.045f)
+                            ) {
                             Column(
-                                Modifier
-                                    .focusRequester(req)
-                                    .graphicsLayer { scaleX = scale; scaleY = scale }
-                                    .background(if (focused) Color(0xFF232836) else Color(0xFF151821), RoundedCornerShape(12.dp))
-                                    .border(if (focused) 2.2.dp else 1.dp, if (focused) Color(0xFFFE2C55) else Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
-                                    .onFocusChanged { focused = it.isFocused }
-                                    .focusable()
-                                    .onPreviewKeyEvent { ev ->
-                                        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                            state.lastClickedIndex = idx
-                                            onPlayQueue(state.items, idx, "抖音${state.activeChannel.label}")
-                                            true
-                                        } else false
-                                    }
-                                    .padding(6.dp),
+                                Modifier.fillMaxWidth().padding(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1C202B))) {
@@ -366,6 +385,7 @@ fun PulsoJingxuanScreen(
                                     val dt = formatPulsoDate(item.createTimeSec)
                                     if (dt.isNotBlank()) Text(dt, color = Color(0xFF828B9E), fontSize = 10.sp)
                                 }
+                            }
                             }
                         }
                         if (state.loadingMore) {

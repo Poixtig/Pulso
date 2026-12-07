@@ -154,8 +154,15 @@ class PulsoLanSearchServer {
                 launch(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
                         client.use { c ->
-                            val r = java.io.BufferedReader(java.io.InputStreamReader(c.getInputStream()))
+                            c.soTimeout = 4000
+                            val r = java.io.BufferedReader(java.io.InputStreamReader(c.getInputStream(), Charsets.UTF_8))
                             val reqLine = r.readLine().orEmpty()
+                            var hCount = 0
+                            while (hCount < 40) {
+                                val hl = r.readLine() ?: break
+                                if (hl.isEmpty()) break
+                                hCount++
+                            }
                             val path = reqLine.split(" ").getOrNull(1).orEmpty()
                             val (ct, body) = if (path.startsWith("/api/search")) {
                                 val raw = path.substringAfter("q=", "").substringBefore("&")

@@ -283,19 +283,22 @@ fun PulsoSearchScreen(
     }
 
     LaunchedEffect(Unit) {
-        delay(60)
-        runCatching { inputBoxFocus.requestFocus() }
         hotWords = DouyinExploreApi.fetchHotSearch(app.httpClient, app.sessionManager, app.webBridge)
     }
 
     LaunchedEffect(visible) {
         if (visible) {
-            delay(65)
+            delay(75)
             if (showResults && !loading) {
                 val ok = runCatching { (resultFocusMap[lastClickedVideoIdx] ?: firstResultFocus).requestFocus(); true }.getOrDefault(false)
                 if (!ok) runCatching { firstResultFocus.requestFocus() }
             } else if (!showResults) {
-                runCatching { inputBoxFocus.requestFocus() }
+                if (nineKeyMode) {
+                    val ok = runCatching { nineKeyFocusMap[lastWheelDigit]?.requestFocus(); true }.getOrDefault(false)
+                    if (!ok) runCatching { inputBoxFocus.requestFocus() }
+                } else {
+                    runCatching { inputBoxFocus.requestFocus() }
+                }
             }
         }
     }
@@ -311,17 +314,21 @@ fun PulsoSearchScreen(
         onDispose { lanSearchServer.stop() }
     }
 
+    var wheelWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(crossWheelKey) {
         if (crossWheelKey != null) {
+            wheelWasOpen = true
             delay(25)
             runCatching { crossWheelFocus.requestFocus() }
-        } else if (nineKeyMode && !showResults) {
+        } else if (wheelWasOpen && nineKeyMode && !showResults) {
+            wheelWasOpen = false
             delay(25)
             runCatching { nineKeyFocusMap[lastWheelDigit]?.requestFocus() }
         }
     }
 
     LaunchedEffect(query) {
+        if (query.isNotBlank()) errorMsg = null
         val clean = query.trim()
         if (clean.isBlank()) {
             localMatches = emptyList()
@@ -347,17 +354,6 @@ fun PulsoSearchScreen(
 
     Box(
         Modifier.fillMaxSize().background(Color(0xFF0E1017)).padding(22.dp)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    when {
-                        crossWheelKey != null -> crossWheelKey = null
-                        imeMode -> exitIme()
-                        showResults -> { showResults = false; scope.launch { delay(50); runCatching { inputBoxFocus.requestFocus() } } }
-                        else -> onDismiss()
-                    }
-                    true
-                } else false
-            }
     ) {
         if (!showResults) {
             // ================= STAGE 1: 3-Column Zero-Roundtrip TV Search (Cross-Wheel 9-Key | Initialism+Suggest | Phone QR) =================
@@ -428,7 +424,10 @@ fun PulsoSearchScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SearchPill("搜索", active = true, modifier = Modifier.weight(1.1f).focusRequester(searchBtnFocus)) { runSearch() }
                             SearchPill("退格", modifier = Modifier.weight(0.9f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
-                            SearchPill("清空", modifier = Modifier.weight(0.9f)) { query = "" }
+                            SearchPill("清空", modifier = Modifier.weight(0.9f)) { query = ""; errorMsg = null }
+                        }
+                        if (!errorMsg.isNullOrBlank()) {
+                            Text(errorMsg!!, color = Color(0xFFFF6B81), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         if (nineKeyMode) {

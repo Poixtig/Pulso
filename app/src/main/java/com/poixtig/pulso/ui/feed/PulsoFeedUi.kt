@@ -125,7 +125,7 @@ object AmbientColorExtractor {
     fun sideTintFor(key: String): Color = if (key.isBlank()) tints[0] else tints[abs(key.hashCode()) % tints.size]
 }
 
-enum class PlayContext(val key: String) { FEED("feed"), AUTHOR("author"), MIX("mix"), SEARCH("search") }
+enum class PlayContext(val key: String) { FEED("feed"), AUTHOR("author"), MIX("mix"), SEARCH("search"), JINGXUAN("jingxuan") }
 
 data class FeedScreenState(
     val items: List<ShortVideoItem> = emptyList(),
@@ -158,6 +158,7 @@ data class FeedScreenState(
     val commentError: String? = null,
     val commentReplyThreads: Map<String, com.poixtig.pulso.ui.drawer.ReplyThreadState> = emptyMap(),
     val searchScreenOpen: Boolean = false,
+    val jingxuanOpen: Boolean = false,
     val dlnaCastActive: Boolean = false,
     val dlnaCastTitle: String = "",
     val dlnaCastUrl: String = "",
@@ -578,8 +579,11 @@ class FeedViewModel(
     }
     private var needSyncMainPlayerAfterSearch = false
 
+    private var needSyncMainPlayerAfterJingxuan = false
+
     fun exitSubFeedIfActive(): Boolean {
         val wasSearch = (_screenState.value.playContext == PlayContext.SEARCH)
+        val wasJingxuan = (_screenState.value.playContext == PlayContext.JINGXUAN)
         val saved = savedMainItems ?: return false
         val idx = savedMainIndex.coerceIn(0, (saved.size - 1).coerceAtLeast(0))
         savedMainItems = null
@@ -589,6 +593,15 @@ class FeedViewModel(
             _screenState.value = _screenState.value.copy(
                 items = saved, currentIndex = idx, activeSubFeedTitle = null,
                 playContext = PlayContext.FEED, feedError = null, searchScreenOpen = true
+            )
+            return true
+        }
+        if (wasJingxuan) {
+            needSyncMainPlayerAfterJingxuan = true
+            if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+            _screenState.value = _screenState.value.copy(
+                items = saved, currentIndex = idx, activeSubFeedTitle = null,
+                playContext = PlayContext.FEED, feedError = null, jingxuanOpen = true
             )
             return true
         }
@@ -974,9 +987,42 @@ class FeedViewModel(
         _screenState.value = _screenState.value.copy(commentDrawerOpen = false)
     }
 
+    fun openJingxuanScreen() {
+        if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
+        _screenState.value = _screenState.value.copy(isUserPaused = false, hudVisible = false, drawerOpen = false, commentDrawerOpen = false, searchScreenOpen = false, jingxuanOpen = true)
+    }
+
+    fun closeJingxuanScreen() {
+        val st = _screenState.value
+        _screenState.value = st.copy(jingxuanOpen = false)
+        val cur = st.items.getOrNull(st.currentIndex)
+        if (needSyncMainPlayerAfterJingxuan && cur != null) {
+            needSyncMainPlayerAfterJingxuan = false
+            playAt(st.currentIndex, cur)
+        } else if (!playerHost.uiState.value.isPlaying) {
+            playerHost.togglePlayPause()
+        }
+    }
+
+    fun playFromJingxuan(list: List<ShortVideoItem>, index: Int, title: String) {
+        if (list.isEmpty()) return
+        val st = _screenState.value
+        if (savedMainItems == null && st.items.isNotEmpty()) {
+            savedMainItems = st.items
+            savedMainIndex = st.currentIndex
+        }
+        val safeIdx = index.coerceIn(0, list.lastIndex)
+        _screenState.value = st.copy(
+            jingxuanOpen = false, isUserPaused = false, hudVisible = true,
+            items = list, currentIndex = safeIdx,
+            activeSubFeedTitle = title, playContext = PlayContext.JINGXUAN
+        )
+        playAt(safeIdx, list[safeIdx])
+    }
+
     fun openSearchScreen() {
         if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
-        _screenState.value = _screenState.value.copy(isUserPaused = false, hudVisible = false, drawerOpen = false, commentDrawerOpen = false, searchScreenOpen = true)
+        _screenState.value = _screenState.value.copy(isUserPaused = false, hudVisible = false, drawerOpen = false, commentDrawerOpen = false, jingxuanOpen = false, searchScreenOpen = true)
     }
 
     fun closeSearchScreen() {
@@ -1464,6 +1510,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         when {
             screenState.dlnaCastActive -> viewModel.exitDlnaCast()
             screenState.searchScreenOpen -> viewModel.closeSearchScreen()
+            screenState.jingxuanOpen -> viewModel.closeJingxuanScreen()
             screenState.commentDrawerOpen -> viewModel.closeCommentDrawer()
             screenState.exploreTitle != null -> viewModel.dismissExploreDrawer()
             screenState.isUserPaused -> viewModel.togglePlayPause()
@@ -1472,15 +1519,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     }
         var cleanScreenMode by remember { mutableStateOf(false) }
     var shareDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
-    val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen
+    val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.jingxuanOpen
     var menuQuickBarVisible by remember { mutableStateOf(false) }
-    var jingxuanOpen by remember { mutableStateOf(false) }
     val jingxuanState = remember { PulsoJingxuanState() }
-    LaunchedEffect(jingxuanOpen) {
-        if (jingxuanOpen && playerHost.exoPlayer.isPlaying) {
-            playerHost.exoPlayer.playWhenReady = false
-        }
-    }
     LaunchedEffect(hasModalOverlay) {
         if (hasModalOverlay) menuQuickBarVisible = false
     }
@@ -1593,7 +1634,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_BACK) {
                     if (shareDialogItem != null) { shareDialogItem = null; return@onPreviewKeyEvent true }
-                    if (screenState.searchScreenOpen || screenState.commentDrawerOpen) {
+                    if (screenState.searchScreenOpen || screenState.commentDrawerOpen || screenState.jingxuanOpen) {
                         return@onPreviewKeyEvent false
                     }
                     if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
@@ -2121,7 +2162,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             ) {
                 ChannelSquareTab("推荐", selected = (settings.activeChannel == FeedChannel.RECOMMEND), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.RECOMMEND) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.RECOMMEND) }
                 ChannelSquareTab("关注", selected = (settings.activeChannel == FeedChannel.FOLLOW), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FOLLOW) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.FOLLOW) }
-                ChannelSquareTab("精选", selected = (settings.activeChannel == FeedChannel.FEATURED), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FEATURED) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.FEATURED) }
+                ChannelSquareTab("精选", selected = (settings.activeChannel == FeedChannel.FEATURED || screenState.jingxuanOpen), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FEATURED) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; jingxuanState.activeChannel = FeedChannel.FEATURED; viewModel.openJingxuanScreen() }
             }
         }
         // Unified Bottom Pause / Menu Quick Control Bar with HyperOS 4 spring transition
@@ -2148,7 +2189,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     menuQuickBarVisible = false
                     if (ch == com.poixtig.pulso.data.api.FeedChannel.FEATURED) {
                         jingxuanState.activeChannel = ch
-                        jingxuanOpen = true
+                        viewModel.openJingxuanScreen()
                     } else {
                         viewModel.switchChannel(ch)
                     }
@@ -2213,21 +2254,20 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 )
             }
         }
-        if (jingxuanOpen && !screenState.searchScreenOpen && !screenState.drawerOpen) {
+        if (screenState.jingxuanOpen && !screenState.searchScreenOpen && !screenState.drawerOpen) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
             PulsoJingxuanScreen(
                 app = app,
                 state = jingxuanState,
                 qualityPref = settings.qualityPref,
                 codecPref = settings.codecPref,
-                onPlayQueue = { list, idx, _ ->
-                    jingxuanOpen = false
-                    viewModel.playFromExplore(list, idx)
+                onPlayQueue = { list, idx, title ->
+                    viewModel.playFromJingxuan(list, idx, title)
                 },
                 onOpenSearch = { viewModel.openSearchScreen() },
                 onOpenSettings = { viewModel.openDrawer() },
                 onToast = { viewModel.showToast(it) },
-                onDismiss = { jingxuanOpen = false }
+                onDismiss = { viewModel.closeJingxuanScreen() }
             )
         }
         AnimatedVisibility(

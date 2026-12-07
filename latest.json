@@ -1,8 +1,7 @@
 {
-  "versionName": "2.0.0",
-  "versionCode": 62,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v2.0.0/Pulso-v2.0.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v2.0.0/Pulso-v2.0.0-armeabi-v7a-release.apk",
-  "releaseUrl": "https://github.com/Poixtig/Pulso/releases/tag/v2.0.0",
-  "notes": "Pulso v2.0.0 大重构：保留抖音「推荐」打开即刷流，新增仿 Onda 风格的四列 Apple tvOS 毛玻璃「精选」挑片网格（支持知识/影视/游戏/美食/二次元/音乐垂类、两段式丝滑回顶与再按刷新）；搜索页同步升级三栏极速搜索（十字轮盘九宫格 + 离线首字母词库联想 + 手机微信扫码秒输）。"
+  "versionName": "1.0.0",
+  "versionCode": 63,
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.0 正式版：保留抖音秒播推荐流，新增 4 列毛玻璃「精选」频道网格（完整返回焦距还原与防抖加载）、三栏零折返 TV 搜索（十字轮盘九宫格 + 首字母词库 + 手机微信扫码直达）、以及全链路按键防穿透与状态机加固。"
 }
