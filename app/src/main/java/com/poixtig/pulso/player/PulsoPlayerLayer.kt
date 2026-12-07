@@ -275,6 +275,12 @@ class SinglePlayerHost(
     private var currentItem: ShortVideoItem? = null
     private var playStartMs: Long = 0L
     private var backupUrlIndex = 0
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var isAppForeground: Boolean = true
+    private inline fun onMain(crossinline block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block()
+        else mainHandler.post { block() }
+    }
     private var activeRankedUrls: List<String> = emptyList()
     private var usedH264Fallback = false
     private var lastLoadedUrl = ""
@@ -314,15 +320,21 @@ class SinglePlayerHost(
                             .build().toString()
                     } else ""
                     val target = when {
-                        freshRedirect.isNotBlank() && freshRedirect != lastLoadedUrl -> freshRedirect
                         item.h264FallbackUrl.isNotBlank() && item.h264FallbackUrl != lastLoadedUrl -> item.h264FallbackUrl
+                        freshRedirect.isNotBlank() && freshRedirect != lastLoadedUrl -> freshRedirect
                         else -> ""
                     }
                     if (target.isNotBlank()) {
-                        com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "Decode err (${error.errorCodeName}), fallback 720p/H264 resumePos=${resumePos}ms")
-                        loadUrl(target, resumePos)
+                        val safeResume = if (resumePos in 1L..2500L) 0L else resumePos
+                        com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "Decode err (${error.errorCodeName}), fallback 720p/H264 resumePos=${safeResume}ms")
+                        loadUrl(target, safeResume)
                         return
                     }
+                }
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE && item != null && resumePos > 0L) {
+                    com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "Range err (${error.errorCodeName}), retry from 0ms")
+                    loadUrl(lastLoadedUrl.ifBlank { item.videoUrl }, 0L)
+                    return
                 }
                 if (!isDecodeErr && lastLoadedUrl.isNotBlank()) {
                     PulsoCdnHealthTracker.recordFailure(lastLoadedUrl)
@@ -388,7 +400,7 @@ class SinglePlayerHost(
         return bps
     }
 
-    fun playItem(item: ShortVideoItem, startPositionMs: Long = 0L) {
+    fun playItem(item: ShortVideoItem, startPositionMs: Long = 0L) = onMain {
         val ranked = PulsoCdnHealthTracker.rankUrls(listOf(item.videoUrl) + item.backupUrls)
         val primaryUrl = ranked.firstOrNull() ?: item.videoUrl
         activeRankedUrls = ranked
@@ -402,7 +414,7 @@ class SinglePlayerHost(
         loadUrl(primaryUrl, startPositionMs)
     }
     fun retryCurrent() { currentItem?.let { playItem(it) } }
-    fun playExternalUrl(url: String, startPositionMs: Long = 0L) {
+    fun playExternalUrl(url: String, startPositionMs: Long = 0L) = onMain {
         currentItem = null; backupUrlIndex = 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancel()
         exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
         exoPlayer.playbackParameters = PlaybackParameters(1.0f)
@@ -412,16 +424,16 @@ class SinglePlayerHost(
         val mi = MediaItem.Builder().setUri(Uri.parse(url)).build()
         if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi)
         exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        exoPlayer.playWhenReady = isAppForeground
     }
-    fun setPlaying(play: Boolean) { exoPlayer.playWhenReady = play; if (!play) exoPlayer.pause() }
+    fun setPlaying(play: Boolean) = onMain { val allow = play && isAppForeground; exoPlayer.playWhenReady = allow; if (!allow) exoPlayer.pause() }
     fun setScrubbingMode(enabled: Boolean) { runCatching { exoPlayer.isScrubbingModeEnabled = enabled } }
     fun seekToMs(targetMs: Long) {
         val d = exoPlayer.duration.coerceAtLeast(0L)
         val t = if (d > 0L) targetMs.coerceIn(0L, d) else targetMs.coerceAtLeast(0L)
         exoPlayer.seekTo(t); _positionMs.value = t; _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
     }
-    private fun loadUrl(url: String, startPositionMs: Long = 0L) { lastLoadedUrl = url; val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build(); if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi); exoPlayer.prepare(); exoPlayer.playWhenReady = true }
+    private fun loadUrl(url: String, startPositionMs: Long = 0L) = onMain { lastLoadedUrl = url; val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build(); if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi); exoPlayer.prepare(); exoPlayer.volume = if (isAppForeground) 1f else 0f; exoPlayer.playWhenReady = isAppForeground }
     fun togglePlayPause(): Boolean {
         if (_uiState.value.errorMessage != null) { retryCurrent(); return true }
         val next = !exoPlayer.isPlaying; exoPlayer.playWhenReady = next; return next
@@ -431,8 +443,9 @@ class SinglePlayerHost(
         val t = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, d)
         exoPlayer.seekTo(t); _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
     }
-    fun applySpeed(speed: Float) { exoPlayer.playbackParameters = PlaybackParameters(speed); _uiState.value = _uiState.value.copy(playbackSpeed = speed) }
-    fun applyAutoAdvance(auto: Boolean) { exoPlayer.repeatMode = if (auto) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
-    fun pauseForBackground() { prebufferManager.cancel(); exoPlayer.playWhenReady = false; exoPlayer.pause() }
+    fun applySpeed(speed: Float) = onMain { exoPlayer.playbackParameters = PlaybackParameters(speed); _uiState.value = _uiState.value.copy(playbackSpeed = speed) }
+    fun applyAutoAdvance(auto: Boolean) = onMain { exoPlayer.repeatMode = if (auto) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
+    fun pauseForBackground() = onMain { isAppForeground = false; prebufferManager.cancel(); exoPlayer.volume = 0f; exoPlayer.playWhenReady = false; exoPlayer.pause() }
+    fun resumeForeground() = onMain { isAppForeground = true; exoPlayer.volume = 1f }
     fun release() { ticker?.cancel(); prebufferManager.cancel(); exoPlayer.release() }
 }

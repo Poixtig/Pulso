@@ -1,4 +1,5 @@
 package com.poixtig.pulso.ui.drawer
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
@@ -120,7 +121,8 @@ fun PulsoCommentDrawer(
                 val targetReply = th.replies[pendingExpandPrevCount]
                 val rowIdx = flatRows.indexOfFirst { it is PulsoCommentRow.SubReply && it.reply.cid == targetReply.cid }
                 if (rowIdx >= 0) {
-                    runCatching { listState.scrollToItem(rowIdx) }
+                    val alreadyVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == rowIdx }
+                    if (!alreadyVisible) runCatching { listState.animateScrollToItem((rowIdx - 1).coerceAtLeast(0)) }
                     delay(50)
                     val ok = runCatching { subReplyFocusMap[targetReply.cid]?.requestFocus() }.isSuccess && subReplyFocusMap[targetReply.cid] != null
                     if (!ok) {
@@ -342,7 +344,7 @@ fun PulsoCommentDrawer(
                 ImageRequest.Builder(ctx).data(imgUrl).size(1280, 1280).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
             }
             Box(
-                Modifier.fillMaxSize().background(Color(0xEB0A0B0F))
+                Modifier.fillMaxSize().padding(top = 12.dp, bottom = 12.dp, end = 12.dp).pulsoTvOsGlass(RoundedCornerShape(24.dp))
                     .focusRequester(lbFocus).focusable()
                     .onPreviewKeyEvent { ev ->
                         if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {

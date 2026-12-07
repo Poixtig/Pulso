@@ -1,4 +1,5 @@
 package com.poixtig.pulso.ui.drawer
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -126,8 +127,7 @@ fun PulsoSettingsDrawer(
             modifier = Modifier.align(Alignment.CenterEnd)
                 .padding(top = 24.dp, bottom = 24.dp, end = 32.dp)
                 .fillMaxHeight().width(720.dp)
-                .background(pal.panelBg, RoundedCornerShape(24.dp))
-                .border(1.dp, pal.border, RoundedCornerShape(24.dp))
+                .pulsoTvOsGlass(RoundedCornerShape(24.dp))
         ) {
             Column(
                 modifier = Modifier.width(268.dp).fillMaxHeight()

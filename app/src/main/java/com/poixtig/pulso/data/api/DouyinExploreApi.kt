@@ -368,7 +368,7 @@ object DouyinExploreApi {
                 commonPairs(webid, msToken, verifyFp).apply {
                     add("mix_id" to mixId)
                     add("cursor" to cursor.toString())
-                    add("count" to "20")
+                    add("count" to "30")
                 }
             },
             referer = "${DouyinEndpoints.baseOrigin()}/collection/$mixId",
@@ -746,7 +746,7 @@ object DouyinExploreApi {
                 add("from_group_id" to "")
                 if (sortType > 0) add("sort_type" to sortType.toString())
                 add("offset" to offset.toString())
-                add("count" to "20")
+                add("count" to "30")
             }
             val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
             else DouyinWebSign.signUnprotectedUrl(path, pairs)
@@ -788,9 +788,28 @@ object DouyinExploreApi {
         }
 
         try {
-            queryOnce(tab)?.let { return@withContext it }
-            if (tab == "video") {
-                queryOnce("general")?.let { return@withContext it }
+            val primary = queryOnce(tab)
+            val altTab = if (tab == "video") "general" else "video"
+            if (primary != null && primary.items.size >= 16) {
+                return@withContext primary.copy(hasMore = true)
+            }
+            // Merge complementary Douyin search channel to match native result richness
+            val secondary = queryOnce(altTab)
+            val merged = LinkedHashMap<String, VideoItem>()
+            primary?.items?.forEach { merged[it.awemeId] = it }
+            secondary?.items?.forEach { merged.putIfAbsent(it.awemeId, it) }
+            if (merged.isNotEmpty()) {
+                val nextCur = maxOf(
+                    primary?.nextCursor ?: 0L,
+                    secondary?.nextCursor ?: 0L,
+                    (offset + merged.size).toLong()
+                )
+                return@withContext ExplorePageResult(
+                    items = merged.values.toList(),
+                    nextCursor = nextCur,
+                    hasMore = (primary?.hasMore == true) || (secondary?.hasMore == true) || merged.size >= 8,
+                    errorHint = null
+                )
             }
             ExplorePageResult(emptyList(), errorHint = "未找到相关视频或触发风控，请重试或登录后搜索")
         } catch (e: CancellationException) {

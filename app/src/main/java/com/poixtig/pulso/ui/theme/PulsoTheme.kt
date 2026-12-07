@@ -1,4 +1,8 @@
 package com.poixtig.pulso.ui.theme
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
@@ -139,4 +143,30 @@ fun PulsoTheme(mode: PulsoThemeMode = PulsoThemeMode.DARK, content: @Composable 
     CompositionLocalProvider(LocalPulsoPalette provides palette) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
+}
+
+
+fun androidx.compose.ui.Modifier.pulsoTvOsGlass(
+    shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+    focused: Boolean = false
+): androidx.compose.ui.Modifier {
+    val bg = androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(
+            androidx.compose.ui.graphics.Color(0xDE1B202C),
+            androidx.compose.ui.graphics.Color(0xEE0D1017)
+        )
+    )
+    val rim = if (focused) {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(androidx.compose.ui.graphics.Color(0xF0FFFFFF), androidx.compose.ui.graphics.Color(0x88FFFFFF))
+        )
+    } else {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(androidx.compose.ui.graphics.Color(0x42FFFFFF), androidx.compose.ui.graphics.Color(0x12FFFFFF))
+        )
+    }
+    return this
+        .clip(shape)
+        .background(bg, shape)
+        .border(if (focused) 1.5.dp else 1.dp, rim, shape)
 }

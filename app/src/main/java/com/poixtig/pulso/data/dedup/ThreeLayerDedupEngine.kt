@@ -102,7 +102,7 @@ class ThreeLayerDedupEngine(
         val maxAttempts = if (settings.landscapeOnly) 3 else 2
         val timeBudgetMs = if (settings.landscapeOnly) 18_000L else 14_000L
         val startMs = System.currentTimeMillis()
-        val targetMin = if (channel == FeedChannel.RECOMMEND) 3 else 3
+        val targetMin = if (channel == FeedChannel.RECOMMEND) 1 else 2
 
         while (collected.size < targetMin && attempts < maxAttempts && (System.currentTimeMillis() - startMs) < timeBudgetMs) {
             if (attempts > 0) delay(350L)
