@@ -1,6 +1,7 @@
 package com.poixtig.pulso.ui.theme
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 
@@ -146,27 +147,56 @@ fun PulsoTheme(mode: PulsoThemeMode = PulsoThemeMode.DARK, content: @Composable 
 }
 
 
+val LocalPulsoGlassMode = androidx.compose.runtime.compositionLocalOf {
+    com.poixtig.pulso.data.prefs.LiquidGlassMode.BALANCED
+}
+
+@androidx.compose.runtime.Composable
 fun androidx.compose.ui.Modifier.pulsoTvOsGlass(
     shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
     focused: Boolean = false
 ): androidx.compose.ui.Modifier {
+    val mode = LocalPulsoGlassMode.current
     val bg = androidx.compose.ui.graphics.Brush.verticalGradient(
         listOf(
-            androidx.compose.ui.graphics.Color(0xDE1B202C),
-            androidx.compose.ui.graphics.Color(0xEE0D1017)
+            androidx.compose.ui.graphics.Color(0xFF141927).copy(alpha = mode.alphaTop),
+            androidx.compose.ui.graphics.Color(0xFF0A0D16).copy(alpha = mode.alphaBottom)
         )
     )
     val rim = if (focused) {
-        androidx.compose.ui.graphics.Brush.verticalGradient(
-            listOf(androidx.compose.ui.graphics.Color(0xF0FFFFFF), androidx.compose.ui.graphics.Color(0x88FFFFFF))
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = listOf(
+                androidx.compose.ui.graphics.Color(0xF2FFFFFF),
+                androidx.compose.ui.graphics.Color(0x55FFFFFF),
+                androidx.compose.ui.graphics.Color(0xB8FFFFFF)
+            )
         )
     } else {
-        androidx.compose.ui.graphics.Brush.verticalGradient(
-            listOf(androidx.compose.ui.graphics.Color(0x42FFFFFF), androidx.compose.ui.graphics.Color(0x12FFFFFF))
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = listOf(
+                androidx.compose.ui.graphics.Color.White.copy(alpha = mode.rimAlpha),
+                androidx.compose.ui.graphics.Color(0x16FFFFFF),
+                androidx.compose.ui.graphics.Color.White.copy(alpha = mode.rimAlpha * 0.52f)
+            )
         )
     }
     return this
         .clip(shape)
         .background(bg, shape)
+        .then(
+            androidx.compose.ui.Modifier.drawWithCache {
+                val topSheen = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colors = listOf(
+                        androidx.compose.ui.graphics.Color.White.copy(alpha = if (focused) 0.16f else 0.10f),
+                        androidx.compose.ui.graphics.Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = (size.height * 0.18f).coerceAtLeast(14f)
+                )
+                onDrawBehind {
+                    drawRect(brush = topSheen)
+                }
+            }
+        )
         .border(if (focused) 1.5.dp else 1.dp, rim, shape)
 }

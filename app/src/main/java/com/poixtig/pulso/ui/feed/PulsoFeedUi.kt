@@ -108,6 +108,7 @@ import com.poixtig.pulso.data.prefs.VideoQualityPref
 import com.poixtig.pulso.ui.icons.PlayVectorIcon
 import com.poixtig.pulso.ui.icons.SeekDirectionVectorIcon
 import com.poixtig.pulso.ui.theme.PulsoColors
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1381,6 +1382,14 @@ class FeedViewModel(
         }
     }
 
+    fun stepLiquidGlassMode(delta: Int) {
+        val all = com.poixtig.pulso.data.prefs.LiquidGlassMode.entries
+        val curIdx = all.indexOf(preferences.settings.value.liquidGlassMode).coerceAtLeast(0)
+        val next = all[(curIdx + delta + all.size) % all.size]
+        preferences.update { it.copy(liquidGlassMode = next) }
+        showToast("液态玻璃质感：${next.label}")
+    }
+
     fun cyclePlaybackSpeed() {
         val list = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
         val cur = preferences.settings.value.playbackSpeed
@@ -1506,6 +1515,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val diagnostic by viewModel.diagnostic.collectAsState()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val focusReq = remember { FocusRequester() }
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.poixtig.pulso.ui.theme.LocalPulsoGlassMode provides settings.liquidGlassMode
+    ) {
     BackHandler(enabled = true) {
         when {
             screenState.dlnaCastActive -> viewModel.exitDlnaCast()
@@ -1616,15 +1628,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         rightHoldJob?.cancel()
                         rightHoldJob = null
                         if (!rightSeeking) {
-                            val now = System.currentTimeMillis()
-                            if (lastRightTapMs > 0L && (now - lastRightTapMs) in 40L..600L) {
-                                lastRightTapMs = 0L
-                                viewModel.toggleDanmaku()
-                            } else {
-                                lastRightTapMs = now
-                            }
-                        } else {
-                            lastRightTapMs = 0L
+                            viewModel.seekStep(true, 0)
                         }
                         rightSeeking = false
                         return@onPreviewKeyEvent true
@@ -1653,17 +1657,15 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     return@onPreviewKeyEvent viewModel.handleBackPress()
                 }
                 if (code == KeyEvent.KEYCODE_MENU) {
-                    if (screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.dlnaCastActive) return@onPreviewKeyEvent false
-                    if (screenState.drawerOpen) { viewModel.closeDrawer(); return@onPreviewKeyEvent true }
-                    if (!hasModalOverlay && cur != null && playerState.errorMessage == null && screenState.feedError == null) {
-                        if (screenState.isUserPaused) {
-                            viewModel.togglePlayPause()
-                        } else {
-                            menuQuickBarVisible = !menuQuickBarVisible
-                        }
+                    if (screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.jingxuanOpen || screenState.dlnaCastActive) return@onPreviewKeyEvent false
+                    if (screenState.drawerOpen) {
+                        viewModel.closeDrawer()
+                        runCatching { focusReq.requestFocus() }
                         return@onPreviewKeyEvent true
                     }
-                    return@onPreviewKeyEvent false
+                    menuQuickBarVisible = false
+                    viewModel.openDrawer()
+                    return@onPreviewKeyEvent true
                 }
                 if (hasModalOverlay) return@onPreviewKeyEvent false
                 if (isPausedQuickBar) {
@@ -2090,26 +2092,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 Text("原生投屏中 · ${screenState.dlnaCastTitle.take(24)} · 按返回退出", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
-        if (!hasModalOverlay && !screenState.dlnaCastActive && !cleanScreenMode && (isPortraitVideo || screenState.hudVisible || isPausedQuickBar)) {
-            var topSearchFocused by remember { mutableStateOf(false) }
-            Box(
-                Modifier.align(Alignment.TopEnd)
-                    .padding(top = 30.dp, end = 34.dp)
-                    .size(40.dp)
-                    .background(if (topSearchFocused) PulsoColors.ItemFocused else Color(0x881B1C24), CircleShape)
-                    .border(if (topSearchFocused) 1.5.dp else 1.dp, if (topSearchFocused) PulsoColors.BorderFocused else PulsoColors.BorderHairline, CircleShape)
-                    .onFocusChanged { topSearchFocused = it.isFocused }
-                    .focusable()
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                            viewModel.openSearchScreen(); true
-                        } else false
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                SearchVectorIcon(Color.White, 19.dp)
-            }
-        }
+
         // Share QR Dialog (scan with phone to open/share original Douyin video)
         shareDialogItem?.let { sv ->
             val shareUrl = "https://www.douyin.com/video/${sv.awemeId}"
@@ -2144,12 +2127,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-        // Top-left Rounded-Square Channel Switcher (红点选中态，与底部胶囊按钮视觉区隔)
+        // Unified iOS 27 Liquid Glass Top Navigation Capsule (推荐 · 关注 · 精选 | 搜索)
         AnimatedVisibility(
             visible = isPausedQuickBar && !screenState.dlnaCastActive && cur != null,
             enter = fadeIn(tween(160)) + slideInVertically(animationSpec = spring(0.86f, 440f)) { -it / 2 },
             exit = fadeOut(tween(120)) + slideOutVertically(animationSpec = tween(130)) { -it / 2 },
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 28.dp)
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 26.dp)
         ) {
             val downToBarMod = Modifier.onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -2157,12 +2140,17 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 } else false
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .pulsoTvOsGlass(RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ChannelSquareTab("推荐", selected = (settings.activeChannel == FeedChannel.RECOMMEND), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.RECOMMEND) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.RECOMMEND) }
                 ChannelSquareTab("关注", selected = (settings.activeChannel == FeedChannel.FOLLOW), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FOLLOW) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.FOLLOW) }
                 ChannelSquareTab("精选", selected = (settings.activeChannel == FeedChannel.FEATURED || screenState.jingxuanOpen), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FEATURED) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; jingxuanState.activeChannel = FeedChannel.FEATURED; viewModel.openJingxuanScreen() }
+                Box(Modifier.width(1.dp).height(18.dp).background(Color(0x33FFFFFF)))
+                ChannelSquareTab("搜索", selected = false, modifier = downToBarMod.focusRequester(searchBtnFocus)) { menuQuickBarVisible = false; viewModel.openSearchScreen() }
             }
         }
         // Unified Bottom Pause / Menu Quick Control Bar with HyperOS 4 spring transition
@@ -2207,7 +2195,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onSettings = { menuQuickBarVisible = false; viewModel.openDrawer() },
                 onCancelTemp2x = { viewModel.toggleTempDoubleSpeed() },
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
-                onCycleAutoplay = { viewModel.stepAutoplayMode(1) },
+                onCycleAutoplay = { viewModel.cyclePlaybackSpeed() },
                 onFocusUpToChannels = { runCatching { topChannelFocus.requestFocus() } },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -2336,6 +2324,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 Text(msg, color = PulsoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
+    }
     }
 }
 
@@ -2494,10 +2483,14 @@ private fun QuickPauseActionBar(
     val frac = (livePosMs.toFloat() / rawDur.coerceAtLeast(1L)).coerceIn(0f, 1f)
     LaunchedEffect(Unit) { delay(50); runCatching { resumeFocus.requestFocus() } }
 
+    Box(
+        modifier = modifier.padding(start = 36.dp, end = 36.dp, bottom = 22.dp)
+    ) {
     Column(
-        modifier = modifier
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0C12), Color(0xF50A0C12))))
-            .padding(start = 40.dp, end = 40.dp, top = 42.dp, bottom = 22.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pulsoTvOsGlass(RoundedCornerShape(24.dp))
+            .padding(horizontal = 24.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Brio-style Work Details Header (Avatar + Author + Time + Tags + Description)
@@ -2599,13 +2592,11 @@ private fun QuickPauseActionBar(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (isTempDoubleSpeed) QuickBarChip("恢复 1.0x", primary = false, modifier = Modifier, onClick = onCancelTemp2x)
-                // Duplicate search button removed (keep top-right standalone magnifying glass icon)
-                QuickBarChip(if (cleanScreenMode) "清屏：开" else "清屏", primary = cleanScreenMode, modifier = Modifier, onClick = onToggleCleanScreen)
-                QuickBarChip(if (danmakuEnabled) "弹幕：开" else "弹幕：关", primary = false, modifier = Modifier, onClick = onToggleDanmaku)
-                if (showAutoplayDirection) QuickBarChip("连播：$autoplayShortLabel", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
-                QuickBarChip("设置", primary = false, modifier = Modifier, onClick = onSettings)
+                QuickBarChip("倍速 ${playbackSpeed}x", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
+                QuickBarChip("更多设置", primary = false, modifier = Modifier, onClick = onSettings)
             }
         }
+    }
     }
 }
 
@@ -2615,22 +2606,22 @@ private fun ChannelSquareTab(label: String, selected: Boolean, modifier: Modifie
     var f by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (f) 1.05f else 1f, spring(0.78f, Spring.StiffnessMediumLow), label = "ch_sq_sc")
     val bg = when {
-        f -> Color(0x45FFFFFF)
-        selected -> Color(0xCC1B1F29)
-        else -> Color(0xA613161E)
+        f -> Color.White
+        selected -> Color(0xFFFE2C55)
+        else -> Color(0x1EFFFFFF)
     }
     val borderColor = when {
         f -> Color.White
-        selected -> Color(0x66FE2C55)
-        else -> Color(0x2EFFFFFF)
+        selected -> Color(0x88FFFFFF)
+        else -> Color(0x24FFFFFF)
     }
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .onFocusChanged { f = it.isFocused }
             .focusable()
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(if (f) 2.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
+            .background(bg, RoundedCornerShape(999.dp))
+            .border(if (f) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(999.dp))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }

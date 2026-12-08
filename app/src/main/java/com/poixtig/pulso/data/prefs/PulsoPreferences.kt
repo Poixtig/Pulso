@@ -23,6 +23,13 @@ enum class VideoCodecPref(val key: String, val label: String) {
     companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: AUTO }
 }
 
+enum class LiquidGlassMode(val key: String, val label: String, val alphaTop: Float, val alphaBottom: Float, val rimAlpha: Float) {
+    CLEAR("clear", "通透", 0.68f, 0.78f, 0.52f),
+    BALANCED("balanced", "均衡", 0.80f, 0.89f, 0.44f),
+    DEEP("deep", "深邃", 0.90f, 0.96f, 0.34f);
+    companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: BALANCED }
+}
+
 enum class AutoplayMode(val key: String, val label: String, val shortLabel: String) {
     DOWN("down", "向下连播（顺着看）", "向下"),
     UP("up", "向上连播（往新追更）", "向上"),
@@ -66,6 +73,7 @@ data class PulsoSettings(
     val danmakuOffsetMs: Int = 0,
     val showDetailsOnSwitch: Boolean = false,
     val themeMode: PulsoThemeMode = PulsoThemeMode.DARK,
+    val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.BALANCED,
     val dlnaCastEnabled: Boolean = true
 ) {
     val hasUserCookie: Boolean get() = cookie.isNotBlank()
@@ -118,6 +126,7 @@ class PulsoPreferences(context: Context) {
             danmakuOffsetMs = prefs.getInt("danmaku_offset_ms", 0).coerceIn(-3000, 3000),
             showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false),
             themeMode = PulsoThemeMode.fromKey(prefs.getString("theme_mode", PulsoThemeMode.DARK.key)),
+            liquidGlassMode = LiquidGlassMode.fromKey(prefs.getString("liquid_glass_mode", LiquidGlassMode.BALANCED.key)),
             dlnaCastEnabled = prefs.getBoolean("dlna_cast_enabled", true)
         )
     }
@@ -137,7 +146,7 @@ class PulsoPreferences(context: Context) {
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
             .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled).putBoolean("sync_cloud_history", u.syncCloudHistory).putBoolean("show_player_stats", u.showPlayerStats)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
-            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("theme_mode", u.themeMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
+            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("theme_mode", u.themeMode.key).putString("liquid_glass_mode", u.liquidGlassMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
             .apply()
     }
 }

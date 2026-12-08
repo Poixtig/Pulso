@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.0",
-  "versionCode": 63,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.0 正式版：保留抖音秒播推荐流，新增 4 列毛玻璃「精选」频道网格（完整返回焦距还原与防抖加载）、三栏零折返 TV 搜索（十字轮盘九宫格 + 首字母词库 + 手机微信扫码直达）、以及全链路按键防穿透与状态机加固。"
+  "versionName": "1.1.0",
+  "versionCode": 64,
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.0/Pulso-v1.1.0-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.0/Pulso-v1.1.0-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.1.0：全面升级 iOS 27 液态玻璃质感（支持通透/均衡/深邃 3 档实时调节）、菜单键一键直达贴边液态玻璃设置中心（废除二级锁定返回，报错态亦可呼出）、顶栏胶囊合并搜索消除焦点死角、底部播控坞精简为 5 颗高频动作并支持一键切倍速。"
 }

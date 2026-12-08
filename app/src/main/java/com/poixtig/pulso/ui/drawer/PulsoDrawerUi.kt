@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -73,7 +74,7 @@ private var lastDrawerCategory: DrawerCategory = DrawerCategory.PLAYBACK
 enum class DrawerCategory(val id: String, val title: String) {
     ACCOUNT("account", "账号与登录"),
     PLAYBACK("playback", "播放与画质"),
-    DISPLAY("display", "界面与弹幕"),
+    DISPLAY("display", "液态玻璃与弹幕"),
     STORAGE("storage", "缓存与去重"),
     DIAGNOSTICS("diag", "更新与关于")
 }
@@ -101,44 +102,36 @@ fun PulsoSettingsDrawer(
     val context = LocalContext.current
     val pal = LocalPulsoPalette.current
     var activeCategory by remember { mutableStateOf(lastDrawerCategory) }
-    var inSubpage by remember { mutableStateOf(false) }
     val catFocusRequesters = remember { DrawerCategory.entries.associateWith { FocusRequester() } }
     val subpageFirstFocus = remember { FocusRequester() }
 
-    BackHandler(enabled = true) {
-        if (inSubpage) inSubpage = false else viewModel.closeDrawer()
-    }
+    BackHandler(enabled = true) { viewModel.closeDrawer() }
 
     LaunchedEffect(Unit) { runCatching { catFocusRequesters[activeCategory]?.requestFocus() } }
-    LaunchedEffect(inSubpage, activeCategory) {
-        if (inSubpage) runCatching { subpageFirstFocus.requestFocus() }
-        else runCatching { catFocusRequesters[activeCategory]?.requestFocus() }
-    }
 
     Box(
-        modifier = modifier.fillMaxSize().background(Color(0x88080A0F))
+        modifier = modifier.fillMaxSize().background(Color(0x8807090F))
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
-                    if (inSubpage) { inSubpage = false; true } else { viewModel.closeDrawer(); true }
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU)) {
+                    viewModel.closeDrawer(); true
                 } else false
             }
     ) {
         Row(
             modifier = Modifier.align(Alignment.CenterEnd)
-                .padding(top = 24.dp, bottom = 24.dp, end = 32.dp)
-                .fillMaxHeight().width(720.dp)
-                .pulsoTvOsGlass(RoundedCornerShape(24.dp))
+                .fillMaxHeight().width(740.dp)
+                .pulsoTvOsGlass(RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp))
         ) {
             Column(
-                modifier = Modifier.width(268.dp).fillMaxHeight()
-                    .background(pal.panelSidebar, RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
+                modifier = Modifier.width(260.dp).fillMaxHeight()
+                    .background(Color(0x33080B12), RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp))
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 18.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
-                        Text("Pulso · 抖音 TV", color = pal.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Pulso", color = pal.textPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                         Text(diagnostic.cookieHealth.label, color = pal.textMuted, fontSize = 11.sp)
                     }
                     var sf by remember { mutableStateOf(false) }
@@ -161,24 +154,26 @@ fun PulsoSettingsDrawer(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelPill("推荐", settings.activeChannel == FeedChannel.RECOMMEND, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.RECOMMEND) }
                     ChannelPill("关注", settings.activeChannel == FeedChannel.FOLLOW, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.FOLLOW) }
-                    ChannelPill("精选", settings.activeChannel == FeedChannel.FEATURED, Modifier.weight(1f)) { viewModel.switchChannel(FeedChannel.FEATURED) }
+                    ChannelPill("精选", settings.activeChannel == FeedChannel.FEATURED || screenState.jingxuanOpen, Modifier.weight(1f)) { viewModel.openJingxuanScreen() }
                 }
                 DrawerRow("刷新当前推荐流", "#${diagnostic.refreshIndex}") { viewModel.manualRefreshPool() }
                 DrawerCategory.entries.forEach { cat ->
                     val subtitle = when (cat) {
                         DrawerCategory.ACCOUNT -> if (settings.cachedNickname.isNotBlank()) "@${settings.cachedNickname}" else if (settings.hasUserCookie) "待校验" else "访客态"
                         DrawerCategory.PLAYBACK -> "${settings.playbackSpeed}x · ${settings.qualityPref.label}"
-                        DrawerCategory.DISPLAY -> if (settings.danmakuEnabled) "弹幕已开" else "清屏沉浸"
+                        DrawerCategory.DISPLAY -> "玻璃·${settings.liquidGlassMode.label} · ${if (settings.danmakuEnabled) "弹幕开" else "清屏"}"
                         DrawerCategory.STORAGE -> "已看 ${screenState.watchedRecordCount} 条"
                         DrawerCategory.DIAGNOSTICS -> "v${BuildConfig.VERSION_NAME}"
                     }
                     CategoryNavItem(
                         category = cat, subtitle = subtitle, selected = activeCategory == cat,
                         modifier = Modifier.focusRequester(catFocusRequesters[cat]!!)
-                            .onFocusChanged { if (it.isFocused) { activeCategory = cat; lastDrawerCategory = cat; inSubpage = false } }
+                            .onFocusChanged { if (it.isFocused) { activeCategory = cat; lastDrawerCategory = cat } }
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                    activeCategory = cat; lastDrawerCategory = cat; inSubpage = true; true
+                                    activeCategory = cat; lastDrawerCategory = cat
+                                    runCatching { subpageFirstFocus.requestFocus() }
+                                    true
                                 } else false
                             }
                     )
@@ -189,13 +184,16 @@ fun PulsoSettingsDrawer(
                 modifier = Modifier.weight(1f).fillMaxHeight()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 26.dp, vertical = 24.dp)
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { inSubpage = false; true } else false
+                    .onKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                            runCatching { catFocusRequesters[activeCategory]?.requestFocus() }
+                            true
+                        } else false
                     },
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(activeCategory.title, color = pal.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                Text("按左键或返回键回到左侧分类", color = pal.textMuted, fontSize = 13.sp)
+                Text("左右键调节选项 · 返回键或菜单键一键关闭", color = pal.textMuted, fontSize = 12.5.sp)
                 Spacer(Modifier.height(2.dp))
                 when (activeCategory) {
                     DrawerCategory.ACCOUNT -> {
@@ -233,8 +231,10 @@ fun PulsoSettingsDrawer(
                         DrawerRow("原生投屏接收 (DLNA)", if (settings.dlnaCastEnabled) screenState.dlnaStatusText.ifBlank { "已开启" } else "已关闭") { viewModel.toggleDlnaCast() }
                     }
                     DrawerCategory.DISPLAY -> {
+                        SubSectionTitle("iOS 27 液态玻璃质感（实时生效）")
+                        DrawerRow("液态玻璃通透度", "‹ ${settings.liquidGlassMode.label} ›", modifier = Modifier.focusRequester(subpageFirstFocus), onStepLeft = { viewModel.stepLiquidGlassMode(-1) }, onStepRight = { viewModel.stepLiquidGlassMode(1) }) { viewModel.stepLiquidGlassMode(1) }
                         SubSectionTitle("弹幕设置（支持左右键快捷调节）")
-                        DrawerRow("视频弹幕开关", if (settings.danmakuEnabled) "已开启" else "关闭", modifier = Modifier.focusRequester(subpageFirstFocus), onStepLeft = { viewModel.toggleDanmaku() }, onStepRight = { viewModel.toggleDanmaku() }) { viewModel.toggleDanmaku() }
+                        DrawerRow("视频弹幕开关", if (settings.danmakuEnabled) "已开启" else "关闭", onStepLeft = { viewModel.toggleDanmaku() }, onStepRight = { viewModel.toggleDanmaku() }) { viewModel.toggleDanmaku() }
                         DrawerRow("过滤重复弹幕", if (settings.danmakuDedupEnabled) "开启" else "关闭", onStepLeft = { viewModel.toggleDanmakuDedup() }, onStepRight = { viewModel.toggleDanmakuDedup() }) { viewModel.toggleDanmakuDedup() }
                         if (settings.danmakuDedupEnabled) {
                             DrawerRow("合并重复弹幕计数", if (settings.danmakuMergeCount) "开启（显示 ×N）" else "关闭（仅留首条）", onStepLeft = { viewModel.toggleDanmakuMergeCount() }, onStepRight = { viewModel.toggleDanmakuMergeCount() }) { viewModel.toggleDanmakuMergeCount() }
