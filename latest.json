@@ -1,7 +1,7 @@
 {
-  "versionName": "1.1.0",
-  "versionCode": 68,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.0/Pulso-v1.1.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.0/Pulso-v1.1.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.1.0 重磅体验修复版：1) 彻底修复切后台回前台黑屏死锁与按键失灵（STATE_IDLE 自愈 + Surface 就绪延迟）及跨线程 setRepeatMode 崩溃；2) 修复单条 403 误触发全队列刷新顶掉当前视频的问题；3) 砍掉 2.2MB 后台偷跑预加载并优化 4s/14s 缓冲与预载让路，彻底告别播一下卡一下；4) 评论区随视频播完自动同步刷新，并仿照 Onda 新增二级回复精准回焦与长评滚动阅读器；5) 全屏播放极简瘦身，暂停栏新增可滚动「完整简介」弹窗并取消易误触组合键；6) 新增 5 档缓存上限（64/128/256推荐/512MB/无限制）与自动 LRU 裁剪。"
+  "versionName": "1.1.1",
+  "versionCode": 69,
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.1/Pulso-v1.1.1-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.1/Pulso-v1.1.1-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.1.1 Apple tvOS 极简美学与动效升级：1) 全面去盒子化：暂停操控层改为无边框深黑柔光渐变，去掉顶部外层套娃胶囊与按钮白边；2) 恢复视频开播前 4 秒右侧无框线性点赞/评论/收藏/分享数据；3) 菜单/设置页重构为居中 80%×84% 深炭黑卡片，彻底解决右侧文字裁切与透底问题，MENU 键改为呼出轻量操控栏；4) 全局升级 tvOS 丝滑雪滑动画（视频切换淡入、暂停画面微缩呼吸感、评论区滑入与视频区平滑左移、设置弹窗弹性缩放）；5) 403 跳过 web-prime 死链，单条恢复耗时从 10 秒压至 1 秒内。"
 }

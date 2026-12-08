@@ -1785,8 +1785,14 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         runCatching { focusReq.requestFocus() }
                         return@onPreviewKeyEvent true
                     }
-                    menuQuickBarVisible = false
-                    viewModel.openDrawer()
+                    if (isPausedQuickBar) {
+                        menuQuickBarVisible = false
+                        if (screenState.isUserPaused) viewModel.togglePlayPause()
+                        runCatching { focusReq.requestFocus() }
+                    } else {
+                        menuQuickBarVisible = true
+                        menuQuickBarTouchNonce++
+                    }
                     return@onPreviewKeyEvent true
                 }
                 if (hasModalOverlay) return@onPreviewKeyEvent false
@@ -1865,7 +1871,22 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     ) {
         val ratio = (if (playerState.videoHeight > 0) playerState.videoWidth.toFloat() / playerState.videoHeight else 9f / 16f).coerceIn(0.42f, 2.4f)
         val isPortraitVideo = ratio < 1.15f
-        val commentRightShift = if (screenState.commentDrawerOpen) 380.dp else 0.dp
+        val commentRightShift by animateDpAsState(
+            targetValue = if (screenState.commentDrawerOpen) 380.dp else 0.dp,
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+            label = "tvos_comment_shift"
+        )
+        val pauseVideoScale by animateFloatAsState(
+            targetValue = if (isPausedQuickBar) 0.985f else 1.0f,
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 320f),
+            label = "tvos_pause_scale"
+        )
+        var showIntroStats by remember(cur?.awemeId) { mutableStateOf(true) }
+        LaunchedEffect(cur?.awemeId) {
+            showIntroStats = true
+            delay(4_200L)
+            showIntroStats = false
+        }
 
         // Pure Douyin Default Dark Backdrop (#161823) — ZERO stretched cover background!
         val bgCoverUrl = cur?.coverUrl.orEmpty()
@@ -1884,7 +1905,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             imageSlideIndex = (imageSlideIndex + 1) % item.imageUrls.size
         }
 
-        Box(Modifier.fillMaxSize().padding(end = commentRightShift)) {
+        Box(Modifier.fillMaxSize().padding(end = commentRightShift).graphicsLayer(scaleX = pauseVideoScale, scaleY = pauseVideoScale)) {
             val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
                 else Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
             Box(surfaceMod.focusRequester(focusReq).focusable()) {
@@ -1927,11 +1948,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         }
                     }
                 }
-                // Zero-black-flash cover curtain while waiting for first video frame!
+                // Zero-black-flash cover curtain with smooth tvOS crossfade on video switch!
                 AnimatedVisibility(
                     visible = cur?.isImagePost != true && !playerState.firstFrameRendered && bgCoverUrl.isNotBlank(),
-                    enter = fadeIn(tween(60)),
-                    exit = fadeOut(tween(130)),
+                    enter = fadeIn(tween(140)),
+                    exit = fadeOut(tween(240)),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     val coverReq = remember(bgCoverUrl) {
@@ -2078,7 +2099,33 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             com.poixtig.pulso.data.prefs.DetailDisplayMode.ALWAYS_SHOW -> true
             com.poixtig.pulso.data.prefs.DetailDisplayMode.AUTO_HIDE -> (isPortraitVideo || screenState.hudVisible || showLandscapeLoadingOrSeek)
         }
-        AnimatedVisibility(visible = !cleanScreenMode && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && allowDetailsByMode && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        // First-4s frameless right-side interaction stats (Like / Comment / Collect / Share, non-focusable)
+        AnimatedVisibility(
+            visible = showIntroStats && !cleanScreenMode && settings.detailDisplayMode != com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN && !hasModalOverlay && !isPausedQuickBar && !screenState.dlnaCastActive && cur != null,
+            enter = fadeIn(tween(260)) + slideInHorizontally(spring(0.86f, 360f)) { it / 3 },
+            exit = fadeOut(tween(380)) + slideOutHorizontally(tween(320)) { it / 3 },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 72.dp)
+        ) {
+            val statsItem = cur ?: return@AnimatedVisibility
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                FramelessStatItem(label = formatCount(statsItem.likeCount)) {
+                    HeartVectorIcon(if (statsItem.isLiked) Color(0xFFFE2C55) else Color(0xE8FFFFFF), 24.dp, filled = statsItem.isLiked)
+                }
+                FramelessStatItem(label = formatCount(statsItem.commentCount)) {
+                    CommentVectorIcon(Color(0xE8FFFFFF), 24.dp)
+                }
+                FramelessStatItem(label = formatCount(statsItem.collectCount)) {
+                    StarVectorIcon(if (statsItem.isCollected) Color(0xFFFFD046) else Color(0xE8FFFFFF), 24.dp, filled = statsItem.isCollected)
+                }
+                FramelessStatItem(label = formatCount(statsItem.shareCount)) {
+                    ShareVectorIcon(Color(0xE8FFFFFF), 24.dp)
+                }
+            }
+        }
+        AnimatedVisibility(visible = !cleanScreenMode && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && allowDetailsByMode && !isPausedQuickBar && cur != null, enter = fadeIn(tween(240)), exit = fadeOut(tween(260)), modifier = Modifier.fillMaxSize()) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
                 if (!isPortraitVideo) {
@@ -2303,12 +2350,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-        // Unified iOS 27 Liquid Glass Top Navigation Capsule (推荐 · 关注 · 精选 | 搜索)
+        // Apple tvOS Frameless Top Channel Bar (zero outer box cage!)
         AnimatedVisibility(
             visible = isPausedQuickBar && !screenState.dlnaCastActive && cur != null,
-            enter = fadeIn(tween(160)) + slideInVertically(animationSpec = spring(0.86f, 440f)) { -it / 2 },
-            exit = fadeOut(tween(120)) + slideOutVertically(animationSpec = tween(130)) { -it / 2 },
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 26.dp)
+            enter = fadeIn(tween(220)) + slideInVertically(animationSpec = spring(0.86f, 360f)) { -it / 2 },
+            exit = fadeOut(tween(180)) + slideOutVertically(animationSpec = tween(180)) { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
         ) {
             val downToBarMod = Modifier.onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -2317,9 +2364,10 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
             Row(
                 modifier = Modifier
-                    .pulsoTvOsGlass(RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color(0xB8080A0E), Color.Transparent)))
+                    .padding(start = 44.dp, end = 44.dp, top = 26.dp, bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ChannelSquareTab("推荐", selected = (settings.activeChannel == FeedChannel.RECOMMEND), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.RECOMMEND) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.RECOMMEND) }
@@ -2329,11 +2377,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 ChannelSquareTab("搜索", selected = false, modifier = downToBarMod.focusRequester(searchBtnFocus)) { menuQuickBarVisible = false; viewModel.openSearchScreen() }
             }
         }
-        // Unified Bottom Pause / Menu Quick Control Bar with HyperOS 4 spring transition
+        // Apple tvOS Frameless Bottom Scrim Control Bar
         AnimatedVisibility(
             visible = isPausedQuickBar && !screenState.dlnaCastActive && cur != null,
-            enter = fadeIn(tween(160)) + slideInVertically(animationSpec = spring(0.86f, 440f)) { it / 2 },
-            exit = fadeOut(tween(120)) + slideOutVertically(animationSpec = tween(130)) { it / 2 },
+            enter = fadeIn(tween(220)) + slideInVertically(animationSpec = spring(0.88f, 360f)) { it / 3 },
+            exit = fadeOut(tween(180)) + slideOutVertically(animationSpec = tween(180)) { it / 3 },
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
         ) {
             val activeCur = cur ?: return@AnimatedVisibility
@@ -2437,11 +2485,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-        // HyperOS 4 style interruptible spring transition for Comment Drawer
+        // Apple tvOS silky slide + fade transition for Comment Drawer
         AnimatedVisibility(
             visible = screenState.commentDrawerOpen,
-            enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = spring(0.88f, 460f)) { it / 2 } + scaleIn(initialScale = 0.96f, animationSpec = spring(0.88f, 460f)),
-            exit = fadeOut(tween(140)) + slideOutHorizontally(animationSpec = tween(150)) { it / 2 } + scaleOut(targetScale = 0.97f, animationSpec = tween(150)),
+            enter = fadeIn(tween(240)) + slideInHorizontally(animationSpec = spring(0.86f, 340f)) { it },
+            exit = fadeOut(tween(180)) + slideOutHorizontally(animationSpec = tween(220)) { it },
             modifier = Modifier.fillMaxSize()
         ) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
@@ -2499,8 +2547,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
         AnimatedVisibility(
             visible = screenState.drawerOpen,
-            enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = spring(0.88f, 460f)) { it / 2 } + scaleIn(initialScale = 0.96f, animationSpec = spring(0.88f, 460f)),
-            exit = fadeOut(tween(140)) + slideOutHorizontally(animationSpec = tween(150)) { it / 2 } + scaleOut(targetScale = 0.97f, animationSpec = tween(150)),
+            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = spring(0.86f, 380f)),
+            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160)),
             modifier = Modifier.fillMaxSize()
         ) { PulsoSettingsDrawer(viewModel, screenState, settings, diagnostic) }
         if (screenState.showQrLogin) DouyinQrLoginDialog(onLoginSuccess = { ck -> val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.onQrLoginSuccess(ck, app.webBridge) }, onDismiss = { viewModel.closeQrLogin() })
@@ -2724,13 +2772,17 @@ private fun QuickPauseActionBar(
     LaunchedEffect(Unit) { delay(50); runCatching { resumeFocus.requestFocus() } }
 
     Box(
-        modifier = modifier.padding(start = 36.dp, end = 36.dp, bottom = 22.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color(0x8A0A0B0F), Color(0xE80A0B0F))
+                )
+            )
+            .padding(start = 44.dp, end = 44.dp, top = 46.dp, bottom = 28.dp)
     ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pulsoTvOsGlass(RoundedCornerShape(24.dp))
-            .padding(horizontal = 24.dp, vertical = 18.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Brio-style Work Details Header (Avatar + Author + Time + Tags + Description)
@@ -2776,11 +2828,12 @@ private fun QuickPauseActionBar(
                 if (item.mixName.isNotBlank()) {
                     ObsidianCapsule("合集 · ${item.mixName}", accentDot = true)
                 }
-                ObsidianCapsule(item.resolutionLabel)
-                ObsidianCapsule(item.codecLabel)
-                if (playbackSpeed != 1.0f) {
-                    ObsidianCapsule("${playbackSpeed}x")
-                }
+                Text(
+                    "${item.resolutionLabel} · ${item.codecLabel}${if (playbackSpeed != 1.0f) " · ${playbackSpeed}x" else ""}",
+                    color = Color(0x88FFFFFF),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
             if (item.desc.isNotBlank()) {
                 Text(
@@ -2843,42 +2896,47 @@ private fun QuickPauseActionBar(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
+private fun FramelessStatItem(label: String, icon: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        icon()
+        if (label.isNotBlank()) {
+            Text(label, color = Color(0xE8FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
 private fun ChannelSquareTab(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (f) 1.05f else 1f, spring(0.78f, Spring.StiffnessMediumLow), label = "ch_sq_sc")
+    val scale by animateFloatAsState(if (f) 1.06f else 1f, spring(0.82f, 400f), label = "ch_sq_sc")
     val bg = when {
         f -> Color.White
-        selected -> Color(0xFFFE2C55)
-        else -> Color(0x1EFFFFFF)
+        selected -> Color(0x28FFFFFF)
+        else -> Color.Transparent
     }
-    val borderColor = when {
-        f -> Color.White
-        selected -> Color(0x88FFFFFF)
-        else -> Color(0x24FFFFFF)
+    val fg = when {
+        f -> Color(0xFF0E1015)
+        selected -> Color.White
+        else -> Color(0xB8FFFFFF)
     }
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .shadow(if (f) 10.dp else 0.dp, RoundedCornerShape(999.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .background(bg, RoundedCornerShape(999.dp))
-            .border(if (f) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(999.dp))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (selected) {
-            Box(Modifier.size(7.dp).background(Color(0xFFFE2C55), CircleShape))
+        if (selected && !f) {
+            Box(Modifier.size(5.dp).background(Color(0xFFFE2C55), CircleShape))
         }
-        Text(
-            label,
-            color = if (f || selected) Color.White else PulsoColors.TextSecondary,
-            fontSize = 15.sp,
-            fontWeight = if (f || selected) FontWeight.Bold else FontWeight.Medium
-        )
+        Text(label, color = fg, fontSize = 15.sp, fontWeight = if (f || selected) FontWeight.SemiBold else FontWeight.Medium)
     }
 }
 
@@ -2887,16 +2945,16 @@ private fun ChannelSquareTab(label: String, selected: Boolean, modifier: Modifie
 private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (f) 1.08f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (f) 1.06f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
         label = "qbar_chip_scale"
     )
     val bg = when {
         f -> Color.White
-        primary -> Color(0xE6FFFFFF)
-        else -> PulsoColors.ItemIdle
+        primary -> Color(0x2BFFFFFF)
+        else -> Color(0x18FFFFFF)
     }
-    val fg = if (f || primary) Color(0xFF14161D) else Color.White
+    val fg = if (f) Color(0xFF0E1015) else Color(0xF0FFFFFF)
     Box(
         modifier = modifier
             .graphicsLayer(scaleX = scale, scaleY = scale)
@@ -2904,14 +2962,13 @@ private fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, on
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .background(bg, RoundedCornerShape(999.dp))
-            .border(if (f) 1.5.dp else 1.dp, if (f) PulsoColors.BorderFocused else PulsoColors.BorderHairline, RoundedCornerShape(999.dp))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
             }
-            .padding(horizontal = 15.dp, vertical = 7.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = fg, fontSize = 17.sp, fontWeight = if (f || primary) FontWeight.SemiBold else FontWeight.Medium)
+        Text(label, color = fg, fontSize = 15.sp, fontWeight = if (f) FontWeight.SemiBold else FontWeight.Medium)
     }
 }
 

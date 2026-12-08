@@ -110,24 +110,28 @@ fun PulsoSettingsDrawer(
     LaunchedEffect(Unit) { runCatching { catFocusRequesters[activeCategory]?.requestFocus() } }
 
     Box(
-        modifier = modifier.fillMaxSize().background(Color(0x8807090F))
+        modifier = modifier.fillMaxSize().background(Color(0xA605060A))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU)) {
                     viewModel.closeDrawer(); true
                 } else false
-            }
+            },
+        contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier.align(Alignment.CenterEnd)
-                .fillMaxHeight().width(740.dp)
-                .pulsoTvOsGlass(RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp))
+            modifier = Modifier
+                .fillMaxWidth(0.80f)
+                .fillMaxHeight(0.84f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xF212141A), RoundedCornerShape(24.dp))
+                .border(0.75.dp, Color(0x1EFFFFFF), RoundedCornerShape(24.dp))
         ) {
             Column(
-                modifier = Modifier.width(260.dp).fillMaxHeight()
-                    .background(Color(0x33080B12), RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp))
+                modifier = Modifier.weight(0.32f).fillMaxHeight()
+                    .background(Color(0xFF0E1015))
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
@@ -179,11 +183,11 @@ fun PulsoSettingsDrawer(
                     )
                 }
             }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(pal.divider))
+            Box(Modifier.width(0.75.dp).fillMaxHeight().background(Color(0x1AFFFFFF)))
             Column(
-                modifier = Modifier.weight(1f).fillMaxHeight()
+                modifier = Modifier.weight(0.68f).fillMaxHeight()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 26.dp, vertical = 24.dp)
+                    .padding(horizontal = 28.dp, vertical = 24.dp)
                     .onKeyEvent { ev ->
                         if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                             runCatching { catFocusRequesters[activeCategory]?.requestFocus() }
@@ -325,31 +329,29 @@ private fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = M
     val scale by animateFloatAsState(if (focused) 1.07f else 1f, spring(0.72f, Spring.StiffnessMedium), label = "ch_scale")
     Box(
         modifier = modifier.graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
-            .background(when { focused -> LocalPulsoPalette.current.focusFill; selected -> LocalPulsoPalette.current.selectedBg; else -> LocalPulsoPalette.current.chipBg }, RoundedCornerShape(12.dp))
-            .border(if (focused) 1.8.dp else 1.dp, if (focused) LocalPulsoPalette.current.focusBorder else if (selected) LocalPulsoPalette.current.textMuted else LocalPulsoPalette.current.border, RoundedCornerShape(12.dp))
+            .shadow(if (focused) 8.dp else 0.dp, RoundedCornerShape(10.dp))
+            .background(when { focused -> Color.White; selected -> Color(0x28FFFFFF); else -> Color(0x10FFFFFF) }, RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
-            }.padding(vertical = 9.dp),
+            }.padding(vertical = 8.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (focused) LocalPulsoPalette.current.focusText else LocalPulsoPalette.current.textPrimary, fontSize = 14.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium) }
+    ) { Text(label, color = if (focused) Color(0xFF0E1015) else if (selected) Color.White else Color(0xAAFFFFFF), fontSize = 14.sp, fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium) }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected: Boolean, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.72f, Spring.StiffnessMedium), label = "cat_scale")
-    val fg = if (focused) LocalPulsoPalette.current.focusText else LocalPulsoPalette.current.textPrimary
-    val subFg = if (focused) LocalPulsoPalette.current.textSecondary else LocalPulsoPalette.current.textMuted
+    val scale by animateFloatAsState(if (focused) 1.02f else 1f, spring(0.84f, 400f), label = "cat_scale")
+    val fg = if (focused) Color(0xFF0E1015) else if (selected) Color.White else Color(0xCCFFFFFF)
+    val subFg = if (focused) Color(0xFF4A5060) else Color(0x78FFFFFF)
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 12.dp else 0.dp, RoundedCornerShape(14.dp))
-            .background(if (focused) LocalPulsoPalette.current.focusFill else if (selected) LocalPulsoPalette.current.selectedBg else Color.Transparent, RoundedCornerShape(14.dp))
-            .border(if (focused) 1.8.dp else if (selected) 1.dp else 0.dp, if (focused) LocalPulsoPalette.current.focusBorder else if (selected) LocalPulsoPalette.current.border else Color.Transparent, RoundedCornerShape(14.dp))
+            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
+            .background(if (focused) Color.White else if (selected) Color(0x18FFFFFF) else Color.Transparent, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selected) { Box(Modifier.size(5.dp).background(LocalPulsoPalette.current.textPrimary, CircleShape)); Spacer(Modifier.width(8.dp)) }
@@ -367,15 +369,14 @@ private fun CategoryNavItem(category: DrawerCategory, subtitle: String, selected
 @Composable
 private fun DrawerRow(title: String, value: String, highlighted: Boolean = false, modifier: Modifier = Modifier, onStepLeft: (() -> Unit)? = null, onStepRight: (() -> Unit)? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.04f else 1f, spring(0.72f, Spring.StiffnessMedium), label = "row_scale")
-    val bg = when { focused -> LocalPulsoPalette.current.focusFill; highlighted -> LocalPulsoPalette.current.selectedBg; else -> LocalPulsoPalette.current.chipBg }
-    val fg = if (focused) LocalPulsoPalette.current.focusText else LocalPulsoPalette.current.textPrimary
-    val valFg = if (focused) LocalPulsoPalette.current.focusText else LocalPulsoPalette.current.textSecondary
+    val scale by animateFloatAsState(if (focused) 1.02f else 1f, spring(0.84f, 400f), label = "row_scale")
+    val bg = when { focused -> Color.White; highlighted -> Color(0x1CFFFFFF); else -> Color(0x0DFFFFFF) }
+    val fg = if (focused) Color(0xFF0E1015) else Color(0xF2FFFFFF)
+    val valFg = if (focused) Color(0xFF2B303C) else Color(0x9EFFFFFF)
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 12.dp else 0.dp, RoundedCornerShape(14.dp))
-            .background(bg, RoundedCornerShape(14.dp))
-            .border(if (focused) 1.8.dp else 1.dp, if (focused) LocalPulsoPalette.current.focusBorder else if (highlighted) LocalPulsoPalette.current.textMuted else LocalPulsoPalette.current.border, RoundedCornerShape(14.dp))
+            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
+            .background(bg, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) when (ev.nativeKeyEvent.keyCode) {
@@ -384,10 +385,10 @@ private fun DrawerRow(title: String, value: String, highlighted: Boolean = false
                     KeyEvent.KEYCODE_DPAD_RIGHT -> if (onStepRight != null) { onStepRight(); true } else false
                     else -> false
                 } else false
-            }.padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+            }.padding(horizontal = 16.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = fg, fontSize = 16.sp, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium)
-        if (value.isNotBlank()) Text(value, color = valFg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(title, color = fg, fontSize = 15.5.sp, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (value.isNotBlank()) Text(value, color = valFg, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

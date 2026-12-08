@@ -394,11 +394,13 @@ class SinglePlayerHost(
                     PulsoCdnHealthTracker.recordFailure(lastLoadedUrl)
                 }
                 var nextValidUrl = ""
+                val isHttpBad = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
                 if (item != null) {
                     while (backupUrlIndex < activeRankedUrls.size && backupUrlIndex < 4) {
                         val cand = activeRankedUrls[backupUrlIndex++]
                         val host = PulsoCdnHealthTracker.extractHost(cand)
                         if (host.contains("music-east") || host == "www.douyin.com") continue
+                        if (isHttpBad && host.contains("web-prime")) continue
                         nextValidUrl = cand
                         break
                     }
