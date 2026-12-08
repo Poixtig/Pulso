@@ -108,6 +108,7 @@ import com.poixtig.pulso.data.prefs.VideoQualityPref
 import com.poixtig.pulso.ui.icons.PlayVectorIcon
 import com.poixtig.pulso.ui.icons.SeekDirectionVectorIcon
 import com.poixtig.pulso.ui.theme.PulsoColors
+import com.poixtig.pulso.ui.theme.pulsoLiquidGlassBackdrop
 import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -2242,8 +2243,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 )
             }
         }
-        if (screenState.jingxuanOpen && !screenState.searchScreenOpen && !screenState.drawerOpen) {
+        if (screenState.jingxuanOpen) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
+            Box(Modifier.fillMaxSize().pulsoLiquidGlassBackdrop(active = screenState.searchScreenOpen || screenState.drawerOpen)) {
             PulsoJingxuanScreen(
                 app = app,
                 state = jingxuanState,
@@ -2257,6 +2259,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onToast = { viewModel.showToast(it) },
                 onDismiss = { viewModel.closeJingxuanScreen() }
             )
+            }
         }
         AnimatedVisibility(
             visible = screenState.drawerOpen,

@@ -1,7 +1,7 @@
 {
-  "versionName": "1.1.0",
-  "versionCode": 64,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.0/Pulso-v1.1.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.0/Pulso-v1.1.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.1.0：全面升级 iOS 27 液态玻璃质感（支持通透/均衡/深邃 3 档实时调节）、菜单键一键直达贴边液态玻璃设置中心（废除二级锁定返回，报错态亦可呼出）、顶栏胶囊合并搜索消除焦点死角、底部播控坞精简为 5 颗高频动作并支持一键切倍速。"
+  "versionName": "1.1.1",
+  "versionCode": 65,
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.1/Pulso-v1.1.1-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.1/Pulso-v1.1.1-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.1.1：Android 14 (API 33+) 启用真硬件 AGSL RuntimeShader 折射 + RenderEffect 实时背景模糊（精选页呼出搜索/设置实时折射模糊底层海报）与 tvOS 焦点扫光动效。"
 }

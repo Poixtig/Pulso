@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
@@ -184,19 +186,107 @@ fun androidx.compose.ui.Modifier.pulsoTvOsGlass(
         .clip(shape)
         .background(bg, shape)
         .then(
-            androidx.compose.ui.Modifier.drawWithCache {
-                val topSheen = androidx.compose.ui.graphics.Brush.verticalGradient(
-                    colors = listOf(
-                        androidx.compose.ui.graphics.Color.White.copy(alpha = if (focused) 0.16f else 0.10f),
-                        androidx.compose.ui.graphics.Color.Transparent
-                    ),
-                    startY = 0f,
-                    endY = (size.height * 0.18f).coerceAtLeast(14f)
-                )
-                onDrawBehind {
-                    drawRect(brush = topSheen)
+            run {
+                val glint = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(-0.6f) }
+                androidx.compose.runtime.LaunchedEffect(focused) {
+                    if (focused) {
+                        glint.snapTo(-0.5f)
+                        glint.animateTo(1.5f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    }
+                }
+                val gp = glint.value
+                androidx.compose.ui.Modifier.drawWithCache {
+                    val topSheen = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        colors = listOf(
+                            androidx.compose.ui.graphics.Color.White.copy(alpha = if (focused) 0.18f else 0.11f),
+                            androidx.compose.ui.graphics.Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = (size.height * 0.20f).coerceAtLeast(14f)
+                    )
+                    val bottomCaustic = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        colors = listOf(
+                            androidx.compose.ui.graphics.Color.Transparent,
+                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f)
+                        ),
+                        startY = (size.height * 0.78f).coerceAtLeast(0f),
+                        endY = size.height
+                    )
+                    onDrawBehind {
+                        drawRect(brush = topSheen)
+                        drawRect(brush = bottomCaustic)
+                        if (focused && gp > -0.45f && gp < 1.45f) {
+                            val cx = size.width * gp
+                            val sweep = androidx.compose.ui.graphics.Brush.linearGradient(
+                                colors = listOf(
+                                    androidx.compose.ui.graphics.Color.Transparent,
+                                    androidx.compose.ui.graphics.Color(0x30FFFFFF),
+                                    androidx.compose.ui.graphics.Color.Transparent
+                                ),
+                                start = androidx.compose.ui.geometry.Offset(cx - size.height * 0.7f, 0f),
+                                end = androidx.compose.ui.geometry.Offset(cx + size.height * 0.7f, size.height)
+                            )
+                            drawRect(brush = sweep)
+                        }
+                    }
                 }
             }
         )
         .border(if (focused) 1.5.dp else 1.dp, rim, shape)
+}
+
+
+private const val PULSO_AGSL_LENS_SHADER = """
+    uniform shader content;
+    uniform float2 resolution;
+    uniform float strength;
+    half4 main(float2 fragCoord) {
+        float2 uv = fragCoord / max(resolution, float2(1.0, 1.0));
+        float2 centered = uv - float2(0.5, 0.5);
+        float dist = length(centered);
+        float warp = 1.0 - strength * smoothstep(0.28, 0.72, dist);
+        float2 refracted = (centered * warp + float2(0.5, 0.5)) * resolution;
+        half4 col = content.eval(clamp(refracted, float2(0.0), resolution - float2(1.0)));
+        return col;
+    }
+"""
+
+@androidx.compose.runtime.Composable
+fun androidx.compose.ui.Modifier.pulsoLiquidGlassBackdrop(active: Boolean): androidx.compose.ui.Modifier {
+    val blurRadius by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (active) 24f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 340f),
+        label = "plg_blur"
+    )
+    val lensStrength by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (active) 0.045f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 340f),
+        label = "plg_lens"
+    )
+    if (blurRadius <= 0.5f) return this
+    return this.graphicsLayer {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val blur = android.graphics.RenderEffect.createBlurEffect(
+                blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
+            )
+            val shader = runCatching {
+                android.graphics.RuntimeShader(PULSO_AGSL_LENS_SHADER).apply {
+                    setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                    setFloatUniform("strength", lensStrength)
+                }
+            }.getOrNull()
+            renderEffect = if (shader != null) {
+                android.graphics.RenderEffect.createChainEffect(
+                    android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"),
+                    blur
+                ).asComposeRenderEffect()
+            } else {
+                blur.asComposeRenderEffect()
+            }
+        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
+            ).asComposeRenderEffect()
+        }
+    }
 }
