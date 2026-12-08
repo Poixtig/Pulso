@@ -277,12 +277,14 @@ fun PulsoSettingsDrawer(
                         if (!curItem?.mixId.isNullOrBlank()) DrawerRow("查看当前合集剧集", curItem!!.mixName.ifBlank { "剧集列表" }) { val app = context.applicationContext as PulsoApp; viewModel.openCurrentMixVideos(app) }
                     }
                     DrawerCategory.STORAGE -> {
-                        LaunchedEffect(Unit) { viewModel.refreshCacheSize(context) }
-                        DrawerRow("清理视频与图片缓存", if (screenState.isClearingCache) "清理中..." else "${screenState.cacheSizeText} · 点击清理", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.clearAllMediaCache(context) }
+                        LaunchedEffect(settings.cacheLimitTier) { viewModel.refreshCacheSize(context) }
+                        val limitLabel = if (settings.cacheLimitTier.limitMb > 0) "${settings.cacheLimitTier.limitMb} MB" else "无限制"
+                        DrawerRow("缓存上限（自动清理）", "‹ ${settings.cacheLimitTier.label} ›", modifier = Modifier.focusRequester(subpageFirstFocus), onStepLeft = { viewModel.stepCacheLimitTier(-1, context) }, onStepRight = { viewModel.stepCacheLimitTier(1, context) }) { viewModel.stepCacheLimitTier(1, context) }
+                        DrawerRow("当前缓存占用", if (screenState.isClearingCache) "清理中..." else "${screenState.cacheSizeText} / $limitLabel · 点击清理") { viewModel.clearAllMediaCache(context) }
                         DrawerRow("本地去重保留周期", "${settings.dedupRetentionDays} 天") { viewModel.toggleRetentionDays() }
                         DrawerRow("清空本地去重记录", "当前 ${screenState.watchedRecordCount} 条") { viewModel.clearDedupHistory() }
                         SubSectionTitle("最近一次拉流去重统计")
-                        Text("${diagnostic.statusMessage}\n上次重复率：${diagnostic.lastDuplicateRatePercent}% · 磁盘缓存上限：${settings.diskCacheMb} MB", color = LocalPulsoPalette.current.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+                        Text("${diagnostic.statusMessage}\n上次重复率：${diagnostic.lastDuplicateRatePercent}% · 缓存配额：$limitLabel", color = LocalPulsoPalette.current.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
                     }
                     DrawerCategory.DIAGNOSTICS -> {
                         DrawerRow("检查应用更新", if (screenState.isCheckingUpdate) "检查中..." else "v${BuildConfig.VERSION_NAME}", modifier = Modifier.focusRequester(subpageFirstFocus)) { val app = context.applicationContext as PulsoApp; viewModel.checkForUpdates(app.httpClient, manual = true) }

@@ -22,6 +22,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -250,24 +253,25 @@ class FeedViewModel(
         playerHost.setCallbacks(
             onVideoEnded = { handleVideoEnded() },
             onHttpExpired = {
-                if (!autoHealTriggered) {
-                    autoHealTriggered = true
-                    showToast("视频链接已过期，正在自动刷新最新视频池...")
-                    scope.launch {
-                        dedupEngine.clearUnseenCache()
-                        dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel)
-                        loadMore(resetQueue = true)
-                    }
-                }
+                // Never wipe/replace the active queue on single-item 403; single-item 403 recovery handles it in place!
+                PulsoDiagnostics.log("Player", "Single-item 403 detected, keeping active queue intact")
             },
             onFirstFrame = { item ->
                 autoHealTriggered = false
                 scope.launch(Dispatchers.IO) { dedupEngine.markWatched(item.awemeId, preferences.settings.value.activeChannel) }
                 val st = preferences.settings.value
                 if (st.preloadEnabled) {
-                    val curI = _screenState.value.currentIndex
-                    val nextUrls = (1..st.preloadCount).mapNotNull { off -> _screenState.value.items.getOrNull(curI + off)?.let { v -> com.poixtig.pulso.player.PulsoCdnHealthTracker.rankUrls(listOf(v.videoUrl) + v.backupUrls).firstOrNull() } }
-                    playerHost.prebufferManager.prebufferQueue(nextUrls)
+                    scope.launch {
+                        delay(2_200L)
+                        if (playerHost.bufferedAheadSec() >= 5.0f && playerHost.uiState.value.isPlaying) {
+                            val curI = _screenState.value.currentIndex
+                            val nextItem = _screenState.value.items.getOrNull(curI + 1)
+                            if (nextItem != null && !nextItem.isImagePost) {
+                                val nextUrl = com.poixtig.pulso.player.PulsoCdnHealthTracker.rankUrls(listOf(nextItem.videoUrl) + nextItem.backupUrls).firstOrNull()
+                                if (!nextUrl.isNullOrBlank()) playerHost.prebufferManager.prebufferQueue(listOf(nextUrl))
+                            }
+                        }
+                    }
                 }
             }
         )
@@ -527,6 +531,39 @@ class FeedViewModel(
             _screenState.value = _screenState.value.copy(cacheSizeText = String.format("%.1f MB", totalMb))
         }
     }
+    fun stepCacheLimitTier(delta: Int, context: android.content.Context) {
+        val all = com.poixtig.pulso.data.prefs.CacheLimitTier.entries
+        val cur = preferences.settings.value.cacheLimitTier
+        val next = all[(all.indexOf(cur) + delta + all.size) % all.size]
+        preferences.update { it.copy(cacheLimitTier = next) }
+        showToast("缓存上限：${next.label}")
+        enforceCacheQuota(context)
+    }
+    fun enforceCacheQuota(context: android.content.Context) {
+        scope.launch(Dispatchers.IO) {
+            val cap = preferences.settings.value.cacheLimitTier.effectiveCapBytes(context.applicationContext.cacheDir)
+            val videoCap = (cap * 75L) / 100L
+            val imgCap = (cap * 25L) / 100L
+            playerHost.enforceVideoCacheQuota(videoCap)
+            runCatching {
+                val imgDir = java.io.File(context.applicationContext.cacheDir, "image_cache")
+                if (imgDir.exists()) {
+                    val files = imgDir.walkTopDown().filter { it.isFile }.toMutableList()
+                    var total = files.sumOf { it.length() }
+                    if (total > imgCap) {
+                        val target = (imgCap * 85L) / 100L
+                        files.sortBy { it.lastModified() }
+                        for (f in files) {
+                            if (total <= target) break
+                            val len = f.length()
+                            if (runCatching { f.delete() }.getOrDefault(false)) total = (total - len).coerceAtLeast(0L)
+                        }
+                    }
+                }
+            }
+            refreshCacheSize(context)
+        }
+    }
     fun clearAllMediaCache(context: android.content.Context) {
         if (_screenState.value.isClearingCache) return
         _screenState.value = _screenState.value.copy(isClearingCache = true)
@@ -621,7 +658,9 @@ class FeedViewModel(
     }
     private var smartPrefetchJob: Job? = null
     fun scheduleSmartPrefetch(app: com.poixtig.pulso.PulsoApp, item: ShortVideoItem?) {
+        // Disabled background 2.2MB AuthorPost/MixAweme prefetch to prevent Wi-Fi starvation during video playback.
         smartPrefetchJob?.cancel()
+        return
         if (item == null || item.authorId.isBlank()) return
         smartPrefetchJob = scope.launch {
             delay(3_000L)
@@ -1064,6 +1103,12 @@ class FeedViewModel(
         }
     }
 
+    fun syncCommentDrawerForCurrent(app: com.poixtig.pulso.PulsoApp) {
+        val st = _screenState.value
+        val cur = st.currentItem ?: return
+        if (!st.commentDrawerOpen || commentTargetAwemeId == cur.awemeId) return
+        openCommentDrawer(app)
+    }
     fun closeCommentDrawer() {
         commentJob?.cancel()
         _screenState.value = _screenState.value.copy(commentDrawerOpen = false)
@@ -1568,7 +1613,10 @@ class FeedViewModel(
         val st = _screenState.value
         val shouldPlay = !st.isUserPaused && !st.drawerOpen && !st.searchScreenOpen && !st.showQrLogin
         wasPlayingBeforeStop = false
-        playerHost.resumeForeground(shouldResumePlay = shouldPlay)
+        scope.launch {
+            delay(80L)
+            playerHost.resumeForeground(shouldResumePlay = shouldPlay)
+        }
     }
     fun onPause() {
         historySyncJob?.cancel()
@@ -1611,10 +1659,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     }
         var cleanScreenMode by remember { mutableStateOf(false) }
     var shareDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
+    var fullDescDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
     val curItemForSlides = screenState.currentItem
     var imageSlideIndex by remember(curItemForSlides?.awemeId) { mutableStateOf(0) }
     var imageSlideNonce by remember(curItemForSlides?.awemeId) { mutableStateOf(0) }
-    val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.jingxuanOpen
+    val hasModalOverlay = (shareDialogItem != null) || (fullDescDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.jingxuanOpen
     var menuQuickBarVisible by remember { mutableStateOf(false) }
     val jingxuanState = remember { PulsoJingxuanState() }
     LaunchedEffect(hasModalOverlay) {
@@ -1710,15 +1759,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         leftHoldJob?.cancel()
                         leftHoldJob = null
                         if (!leftSeeking) {
-                            val now = System.currentTimeMillis()
-                            if (lastLeftTapMs > 0L && (now - lastLeftTapMs) in 40L..600L) {
-                                lastLeftTapMs = 0L
-                                viewModel.toggleTempDoubleSpeed()
-                            } else {
-                                lastLeftTapMs = now
-                            }
-                        } else {
-                            lastLeftTapMs = 0L
+                            viewModel.seekStep(false, 0)
                         }
                         leftSeeking = false
                         return@onPreviewKeyEvent true
@@ -1736,6 +1777,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (code == KeyEvent.KEYCODE_BACK) {
+                    if (fullDescDialogItem != null) { fullDescDialogItem = null; return@onPreviewKeyEvent true }
                     if (shareDialogItem != null) { shareDialogItem = null; return@onPreviewKeyEvent true }
                     if (screenState.searchScreenOpen || screenState.commentDrawerOpen || screenState.jingxuanOpen) {
                         return@onPreviewKeyEvent false
@@ -1796,14 +1838,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             centerDownAt = System.currentTimeMillis()
                             centerLongFired = false
                             centerHoldJob?.cancel()
-                            if (!screenState.dlnaCastActive) {
-                                centerHoldJob = keyScope.launch {
-                                    delay(400L)
-                                    centerLongFired = true
-                                    val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
-                                    viewModel.openCommentDrawer(app)
-                                }
-                            }
+                            // Pure OK = Play/Pause (no accidental long-press comment trigger)
                         }
                         true
                     }
@@ -2091,8 +2126,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         if (pub.isNotBlank()) Text("· $pub", color = PulsoColors.TextMuted, fontSize = 12.sp)
                     }
                     if (v.desc.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(v.desc, color = PulsoColors.TextSecondary, fontSize = if (isPortraitVideo) 14.5.sp else 17.sp, lineHeight = if (isPortraitVideo) 20.sp else 23.sp, maxLines = if (isPortraitVideo) 5 else 4, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(5.dp))
+                        Text(v.desc, color = PulsoColors.TextSecondary, fontSize = if (isPortraitVideo) 14.sp else 16.sp, lineHeight = if (isPortraitVideo) 19.sp else 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (v.desc.length > 48) {
+                            Text("按确认键查看完整简介", color = Color(0x88FFFFFF), fontSize = 11.sp)
+                        }
                     }
                     if (v.mixId.isNotBlank() || v.mixName.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -2118,14 +2156,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             Text("›", color = PulsoColors.TextMuted, fontSize = 13.sp)
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ObsidianCapsule(v.resolutionLabel); ObsidianCapsule(v.codecLabel)
-                        if (settings.playbackSpeed != 1.0f) ObsidianCapsule("${settings.playbackSpeed}x")
+                    if (settings.playbackSpeed != 1.0f) {
+                        Spacer(Modifier.height(6.dp))
+                        ObsidianCapsule("${settings.playbackSpeed}x")
                     }
                 }
-                // Right-side vertical action rail: gently lowered to align cleanly with bottom-left details (Search icon stays fixed at TopEnd)
-                Column(
+                // Right-side vertical action rail hidden during clean fullscreen playback (actions live in OK Pause Bar)
+                if (false) Column(
                     Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 86.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(13.dp)
@@ -2347,6 +2384,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 searchBtnFocus = searchBtnFocus,
                 onResume = { menuQuickBarVisible = false; viewModel.togglePlayPause() },
                 onComment = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.openCommentDrawer(app) },
+                onFullDesc = { fullDescDialogItem = activeCur },
                 onAuthor = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.openCurrentAuthorVideos(app) },
                 onMix = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.openCurrentMixVideos(app) },
                 onSearch = { menuQuickBarVisible = false; viewModel.openSearchScreen() },
@@ -2357,6 +2395,66 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onFocusUpToChannels = { runCatching { topChannelFocus.requestFocus() } },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        // Auto-sync comment drawer when video changes (manual or autoplay next)
+        LaunchedEffect(cur?.awemeId, screenState.commentDrawerOpen) {
+            if (screenState.commentDrawerOpen && cur != null) {
+                delay(280L)
+                val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
+                viewModel.syncCommentDrawerForCurrent(app)
+            }
+        }
+        // Periodic cache quota enforcement every 15 videos
+        LaunchedEffect(screenState.currentIndex) {
+            if (screenState.currentIndex > 0 && screenState.currentIndex % 15 == 0) {
+                viewModel.enforceCacheQuota(ctx)
+            }
+        }
+        // Full scrollable work description modal (triggered from Pause Bar "完整简介")
+        fullDescDialogItem?.let { dItem ->
+            val dScroll = rememberScrollState()
+            val dFocus = remember { FocusRequester() }
+            val dScope = rememberCoroutineScope()
+            LaunchedEffect(dItem.awemeId) { delay(40); runCatching { dFocus.requestFocus() } }
+            BackHandler(enabled = true) { fullDescDialogItem = null }
+            Box(
+                Modifier.fillMaxSize().background(Color(0xD80A0C12))
+                    .focusRequester(dFocus)
+                    .focusable()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_DOWN -> { dScope.launch { dScroll.animateScrollBy(220f) }; true }
+                            KeyEvent.KEYCODE_DPAD_UP -> { dScope.launch { dScroll.animateScrollBy(-220f) }; true }
+                            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                fullDescDialogItem = null; true
+                            }
+                            else -> true
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier.fillMaxWidth(0.70f).heightIn(max = 460.dp)
+                        .pulsoTvOsGlass(RoundedCornerShape(22.dp))
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("@${dItem.authorName}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("上下键滚动 · 返回/确认关闭", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ObsidianCapsule(dItem.resolutionLabel)
+                        ObsidianCapsule(dItem.codecLabel)
+                        val pub = formatPublishTime(dItem.createTimeSec)
+                        if (pub.isNotBlank()) ObsidianCapsule(pub)
+                    }
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(dScroll)) {
+                        Text(dItem.desc.ifBlank { "该作品暂无简介" }, color = Color(0xF2FFFFFF), fontSize = 16.sp, lineHeight = 26.sp)
+                    }
+                }
+            }
         }
         // HyperOS 4 style interruptible spring transition for Comment Drawer
         AnimatedVisibility(
@@ -2627,6 +2725,7 @@ private fun QuickPauseActionBar(
     searchBtnFocus: FocusRequester,
     onResume: () -> Unit,
     onComment: () -> Unit,
+    onFullDesc: () -> Unit = {},
     onAuthor: () -> Unit,
     onMix: () -> Unit,
     onSearch: () -> Unit,
@@ -2747,6 +2846,7 @@ private fun QuickPauseActionBar(
                 QuickBarChip(if (isPlayingNow) "暂停播放" else "继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0x2EFFFFFF)))
                 QuickBarChip(if (item.commentCount > 0L) "评论 ${formatCount(item.commentCount)}" else "评论", primary = false, modifier = Modifier, onClick = onComment)
+                if (item.desc.isNotBlank()) QuickBarChip("完整简介", primary = false, modifier = Modifier, onClick = onFullDesc)
                 if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)
                 if (item.mixId.isNotBlank()) QuickBarChip("合集", primary = false, modifier = Modifier, onClick = onMix)
             }

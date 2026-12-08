@@ -178,7 +178,7 @@ class FeedPrebufferManager(
     fun isCached(url: String?): Boolean = !url.isNullOrBlank() && cachedKeys.contains(cacheKeyFor(url))
     fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }
     fun prebufferQueue(urls: List<String>) {
-        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) && !inFlightKeys.contains(cacheKeyFor(it)) }.take(3)
+        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) && !inFlightKeys.contains(cacheKeyFor(it)) }.take(1)
         if (clean.isEmpty()) return
         val batchKey = clean.joinToString("|") { cacheKeyFor(it) }
         val cleanKeys = clean.map { cacheKeyFor(it) }
@@ -195,7 +195,7 @@ class FeedPrebufferManager(
                 val res = try {
                     runCatching {
                         val ds = cacheDataSourceFactory.createDataSourceForDownloading()
-                        val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(1280L * 1024L).build()
+                        val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(768L * 1024L).build()
                         val w = CacheWriter(ds, spec, null, null)
                         activeWriter = w
                         val ok = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
@@ -247,7 +247,7 @@ class SinglePlayerHost(
     private val preferences: PulsoPreferences, private val scope: CoroutineScope
 ) {
     private val appContext = context.applicationContext
-    private val cache = PulsoCacheHolder.get(appContext, preferences.settings.value.diskCacheMb.coerceIn(256, 1024).toLong() * 1024L * 1024L)
+    private val cache = PulsoCacheHolder.get(appContext, preferences.settings.value.cacheLimitTier.effectiveCapBytes(appContext.cacheDir))
     private val transferredBytes = java.util.concurrent.atomic.AtomicLong(0L)
     private var lastSpeedSampleBytes = 0L
     private var lastSpeedSampleMs = android.os.SystemClock.elapsedRealtime()
@@ -278,12 +278,12 @@ class SinglePlayerHost(
     }
     private val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
-            if (isLowMemoryTier) 2_500 else 3_000,
-            if (isLowMemoryTier) 9_000 else 12_000,
-            100,
-            350
+            if (isLowMemoryTier) 4_000 else 4_500,
+            if (isLowMemoryTier) 14_000 else 16_000,
+            450,
+            1_200
         )
-        .setTargetBufferBytes((if (isLowMemoryTier) 10 else 16) * 1024 * 1024)
+        .setTargetBufferBytes((if (isLowMemoryTier) 12 else 18) * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true).build()
     private val renderersFactory = MtkRenderersFactory(appContext) { preferences.settings.value.enableMtkSurfaceWorkaround }
 
@@ -327,6 +327,7 @@ class SinglePlayerHost(
     init {
         exoPlayer.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_BUFFERING) prebufferManager.cancel()
                 _uiState.value = _uiState.value.copy(isBuffering = state == Player.STATE_BUFFERING, durationMs = exoPlayer.duration.coerceAtLeast(0L))
                 if (state == Player.STATE_ENDED) onVideoEndedCb?.invoke()
             }
@@ -500,14 +501,27 @@ class SinglePlayerHost(
         exoPlayer.prepare()
         exoPlayer.playWhenReady = isAppForeground
     }
-    fun setPlaying(play: Boolean) = onMain { val allow = play && isAppForeground; if (!allow) firstFrameWatchdog?.cancel(); exoPlayer.playWhenReady = allow; if (!allow) exoPlayer.pause() }
-    fun setScrubbingMode(enabled: Boolean) { runCatching { exoPlayer.isScrubbingModeEnabled = enabled } }
-    fun seekToMs(targetMs: Long) {
+    fun setPlaying(play: Boolean) = onMain {
+        val allow = play && isAppForeground
+        if (allow && exoPlayer.playbackState == Player.STATE_IDLE && lastLoadedUrl.isNotBlank()) {
+            loadUrl(lastLoadedUrl, bgStopPositionMs, autoPlay = true)
+            return@onMain
+        }
+        if (!allow) firstFrameWatchdog?.cancel()
+        exoPlayer.playWhenReady = allow
+        if (!allow) exoPlayer.pause()
+    }
+    fun setScrubbingMode(enabled: Boolean) = onMain { runCatching { exoPlayer.isScrubbingModeEnabled = enabled } }
+    fun seekToMs(targetMs: Long) = onMain {
+        if (exoPlayer.playbackState == Player.STATE_IDLE && lastLoadedUrl.isNotBlank()) {
+            loadUrl(lastLoadedUrl, targetMs.coerceAtLeast(0L), autoPlay = isAppForeground)
+            return@onMain
+        }
         val d = exoPlayer.duration.coerceAtLeast(0L)
         val t = if (d > 0L) targetMs.coerceIn(0L, d) else targetMs.coerceAtLeast(0L)
         exoPlayer.seekTo(t); _positionMs.value = t; _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
     }
-    private fun loadUrl(url: String, startPositionMs: Long = 0L) = onMain {
+    private fun loadUrl(url: String, startPositionMs: Long = 0L, autoPlay: Boolean = true) = onMain {
         lastLoadedUrl = url
         if (preferences.settings.value.resetDecoderOnSwitch) {
             exoPlayer.stop()
@@ -517,8 +531,9 @@ class SinglePlayerHost(
         if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi)
         exoPlayer.prepare()
         exoPlayer.volume = if (isAppForeground) 1f else 0f
-        exoPlayer.playWhenReady = isAppForeground
-        scheduleFirstFrameWatchdog(startPositionMs)
+        val shouldPlay = isAppForeground && autoPlay
+        exoPlayer.playWhenReady = shouldPlay
+        if (shouldPlay) scheduleFirstFrameWatchdog(startPositionMs)
     }
     private fun scheduleFirstFrameWatchdog(startPositionMs: Long) {
         firstFrameWatchdog?.cancel()
@@ -566,10 +581,21 @@ class SinglePlayerHost(
     }
     fun togglePlayPause(): Boolean {
         if (_uiState.value.errorMessage != null) { retryCurrent(); return true }
-        val next = !exoPlayer.isPlaying; exoPlayer.playWhenReady = next; return next
+        if (exoPlayer.playbackState == Player.STATE_IDLE && lastLoadedUrl.isNotBlank()) {
+            loadUrl(lastLoadedUrl, bgStopPositionMs, autoPlay = true)
+            return true
+        }
+        val next = !exoPlayer.isPlaying
+        onMain { exoPlayer.playWhenReady = next }
+        return next
     }
-    fun seekBy(deltaMs: Long) {
-        val d = exoPlayer.duration.coerceAtLeast(0L); if (d <= 0L) return
+    fun seekBy(deltaMs: Long) = onMain {
+        if (exoPlayer.playbackState == Player.STATE_IDLE && lastLoadedUrl.isNotBlank()) {
+            val t = (bgStopPositionMs + deltaMs).coerceAtLeast(0L)
+            loadUrl(lastLoadedUrl, t, autoPlay = isAppForeground)
+            return@onMain
+        }
+        val d = exoPlayer.duration.coerceAtLeast(0L); if (d <= 0L) return@onMain
         val t = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, d)
         exoPlayer.seekTo(t); _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
     }
@@ -593,15 +619,29 @@ class SinglePlayerHost(
         exoPlayer.volume = 1f
         val resumePlay = wasPlayingBeforeBg && shouldResumePlay
         wasPlayingBeforeBg = false
-        if (resumePlay && lastLoadedUrl.isNotBlank()) {
+        if (lastLoadedUrl.isNotBlank() && (exoPlayer.playbackState == Player.STATE_IDLE || resumePlay)) {
             val awayMs = if (bgStopTimeMs > 0L) System.currentTimeMillis() - bgStopTimeMs else 0L
             if (awayMs > 35L * 60_000L && currentItem?.isImagePost != true) {
                 com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "Resume after ${awayMs / 60000}m, refreshing expired URL")
                 onHttpExpiredCb?.invoke()
             } else {
-                loadUrl(lastLoadedUrl, bgStopPositionMs)
+                loadUrl(lastLoadedUrl, bgStopPositionMs, autoPlay = resumePlay)
             }
         }
+    }
+    fun enforceVideoCacheQuota(maxBytes: Long): Long {
+        val cur = getVideoCacheSizeBytes()
+        if (cur <= maxBytes) return cur
+        val target = (maxBytes * 85L) / 100L
+        val activeKey = if (lastLoadedUrl.isNotBlank()) FeedPrebufferManager.cacheKeyFor(lastLoadedUrl) else ""
+        runCatching {
+            val keys = cache.keys.toList()
+            for (k in keys) {
+                if (getVideoCacheSizeBytes() <= target) break
+                if (k.isNotBlank() && k != activeKey) runCatching { cache.removeResource(k) }
+            }
+        }
+        return getVideoCacheSizeBytes()
     }
     fun getVideoCacheSizeBytes(): Long = runCatching { cache.cacheSpace.coerceAtLeast(0L) }.getOrDefault(0L)
     fun clearVideoCache(): Long {

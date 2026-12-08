@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.0",
-  "versionCode": 67,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.0 全新重构版：1) 后台/熄屏强制停流释放硬解，彻底杜绝待机后台出声与切回黑屏；2) 新增 5.5 秒首帧黑屏看门狗、CDN 首帧耗时择优与低内存设备自动缓冲分级；3) 完整支持抖音图文作品大屏轮播（自动翻页 + 左右键切图 + BGM 静默兜底）；4) 新增实时视频/图片缓存统计与一键清理、切集重置解码器兼容开关、播放详情三档模式及右上角可关闭时钟胶囊；5) 弹幕升级亚像素平滑滚动，评论区支持表情图渲染与分层返回防穿焦，兼容电视遥控器频道±与媒体键。"
+  "versionName": "1.1.0",
+  "versionCode": 68,
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.0/Pulso-v1.1.0-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.0/Pulso-v1.1.0-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.1.0 重磅体验修复版：1) 彻底修复切后台回前台黑屏死锁与按键失灵（STATE_IDLE 自愈 + Surface 就绪延迟）及跨线程 setRepeatMode 崩溃；2) 修复单条 403 误触发全队列刷新顶掉当前视频的问题；3) 砍掉 2.2MB 后台偷跑预加载并优化 4s/14s 缓冲与预载让路，彻底告别播一下卡一下；4) 评论区随视频播完自动同步刷新，并仿照 Onda 新增二级回复精准回焦与长评滚动阅读器；5) 全屏播放极简瘦身，暂停栏新增可滚动「完整简介」弹窗并取消易误触组合键；6) 新增 5 档缓存上限（64/128/256推荐/512MB/无限制）与自动 LRU 裁剪。"
 }

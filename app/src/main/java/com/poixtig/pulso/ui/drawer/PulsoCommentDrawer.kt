@@ -7,7 +7,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -89,12 +92,19 @@ fun PulsoCommentDrawer(
     var pendingFocusCid by remember { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var previewSourceCid by remember { mutableStateOf<String?>(null) }
+    var readingComment by remember { mutableStateOf<CommentItem?>(null) }
+    var readingReturnCid by remember { mutableStateOf<String?>(null) }
     BackHandler(enabled = true) {
-        if (previewImageUrl != null) {
-            previewImageUrl = null
-            pendingFocusCid = previewSourceCid
-        } else {
-            onDismiss()
+        when {
+            readingComment != null -> {
+                readingComment = null
+                pendingFocusCid = readingReturnCid
+            }
+            previewImageUrl != null -> {
+                previewImageUrl = null
+                pendingFocusCid = previewSourceCid
+            }
+            else -> onDismiss()
         }
     }
 
@@ -163,6 +173,14 @@ fun PulsoCommentDrawer(
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = ev.nativeKeyEvent.keyCode
+                if (readingComment != null) {
+                    if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_MENU) {
+                        readingComment = null
+                        pendingFocusCid = readingReturnCid
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
                 if (previewImageUrl != null) {
                     if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_MENU) {
                         previewImageUrl = null
@@ -300,14 +318,19 @@ fun PulsoCommentDrawer(
                                             }
                                             onToggleReplies(row.comment)
                                         },
-                                        onOpenImage = { url -> previewSourceCid = row.comment.cid; previewImageUrl = url }
+                                        onOpenImage = { url -> previewSourceCid = row.comment.cid; previewImageUrl = url },
+                                        onReadFull = { readingReturnCid = row.comment.cid; readingComment = row.comment }
                                     )
                                 }
                                 is PulsoCommentRow.SubReply -> {
                                     val subFocus = remember(row.reply.cid) {
                                         subReplyFocusMap.getOrPut(row.reply.cid) { FocusRequester() }
                                     }
-                                    SubReplyRow(reply = row.reply, modifier = Modifier.focusRequester(subFocus))
+                                    SubReplyRow(
+                                        reply = row.reply,
+                                        modifier = Modifier.focusRequester(subFocus),
+                                        onReadFull = { readingReturnCid = row.reply.cid; readingComment = row.reply }
+                                    )
                                 }
                                 is PulsoCommentRow.ReplyFooter -> {
                                     ReplyFooterRow(
@@ -344,6 +367,49 @@ fun PulsoCommentDrawer(
             }
         }
 
+        // Onda-style scrollable long-comment reader modal
+        readingComment?.let { rc ->
+            val readerScroll = rememberScrollState()
+            val readerFocus = remember { FocusRequester() }
+            val readerScope = rememberCoroutineScope()
+            LaunchedEffect(rc.cid) { delay(40); runCatching { readerFocus.requestFocus() } }
+            val fullText = remember(rc.text) { DanmakuCleaner.replaceDouyinEmoticons(rc.text).ifBlank { rc.text }.trim() }
+            Box(
+                Modifier.fillMaxSize().background(Color(0xD80A0C12))
+                    .focusRequester(readerFocus)
+                    .focusable()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_DOWN -> { readerScope.launch { readerScroll.animateScrollBy(220f) }; true }
+                            KeyEvent.KEYCODE_DPAD_UP -> { readerScope.launch { readerScroll.animateScrollBy(-220f) }; true }
+                            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                readingComment = null
+                                pendingFocusCid = readingReturnCid
+                                true
+                            }
+                            else -> true
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier.fillMaxWidth(0.76f).heightIn(max = 460.dp)
+                        .background(Color(0xF0181C26), RoundedCornerShape(18.dp))
+                        .border(1.2.dp, Color(0x44FFFFFF), RoundedCornerShape(18.dp))
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(rc.userNickname.ifBlank { "用户" }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("上下键滚动 · 确认/返回关闭", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                    }
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(readerScroll)) {
+                        Text(fullText, color = Color(0xF2FFFFFF), fontSize = 16.sp, lineHeight = 25.sp)
+                    }
+                }
+            }
+        }
         // Fullscreen comment image preview lightbox (self-focused, closes ONLY lightbox!)
         previewImageUrl?.let { imgUrl ->
             val ctx = LocalContext.current
@@ -387,7 +453,8 @@ private fun RootCommentRow(
     thread: ReplyThreadState?,
     modifier: Modifier,
     onToggleReplies: () -> Unit,
-    onOpenImage: (String) -> Unit
+    onOpenImage: (String) -> Unit,
+    onReadFull: () -> Unit = {}
 ) {
     val p = LocalPulsoPalette.current
     val ctx = LocalContext.current
@@ -419,6 +486,8 @@ private fun RootCommentRow(
                                 onToggleReplies(); true
                             } else if (imgTarget.isNotBlank()) {
                                 onOpenImage(imgTarget); true
+                            } else if (cleanText.length > 68) {
+                                onReadFull(); true
                             } else false
                         }
                         else -> false
@@ -527,7 +596,7 @@ private fun RootCommentRow(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier) {
+private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onReadFull: () -> Unit = {}) {
     val p = LocalPulsoPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
@@ -553,6 +622,11 @@ private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier) {
             modifier.weight(1f)
                 .onFocusChanged { focused = it.isFocused }
                 .focusable()
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER) && repText.length > 68) {
+                        onReadFull(); true
+                    } else false
+                }
                 .background(if (focused) p.cardFocusedBg else p.replyBg, RoundedCornerShape(10.dp))
                 .border(if (focused) 1.8.dp else 0.8.dp, if (focused) p.focusBorder else p.border, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
