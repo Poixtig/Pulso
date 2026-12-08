@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -263,14 +264,16 @@ class FeedViewModel(
                 val st = preferences.settings.value
                 if (st.preloadEnabled) {
                     scope.launch {
-                        delay(2_200L)
-                        if (playerHost.bufferedAheadSec() >= 5.0f && playerHost.uiState.value.isPlaying) {
+                        delay(800L)
+                        if (playerHost.bufferedAheadSec() >= 3.0f && playerHost.uiState.value.isPlaying) {
                             val curI = _screenState.value.currentIndex
-                            val nextItem = _screenState.value.items.getOrNull(curI + 1)
-                            if (nextItem != null && !nextItem.isImagePost) {
-                                val nextUrl = com.poixtig.pulso.player.PulsoCdnHealthTracker.rankUrls(listOf(nextItem.videoUrl) + nextItem.backupUrls).firstOrNull()
-                                if (!nextUrl.isNullOrBlank()) playerHost.prebufferManager.prebufferQueue(listOf(nextUrl))
+                            val nextUrls = (1..2).mapNotNull { off ->
+                                val cand = _screenState.value.items.getOrNull(curI + off)
+                                if (cand != null && !cand.isImagePost) {
+                                    com.poixtig.pulso.player.PulsoCdnHealthTracker.rankUrls(listOf(cand.videoUrl) + cand.backupUrls).firstOrNull()
+                                } else null
                             }
+                            if (nextUrls.isNotEmpty()) playerHost.prebufferManager.prebufferQueue(nextUrls)
                         }
                     }
                 }
@@ -1871,21 +1874,22 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     ) {
         val ratio = (if (playerState.videoHeight > 0) playerState.videoWidth.toFloat() / playerState.videoHeight else 9f / 16f).coerceIn(0.42f, 2.4f)
         val isPortraitVideo = ratio < 1.15f
-        val commentRightShift by animateDpAsState(
+        val rawCommentShift by animateDpAsState(
             targetValue = if (screenState.commentDrawerOpen) 380.dp else 0.dp,
-            animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 340f),
             label = "tvos_comment_shift"
         )
+        val commentRightShift = rawCommentShift.coerceAtLeast(0.dp)
         val pauseVideoScale by animateFloatAsState(
             targetValue = if (isPausedQuickBar) 0.985f else 1.0f,
-            animationSpec = spring(dampingRatio = 0.88f, stiffness = 320f),
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f),
             label = "tvos_pause_scale"
         )
-        var showIntroStats by remember(cur?.awemeId) { mutableStateOf(true) }
+        var showIntroHud by remember(cur?.awemeId) { mutableStateOf(true) }
         LaunchedEffect(cur?.awemeId) {
-            showIntroStats = true
+            showIntroHud = true
             delay(4_200L)
-            showIntroStats = false
+            showIntroHud = false
         }
 
         // Pure Douyin Default Dark Backdrop (#161823) — ZERO stretched cover background!
@@ -1948,11 +1952,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         }
                     }
                 }
-                // Zero-black-flash cover curtain with smooth tvOS crossfade on video switch!
+                // Instant-snap cover curtain (0ms entry, silky 180ms melt into live first frame!)
                 AnimatedVisibility(
                     visible = cur?.isImagePost != true && !playerState.firstFrameRendered && bgCoverUrl.isNotBlank(),
-                    enter = fadeIn(tween(140)),
-                    exit = fadeOut(tween(240)),
+                    enter = EnterTransition.None,
+                    exit = fadeOut(tween(180)),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     val coverReq = remember(bgCoverUrl) {
@@ -1988,7 +1992,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             // Pre-warm next 2 video covers into Coil memory cache for truly instant zero-black-flash transitions
             val curI = screenState.currentIndex
             val loader = ctx.imageLoader
-            for (off in 1..2) {
+            for (off in 1..3) {
                 val cUrl = screenState.items.getOrNull(curI + off)?.coverUrl.orEmpty()
                 if (cUrl.isNotBlank()) {
                     loader.enqueue(
@@ -2097,35 +2101,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val allowDetailsByMode = when (settings.detailDisplayMode) {
             com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN -> false
             com.poixtig.pulso.data.prefs.DetailDisplayMode.ALWAYS_SHOW -> true
-            com.poixtig.pulso.data.prefs.DetailDisplayMode.AUTO_HIDE -> (isPortraitVideo || screenState.hudVisible || showLandscapeLoadingOrSeek)
+            com.poixtig.pulso.data.prefs.DetailDisplayMode.AUTO_HIDE -> (showIntroHud || screenState.hudVisible || showLandscapeLoadingOrSeek)
         }
-        // First-4s frameless right-side interaction stats (Like / Comment / Collect / Share, non-focusable)
-        AnimatedVisibility(
-            visible = showIntroStats && !cleanScreenMode && settings.detailDisplayMode != com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN && !hasModalOverlay && !isPausedQuickBar && !screenState.dlnaCastActive && cur != null,
-            enter = fadeIn(tween(260)) + slideInHorizontally(spring(0.86f, 360f)) { it / 3 },
-            exit = fadeOut(tween(380)) + slideOutHorizontally(tween(320)) { it / 3 },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 72.dp)
-        ) {
-            val statsItem = cur ?: return@AnimatedVisibility
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                FramelessStatItem(label = formatCount(statsItem.likeCount)) {
-                    HeartVectorIcon(color = if (statsItem.isLiked) Color(0xFFFE2C55) else Color(0xE8FFFFFF), filled = statsItem.isLiked, size = 24.dp)
-                }
-                FramelessStatItem(label = formatCount(statsItem.commentCount)) {
-                    CommentVectorIcon(color = Color(0xE8FFFFFF), filled = false, size = 24.dp)
-                }
-                FramelessStatItem(label = formatCount(statsItem.collectCount)) {
-                    StarVectorIcon(color = if (statsItem.isCollected) Color(0xFFFFD046) else Color(0xE8FFFFFF), filled = statsItem.isCollected, size = 24.dp)
-                }
-                FramelessStatItem(label = formatCount(statsItem.shareCount)) {
-                    ShareVectorIcon(color = Color(0xE8FFFFFF), size = 24.dp)
-                }
-            }
-        }
-        AnimatedVisibility(visible = !cleanScreenMode && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && allowDetailsByMode && !isPausedQuickBar && cur != null, enter = fadeIn(tween(240)), exit = fadeOut(tween(260)), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = !cleanScreenMode && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && allowDetailsByMode && !isPausedQuickBar && cur != null, enter = fadeIn(tween(260)), exit = fadeOut(tween(340)), modifier = Modifier.fillMaxSize()) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
                 if (!isPortraitVideo) {
@@ -2189,7 +2167,42 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         ObsidianCapsule("${settings.playbackSpeed}x")
                     }
                 }
-                // Right-side vertical action rail hidden during clean fullscreen playback (actions live in OK Pause Bar)
+                // Unified right-side frameless Author Avatar + Interaction Stats (100% synced fade with left author/desc!)
+                Column(
+                    Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 44.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Box(
+                        Modifier.size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xCC161823), CircleShape)
+                            .border(1.5.dp, Color(0xCCFFFFFF), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (v.authorAvatarUrl.isNotBlank()) {
+                            val avReq = remember(v.authorAvatarUrl) {
+                                ImageRequest.Builder(ctx).data(v.authorAvatarUrl).size(96, 96)
+                                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
+                            }
+                            AsyncImage(model = avReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    FramelessStatItem(label = formatCount(v.likeCount)) {
+                        HeartVectorIcon(color = if (v.isLiked) Color(0xFFFE2C55) else Color(0xE8FFFFFF), filled = v.isLiked, size = 24.dp)
+                    }
+                    FramelessStatItem(label = formatCount(v.commentCount)) {
+                        CommentVectorIcon(color = Color(0xE8FFFFFF), filled = false, size = 24.dp)
+                    }
+                    FramelessStatItem(label = formatCount(v.collectCount)) {
+                        StarVectorIcon(color = if (v.isCollected) Color(0xFFFFD046) else Color(0xE8FFFFFF), filled = v.isCollected, size = 24.dp)
+                    }
+                    FramelessStatItem(label = formatCount(v.shareCount)) {
+                        ShareVectorIcon(color = Color(0xE8FFFFFF), size = 24.dp)
+                    }
+                }
                 if (false) Column(
                     Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 86.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

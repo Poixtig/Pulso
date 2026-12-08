@@ -178,7 +178,7 @@ class FeedPrebufferManager(
     fun isCached(url: String?): Boolean = !url.isNullOrBlank() && cachedKeys.contains(cacheKeyFor(url))
     fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }
     fun prebufferQueue(urls: List<String>) {
-        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) && !inFlightKeys.contains(cacheKeyFor(it)) }.take(1)
+        val clean = urls.filter { it.isNotBlank() && !cachedKeys.contains(cacheKeyFor(it)) && !inFlightKeys.contains(cacheKeyFor(it)) }.take(2)
         if (clean.isEmpty()) return
         val batchKey = clean.joinToString("|") { cacheKeyFor(it) }
         val cleanKeys = clean.map { cacheKeyFor(it) }
@@ -195,7 +195,7 @@ class FeedPrebufferManager(
                 val res = try {
                     runCatching {
                         val ds = cacheDataSourceFactory.createDataSourceForDownloading()
-                        val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(768L * 1024L).build()
+                        val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(960L * 1024L).build()
                         val w = CacheWriter(ds, spec, null, null)
                         activeWriter = w
                         val ok = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
@@ -280,7 +280,7 @@ class SinglePlayerHost(
         .setBufferDurationsMs(
             if (isLowMemoryTier) 4_000 else 4_500,
             if (isLowMemoryTier) 14_000 else 16_000,
-            450,
+            150,
             1_200
         )
         .setTargetBufferBytes((if (isLowMemoryTier) 12 else 18) * 1024 * 1024)
