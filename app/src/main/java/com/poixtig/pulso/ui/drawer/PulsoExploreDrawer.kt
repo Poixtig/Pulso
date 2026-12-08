@@ -111,6 +111,9 @@ fun PulsoExploreDrawer(
     isAutoLoadCapped: Boolean = false,
     hasMore: Boolean = false,
     error: String?,
+    autoplayModeLabel: String = "正序连播",
+    autoplayActive: Boolean = true,
+    onCycleAutoplayMode: () -> Unit = {},
     onSelect: (List<ShortVideoItem>, Int) -> Unit,
     onLoadMore: () -> Unit = {},
     onRetry: () -> Unit = {},
@@ -260,6 +263,12 @@ fun PulsoExploreDrawer(
                 } else if (!isMixMode && displayItems.isNotEmpty()) {
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            HeaderActionPill(
+                                label = "连播：$autoplayModeLabel",
+                                selected = autoplayActive
+                            ) {
+                                onCycleAutoplayMode()
+                            }
                             AuthorSortMode.entries.forEachIndexed { idx, mode ->
                                 HeaderActionPill(
                                     label = mode.label,

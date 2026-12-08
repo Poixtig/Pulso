@@ -56,9 +56,9 @@ enum class DetailDisplayMode(val key: String, val label: String) {
 }
 
 enum class AutoplayMode(val key: String, val label: String, val shortLabel: String) {
-    DOWN("down", "向下连播（顺着看）", "向下"),
-    UP("up", "向上连播（往新追更）", "向上"),
-    OFF("off", "关闭连播（单条循环）", "关");
+    UP("up", "正序连播 (旧→新)", "正序连播"),
+    DOWN("down", "倒序连播 (新→旧)", "倒序连播"),
+    OFF("off", "关闭连播", "关闭连播");
     companion object { fun fromKey(k: String?, legacyAuto: Boolean) = entries.firstOrNull { it.key == k } ?: if (legacyAuto) DOWN else OFF }
 }
 
