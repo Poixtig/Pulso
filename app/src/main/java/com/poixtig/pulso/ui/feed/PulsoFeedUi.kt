@@ -2112,16 +2112,16 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 FramelessStatItem(label = formatCount(statsItem.likeCount)) {
-                    HeartVectorIcon(if (statsItem.isLiked) Color(0xFFFE2C55) else Color(0xE8FFFFFF), 24.dp, filled = statsItem.isLiked)
+                    HeartVectorIcon(color = if (statsItem.isLiked) Color(0xFFFE2C55) else Color(0xE8FFFFFF), filled = statsItem.isLiked, size = 24.dp)
                 }
                 FramelessStatItem(label = formatCount(statsItem.commentCount)) {
-                    CommentVectorIcon(Color(0xE8FFFFFF), 24.dp)
+                    CommentVectorIcon(color = Color(0xE8FFFFFF), filled = false, size = 24.dp)
                 }
                 FramelessStatItem(label = formatCount(statsItem.collectCount)) {
-                    StarVectorIcon(if (statsItem.isCollected) Color(0xFFFFD046) else Color(0xE8FFFFFF), 24.dp, filled = statsItem.isCollected)
+                    StarVectorIcon(color = if (statsItem.isCollected) Color(0xFFFFD046) else Color(0xE8FFFFFF), filled = statsItem.isCollected, size = 24.dp)
                 }
                 FramelessStatItem(label = formatCount(statsItem.shareCount)) {
-                    ShareVectorIcon(Color(0xE8FFFFFF), 24.dp)
+                    ShareVectorIcon(color = Color(0xE8FFFFFF), size = 24.dp)
                 }
             }
         }
