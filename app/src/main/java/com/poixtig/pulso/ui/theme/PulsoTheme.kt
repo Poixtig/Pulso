@@ -253,16 +253,16 @@ private const val PULSO_AGSL_LENS_SHADER = """
 
 @androidx.compose.runtime.Composable
 fun androidx.compose.ui.Modifier.pulsoLiquidGlassBackdrop(active: Boolean): androidx.compose.ui.Modifier {
-    val blurRadius by androidx.compose.animation.core.animateFloatAsState(
+    val blurRadius = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (active) 24f else 0f,
         animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 340f),
         label = "plg_blur"
-    )
-    val lensStrength by androidx.compose.animation.core.animateFloatAsState(
+    ).value
+    val lensStrength = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (active) 0.045f else 0f,
         animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 340f),
         label = "plg_lens"
-    )
+    ).value
     if (blurRadius <= 0.5f) return this
     return this.graphicsLayer {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
