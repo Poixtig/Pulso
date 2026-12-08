@@ -1,7 +1,7 @@
 {
-  "versionName": "1.1.1",
-  "versionCode": 65,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.1/Pulso-v1.1.1-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.1/Pulso-v1.1.1-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.1.1：Android 14 (API 33+) 启用真硬件 AGSL RuntimeShader 折射 + RenderEffect 实时背景模糊（精选页呼出搜索/设置实时折射模糊底层海报）与 tvOS 焦点扫光动效。"
+  "versionName": "1.1.2",
+  "versionCode": 66,
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.2/Pulso-v1.1.2-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.1.2/Pulso-v1.1.2-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.1.2：同步加固背景液态玻璃 RenderEffect.createBlurEffect 弹簧过冲防闪退机制，并缓存 AGSL RuntimeShader 提升帧率稳定性。"
 }

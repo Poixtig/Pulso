@@ -6,7 +6,7 @@ on:
       version_name:
         description: "Release version name"
         required: false
-        default: "1.1.1"
+        default: "1.1.2"
       version_code:
         description: "Release version code"
         required: false
@@ -41,8 +41,8 @@ jobs:
 
       - name: Assemble 32-bit armeabi-v7a Release APK
         run: |
-          VERSION="${{ github.event.inputs.version_name || '1.1.1' }}"
-          VCODE="${{ github.event.inputs.version_code || '65' }}"
+          VERSION="${{ github.event.inputs.version_name || '1.1.2' }}"
+          VCODE="${{ github.event.inputs.version_code || '66' }}"
           gradle :app:assembleRelease -PPULSO_VERSION_NAME="$VERSION" -PPULSO_VERSION_CODE="$VCODE" --stacktrace
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
           APK_OUT="app/build/outputs/apk/release/Pulso-v${VERSION}-armeabi-v7a-release.apk"
