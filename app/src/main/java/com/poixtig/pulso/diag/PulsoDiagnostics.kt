@@ -28,6 +28,11 @@ object PulsoDiagnostics {
 
     @Volatile
     var lastCrashSummary: String = ""
+
+    fun clearLastCrash(context: Context) {
+        lastCrashSummary = ""
+        runCatching { File(context.applicationContext.filesDir, CRASH_FILE).delete() }
+    }
         private set
 
     fun init(context: Context) {

@@ -610,6 +610,30 @@ class DouyinFeedApi(
         RawFeedPage(finalItems, nc, hm, usedBridge)
     }
 
+    @Volatile private var cachedCsrfToken: String = ""
+
+    private fun fetchCsrfToken(cookieHeader: String, forceRefresh: Boolean = false): String {
+        if (!forceRefresh && cachedCsrfToken.isNotBlank()) return cachedCsrfToken
+        val headReq = Request.Builder()
+            .url(DouyinEndpoints.apiUrl("/aweme/v1/web/history/write/").build())
+            .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+            .header("Referer", DouyinEndpoints.baseOrigin() + "/")
+            .header("Origin", DouyinEndpoints.baseOrigin())
+            .header("Cookie", cookieHeader)
+            .header("x-secsdk-csrf-request", "1")
+            .header("x-secsdk-csrf-version", "1.2.22")
+            .head()
+            .build()
+        val token = runCatching {
+            httpClient.newCall(headReq).execute().use { resp ->
+                val raw = resp.header("x-ware-csrf-token").orEmpty().trim()
+                if (raw.contains(",")) raw.split(",").getOrNull(1).orEmpty().trim() else raw
+            }
+        }.getOrDefault("")
+        if (token.isNotBlank()) cachedCsrfToken = token
+        return token
+    }
+
     suspend fun reportWatchHistory(
         awemeId: String,
         authorUid: String,
@@ -628,15 +652,17 @@ class DouyinFeedApi(
             .addQueryParameter("aid", "6383")
             .addQueryParameter("channel", "channel_pc_web")
             .addQueryParameter("pc_client_type", "1")
-            .addQueryParameter("version_code", "170400")
-            .addQueryParameter("version_name", "17.4.0")
+            .addQueryParameter("version_code", "190500")
+            .addQueryParameter("version_name", "19.5.0")
             .addQueryParameter("cookie_enabled", "true")
             .addQueryParameter("platform", "PC")
             .addQueryParameter("webid", webid)
             .addQueryParameter("msToken", msToken)
             .build()
+        val encId = java.net.URLEncoder.encode(awemeId, "UTF-8")
         val formParts = buildList {
-            add("aweme_id=${java.net.URLEncoder.encode(awemeId, "UTF-8")}")
+            add("aweme_id=$encId")
+            add("item_id=$encId")
             if (authorUid.isNotBlank() && authorUid.all { it.isDigit() }) {
                 add("author_id=$authorUid")
             }
@@ -649,24 +675,33 @@ class DouyinFeedApi(
         val rawQ = urlObj.encodedQuery.orEmpty()
         val ab = runCatching { DouyinABogusSigner.signQuery(rawQ, formBody, DouyinSessionManager.DESKTOP_USER_AGENT) }.getOrNull().orEmpty()
         val finalUrl = if (ab.isNotBlank()) urlObj.newBuilder().addQueryParameter("a_bogus", ab).build() else urlObj
-        val req = Request.Builder().url(finalUrl)
-            .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
-            .header("Referer", DouyinEndpoints.baseOrigin() + "/")
-            .header("Origin", DouyinEndpoints.baseOrigin())
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Cookie", cookieHeader)
-            .post(formBody.toRequestBody("application/x-www-form-urlencoded; charset=UTF-8".toMediaType()))
-            .build()
         var code = -1
         var statusCode = -1
-        runCatching {
-            httpClient.newCall(req).execute().use { resp ->
-                code = resp.code
-                val txt = resp.body?.string().orEmpty()
-                if (resp.isSuccessful && txt.isNotBlank()) {
-                    statusCode = runCatching { json.parseToJsonElement(txt).jsonObject["status_code"]?.jsonPrimitive?.intOrNull ?: -1 }.getOrDefault(-1)
+        for (attempt in 0..1) {
+            val csrf = fetchCsrfToken(cookieHeader, forceRefresh = attempt > 0)
+            val req = Request.Builder().url(finalUrl)
+                .header("User-Agent", DouyinSessionManager.DESKTOP_USER_AGENT)
+                .header("Referer", DouyinEndpoints.baseOrigin() + "/?recommend=1")
+                .header("Origin", DouyinEndpoints.baseOrigin())
+                .header("Accept", "application/json, text/plain, */*")
+                .header("Sec-Fetch-Dest", "empty")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Site", "same-origin")
+                .apply { if (csrf.isNotBlank()) header("X-Secsdk-Csrf-Token", csrf) }
+                .header("Cookie", cookieHeader)
+                .post(formBody.toRequestBody("application/x-www-form-urlencoded; charset=UTF-8".toMediaType()))
+                .build()
+            runCatching {
+                httpClient.newCall(req).execute().use { resp ->
+                    code = resp.code
+                    val txt = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful && txt.isNotBlank()) {
+                        statusCode = runCatching { json.parseToJsonElement(txt).jsonObject["status_code"]?.jsonPrimitive?.intOrNull ?: -1 }.getOrDefault(-1)
+                    }
                 }
             }
+            if (statusCode == 0 || code != 403) break
+            cachedCsrfToken = ""
         }
         if (statusCode != 0 && webBridge != null && webBridge.isReady()) {
             val rel = "${urlObj.encodedPath}?${urlObj.encodedQuery.orEmpty()}"

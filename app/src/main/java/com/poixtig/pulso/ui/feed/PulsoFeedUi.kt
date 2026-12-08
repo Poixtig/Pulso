@@ -1561,7 +1561,7 @@ class FeedViewModel(
         historySyncJob?.cancel()
         if (!preferences.settings.value.syncCloudHistory) return
         if (_screenState.value.dlnaCastActive) return
-        if (historySyncConsecutiveErrors >= 1) return
+        if (historySyncConsecutiveErrors >= 5) return
         if (syncedHistoryIds.contains(item.awemeId)) return
         val preId = lastSyncedAwemeId
         val preSeen = lastSyncedSeen95
@@ -1578,7 +1578,7 @@ class FeedViewModel(
                 lastSyncedSeen95 = (playerHost.positionMs.value * 100L / d) >= 95L
             } else {
                 historySyncConsecutiveErrors++
-                if (historySyncConsecutiveErrors >= 1) {
+                if (historySyncConsecutiveErrors >= 5) {
                     PulsoDiagnostics.log("HistorySync", "Paused for session after 3 consecutive errors")
                 }
             }
@@ -1920,19 +1920,22 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     AndroidView(factory = { ctx -> SurfaceView(ctx).also { playerHost.exoPlayer.setVideoSurfaceView(it) } },
                         onRelease = { playerHost.exoPlayer.clearVideoSurfaceView(it) }, modifier = Modifier.fillMaxSize())
                 }
-                // Image-post full-screen carousel overlay (low-memory Coil RGB_565 1080p cap)
+                // Image-post full-screen carousel overlay (low-memory Coil RGB_565 1080p cap + fallback)
                 if (cur?.isImagePost == true && cur.imageUrls.isNotEmpty()) {
                     val safeIdx = imageSlideIndex.coerceIn(0, cur.imageUrls.lastIndex)
                     val slideUrl = cur.imageUrls[safeIdx]
-                    val slideReq = remember(slideUrl) {
-                        ImageRequest.Builder(ctx).data(slideUrl).size(1920, 1080)
-                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(180).build()
+                    var useFallbackCover by remember(slideUrl) { mutableStateOf(false) }
+                    val activeImgUrl = if (useFallbackCover && cur.coverUrl.isNotBlank()) cur.coverUrl else slideUrl
+                    val slideReq = remember(activeImgUrl) {
+                        ImageRequest.Builder(ctx).data(activeImgUrl).size(1920, 1080)
+                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(160).build()
                     }
                     Box(Modifier.fillMaxSize().background(Color(0xFF161823)), contentAlignment = Alignment.Center) {
                         AsyncImage(
                             model = slideReq,
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
+                            onError = { if (!useFallbackCover) useFallbackCover = true },
                             modifier = Modifier.fillMaxSize()
                         )
                         if (cur.imageUrls.size > 1) {
@@ -2031,13 +2034,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             liveBufBytesPerSec >= 1024L -> " · ${liveBufBytesPerSec / 1024L} KB/s"
             else -> ""
         }
-        AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
+        AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible && cur?.isImagePost != true, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
             Row(Modifier.background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PulsoNetworkBufferLoader(size = 20.dp)
                 Text("缓冲中$bufSpeedText", color = PulsoColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         } 
-        AnimatedVisibility(visible = showDelayedSwitchLoader, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
+        AnimatedVisibility(visible = showDelayedSwitchLoader && cur?.isImagePost != true, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
             Box(Modifier.background(Color(0x9E0E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 PulsoMiniLoader(size = 34.dp)
             }
@@ -2167,9 +2170,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         ObsidianCapsule("${settings.playbackSpeed}x")
                     }
                 }
-                // Unified right-side frameless Author Avatar + Interaction Stats (100% synced fade with left author/desc!)
+                // Unified right-side frameless Author Avatar + Interaction Stats (100% synced fade, safely above progress bar!)
                 Column(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 44.dp),
+                    Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 104.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
