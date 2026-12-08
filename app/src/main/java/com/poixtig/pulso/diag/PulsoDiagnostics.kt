@@ -28,12 +28,12 @@ object PulsoDiagnostics {
 
     @Volatile
     var lastCrashSummary: String = ""
+        private set
 
     fun clearLastCrash(context: Context) {
         lastCrashSummary = ""
         runCatching { File(context.applicationContext.filesDir, CRASH_FILE).delete() }
     }
-        private set
 
     fun init(context: Context) {
         val appCtx = context.applicationContext
