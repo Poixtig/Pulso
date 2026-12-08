@@ -30,6 +30,13 @@ enum class LiquidGlassMode(val key: String, val label: String, val alphaTop: Flo
     companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: BALANCED }
 }
 
+enum class DetailDisplayMode(val key: String, val label: String) {
+    AUTO_HIDE("auto", "自动隐藏"),
+    ALWAYS_SHOW("always", "始终显示"),
+    CLEAN("clean", "沉浸清屏");
+    companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: AUTO_HIDE }
+}
+
 enum class AutoplayMode(val key: String, val label: String, val shortLabel: String) {
     DOWN("down", "向下连播（顺着看）", "向下"),
     UP("up", "向上连播（往新追更）", "向上"),
@@ -72,6 +79,9 @@ data class PulsoSettings(
     val danmakuMergeCount: Boolean = true,
     val danmakuOffsetMs: Int = 0,
     val showDetailsOnSwitch: Boolean = false,
+    val detailDisplayMode: DetailDisplayMode = DetailDisplayMode.AUTO_HIDE,
+    val resetDecoderOnSwitch: Boolean = false,
+    val showClockCapsule: Boolean = true,
     val themeMode: PulsoThemeMode = PulsoThemeMode.DARK,
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.BALANCED,
     val dlnaCastEnabled: Boolean = true
@@ -125,6 +135,9 @@ class PulsoPreferences(context: Context) {
             danmakuMergeCount = prefs.getBoolean("danmaku_merge_count", true),
             danmakuOffsetMs = prefs.getInt("danmaku_offset_ms", 0).coerceIn(-3000, 3000),
             showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false),
+            detailDisplayMode = DetailDisplayMode.fromKey(prefs.getString("detail_display_mode", null)),
+            resetDecoderOnSwitch = prefs.getBoolean("reset_decoder_on_switch", false),
+            showClockCapsule = prefs.getBoolean("show_clock_capsule", true),
             themeMode = PulsoThemeMode.fromKey(prefs.getString("theme_mode", PulsoThemeMode.DARK.key)),
             liquidGlassMode = LiquidGlassMode.fromKey(prefs.getString("liquid_glass_mode", LiquidGlassMode.BALANCED.key)),
             dlnaCastEnabled = prefs.getBoolean("dlna_cast_enabled", true)
@@ -146,7 +159,7 @@ class PulsoPreferences(context: Context) {
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
             .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled).putBoolean("sync_cloud_history", u.syncCloudHistory).putBoolean("show_player_stats", u.showPlayerStats)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
-            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("theme_mode", u.themeMode.key).putString("liquid_glass_mode", u.liquidGlassMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
+            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("detail_display_mode", u.detailDisplayMode.key).putBoolean("reset_decoder_on_switch", u.resetDecoderOnSwitch).putBoolean("show_clock_capsule", u.showClockCapsule).putString("theme_mode", u.themeMode.key).putString("liquid_glass_mode", u.liquidGlassMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
             .apply()
     }
 }

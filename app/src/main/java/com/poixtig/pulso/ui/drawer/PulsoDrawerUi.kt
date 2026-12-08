@@ -226,6 +226,7 @@ fun PulsoSettingsDrawer(
                         DrawerRow("视频编码偏好", settings.codecPref.label) { viewModel.cycleCodecPref() }
                         DrawerRow("仅看横屏视频", if (settings.landscapeOnly) "已开启" else "关闭") { viewModel.toggleLandscapeOnly() }
                         DrawerRow("Surface 绿带兼容修复", if (settings.enableMtkSurfaceWorkaround) "开启" else "关闭") { viewModel.toggleMtkWorkaround() }
+                        DrawerRow("切集重置解码器（防卡死）", if (settings.resetDecoderOnSwitch) "开启" else "关闭") { viewModel.toggleResetDecoderOnSwitch() }
                         DrawerRow("渲染视图模式", if (settings.useTextureViewFallback) "TextureView" else "SurfaceView") { viewModel.toggleTextureViewFallback() }
                         SubSectionTitle("多屏互动")
                         DrawerRow("原生投屏接收 (DLNA)", if (settings.dlnaCastEnabled) screenState.dlnaStatusText.ifBlank { "已开启" } else "已关闭") { viewModel.toggleDlnaCast() }
@@ -266,7 +267,8 @@ fun PulsoSettingsDrawer(
                         DrawerRow("弹幕时间偏移校准", "‹ $offLabel ›", onStepLeft = { viewModel.stepDanmakuOffset(-500) }, onStepRight = { viewModel.stepDanmakuOffset(500) }) { viewModel.stepDanmakuOffset(500) }
                         SubSectionTitle("外观与交互")
                         DrawerRow("外观主题（浅色/深色）", "‹ ${settings.themeMode.label} ›", onStepLeft = { viewModel.cycleThemeMode() }, onStepRight = { viewModel.cycleThemeMode() }) { viewModel.cycleThemeMode() }
-                        DrawerRow("切视频前 3 秒显示详情", if (settings.showDetailsOnSwitch) "开启" else "关闭") { viewModel.toggleShowDetailsOnSwitch() }
+                        DrawerRow("播放详情显示模式", "‹ ${settings.detailDisplayMode.label} ›", onStepLeft = { viewModel.stepDetailDisplayMode(-1) }, onStepRight = { viewModel.stepDetailDisplayMode(1) }) { viewModel.stepDetailDisplayMode(1) }
+                        DrawerRow("右上角实时时钟", if (settings.showClockCapsule) "开启" else "关闭") { viewModel.toggleShowClockCapsule() }
                         DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出") { viewModel.toggleConfirmOnExit() }
                         DrawerRow("定时休眠关闭", if (settings.sleepTimerMinutes == 0) "关闭" else "${settings.sleepTimerMinutes} 分钟") { viewModel.cycleSleepTimer() }
                         SubSectionTitle("作者与合集连播")
@@ -275,7 +277,9 @@ fun PulsoSettingsDrawer(
                         if (!curItem?.mixId.isNullOrBlank()) DrawerRow("查看当前合集剧集", curItem!!.mixName.ifBlank { "剧集列表" }) { val app = context.applicationContext as PulsoApp; viewModel.openCurrentMixVideos(app) }
                     }
                     DrawerCategory.STORAGE -> {
-                        DrawerRow("本地去重保留周期", "${settings.dedupRetentionDays} 天", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.toggleRetentionDays() }
+                        LaunchedEffect(Unit) { viewModel.refreshCacheSize(context) }
+                        DrawerRow("清理视频与图片缓存", if (screenState.isClearingCache) "清理中..." else "${screenState.cacheSizeText} · 点击清理", modifier = Modifier.focusRequester(subpageFirstFocus)) { viewModel.clearAllMediaCache(context) }
+                        DrawerRow("本地去重保留周期", "${settings.dedupRetentionDays} 天") { viewModel.toggleRetentionDays() }
                         DrawerRow("清空本地去重记录", "当前 ${screenState.watchedRecordCount} 条") { viewModel.clearDedupHistory() }
                         SubSectionTitle("最近一次拉流去重统计")
                         Text("${diagnostic.statusMessage}\n上次重复率：${diagnostic.lastDuplicateRatePercent}% · 磁盘缓存上限：${settings.diskCacheMb} MB", color = LocalPulsoPalette.current.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)

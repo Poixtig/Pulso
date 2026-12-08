@@ -51,6 +51,7 @@ object PulsoCdnHealthTracker {
     const val PENALTY_TTL_MS: Long = 5L * 60L * 1000L
     private data class Entry(val score: Int, val lastFailMs: Long)
     private val entries = java.util.concurrent.ConcurrentHashMap<String, Entry>()
+    private val avgFirstFrameMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     fun extractHost(url: String): String {
         if (url.isBlank()) return ""
@@ -71,6 +72,21 @@ object PulsoCdnHealthTracker {
         if (host.isNotBlank()) entries.remove(host)
     }
 
+    fun recordFirstFrameLatency(url: String, latencyMs: Long) {
+        val host = extractHost(url)
+        if (host.isBlank() || latencyMs <= 0L) return
+        val clamped = latencyMs.coerceIn(50L, 12_000L)
+        avgFirstFrameMs.compute(host) { _, old ->
+            if (old == null) clamped else ((old * 7L + clamped * 3L) / 10L)
+        }
+    }
+
+    fun avgLatencyMs(url: String): Long {
+        val host = extractHost(url)
+        if (host.isBlank()) return 2500L
+        return avgFirstFrameMs[host] ?: 2500L
+    }
+
     fun penaltyScore(url: String, nowMs: Long = System.currentTimeMillis()): Int {
         val host = extractHost(url)
         if (host.isBlank()) return 0
@@ -86,11 +102,15 @@ object PulsoCdnHealthTracker {
         val clean = urls.filter { it.isNotBlank() }.distinct()
         if (clean.size <= 1) return clean
         return clean.withIndex()
-            .sortedWith(compareBy<IndexedValue<String>> { penaltyScore(it.value, nowMs) }.thenBy { it.index })
+            .sortedWith(
+                compareBy<IndexedValue<String>> { penaltyScore(it.value, nowMs) }
+                    .thenBy { avgLatencyMs(it.value) }
+                    .thenBy { it.index }
+            )
             .map { it.value }
     }
 
-    fun reset() { entries.clear() }
+    fun reset() { entries.clear(); avgFirstFrameMs.clear() }
 }
 
 @OptIn(UnstableApi::class)
@@ -251,9 +271,19 @@ class SinglePlayerHost(
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     val prebufferManager = FeedPrebufferManager(cacheDataSourceFactory, scope)
 
+    private val isLowMemoryTier: Boolean = run {
+        val maxHeapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        maxHeapMb <= 256L || (am?.isLowRamDevice == true)
+    }
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(3_000, 12_000, 100, 350)
-        .setTargetBufferBytes(16 * 1024 * 1024)
+        .setBufferDurationsMs(
+            if (isLowMemoryTier) 2_500 else 3_000,
+            if (isLowMemoryTier) 9_000 else 12_000,
+            100,
+            350
+        )
+        .setTargetBufferBytes((if (isLowMemoryTier) 10 else 16) * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true).build()
     private val renderersFactory = MtkRenderersFactory(appContext) { preferences.settings.value.enableMtkSurfaceWorkaround }
 
@@ -277,6 +307,9 @@ class SinglePlayerHost(
     private var backupUrlIndex = 0
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var isAppForeground: Boolean = true
+    @Volatile private var wasPlayingBeforeBg: Boolean = false
+    @Volatile private var bgStopPositionMs: Long = 0L
+    @Volatile private var bgStopTimeMs: Long = 0L
     private inline fun onMain(crossinline block: () -> Unit) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block()
         else mainHandler.post { block() }
@@ -288,6 +321,8 @@ class SinglePlayerHost(
     private var onFirstFrameCb: ((ShortVideoItem) -> Unit)? = null
               private var onHttpExpiredCb: (() -> Unit)? = null
     private var ticker: Job? = null
+    private var firstFrameWatchdog: Job? = null
+    private var stallRecoveryCount = 0
 
     init {
         exoPlayer.addListener(object : Player.Listener {
@@ -297,8 +332,15 @@ class SinglePlayerHost(
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { _uiState.value = _uiState.value.copy(isPlaying = isPlaying) }
             override fun onRenderedFirstFrame() {
+                firstFrameWatchdog?.cancel()
+                stallRecoveryCount = 0
                 PulsoCdnHealthTracker.recordSuccess(lastLoadedUrl)
-                if (playStartMs > 0L) { val ms = System.currentTimeMillis() - playStartMs; playStartMs = 0L; com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}") }
+                if (playStartMs > 0L) {
+                    val ms = System.currentTimeMillis() - playStartMs
+                    playStartMs = 0L
+                    PulsoCdnHealthTracker.recordFirstFrameLatency(lastLoadedUrl, ms)
+                    com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}")
+                }
                 _uiState.value = _uiState.value.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null)
                 currentItem?.let { onFirstFrameCb?.invoke(it) }
             }
@@ -306,7 +348,18 @@ class SinglePlayerHost(
                 if (sz.width > 0 && sz.height > 0) _uiState.value = _uiState.value.copy(videoWidth = sz.width, videoHeight = sz.height)
             }
             override fun onPlayerError(error: PlaybackException) {
+                firstFrameWatchdog?.cancel()
+                if (!isAppForeground) {
+                    com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "Ignore error in background: ${error.errorCodeName}")
+                    return
+                }
                 val item = currentItem
+                if (item != null && item.isImagePost) {
+                    com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "ImagePost BGM fallback to silent: ${error.errorCodeName}")
+                    runCatching { exoPlayer.stop() }
+                    _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false, firstFrameRendered = true, errorMessage = null)
+                    return
+                }
                 val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
                 val resumePos = exoPlayer.currentPosition.coerceAtLeast(_uiState.value.positionMs).coerceAtLeast(0L)
                 if (item != null && isDecodeErr && !usedH264Fallback) {
@@ -401,6 +454,27 @@ class SinglePlayerHost(
     }
 
     fun playItem(item: ShortVideoItem, startPositionMs: Long = 0L) = onMain {
+        firstFrameWatchdog?.cancel()
+        stallRecoveryCount = 0
+        if (item.isImagePost) {
+            currentItem = item; activeRankedUrls = emptyList(); backupUrlIndex = 0; usedH264Fallback = false
+            playStartMs = 0L; prebufferManager.cancel()
+            _positionMs.value = 0L
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            _uiState.value = PlayerUiState(
+                isPlaying = isAppForeground, isBuffering = false, firstFrameRendered = true,
+                videoWidth = item.width, videoHeight = item.height, playbackSpeed = 1.0f
+            )
+            if (item.musicUrl.isNotBlank()) {
+                exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
+                exoPlayer.playbackParameters = PlaybackParameters(1.0f)
+                loadUrl(item.musicUrl, 0L)
+            } else {
+                lastLoadedUrl = ""
+            }
+            return@onMain
+        }
         val ranked = PulsoCdnHealthTracker.rankUrls(listOf(item.videoUrl) + item.backupUrls)
         val primaryUrl = ranked.firstOrNull() ?: item.videoUrl
         activeRankedUrls = ranked
@@ -426,14 +500,70 @@ class SinglePlayerHost(
         exoPlayer.prepare()
         exoPlayer.playWhenReady = isAppForeground
     }
-    fun setPlaying(play: Boolean) = onMain { val allow = play && isAppForeground; exoPlayer.playWhenReady = allow; if (!allow) exoPlayer.pause() }
+    fun setPlaying(play: Boolean) = onMain { val allow = play && isAppForeground; if (!allow) firstFrameWatchdog?.cancel(); exoPlayer.playWhenReady = allow; if (!allow) exoPlayer.pause() }
     fun setScrubbingMode(enabled: Boolean) { runCatching { exoPlayer.isScrubbingModeEnabled = enabled } }
     fun seekToMs(targetMs: Long) {
         val d = exoPlayer.duration.coerceAtLeast(0L)
         val t = if (d > 0L) targetMs.coerceIn(0L, d) else targetMs.coerceAtLeast(0L)
         exoPlayer.seekTo(t); _positionMs.value = t; _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
     }
-    private fun loadUrl(url: String, startPositionMs: Long = 0L) = onMain { lastLoadedUrl = url; val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build(); if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi); exoPlayer.prepare(); exoPlayer.volume = if (isAppForeground) 1f else 0f; exoPlayer.playWhenReady = isAppForeground }
+    private fun loadUrl(url: String, startPositionMs: Long = 0L) = onMain {
+        lastLoadedUrl = url
+        if (preferences.settings.value.resetDecoderOnSwitch) {
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+        }
+        val mi = MediaItem.Builder().setUri(Uri.parse(url)).setCustomCacheKey(FeedPrebufferManager.cacheKeyFor(url)).build()
+        if (startPositionMs > 500L) exoPlayer.setMediaItem(mi, startPositionMs) else exoPlayer.setMediaItem(mi)
+        exoPlayer.prepare()
+        exoPlayer.volume = if (isAppForeground) 1f else 0f
+        exoPlayer.playWhenReady = isAppForeground
+        scheduleFirstFrameWatchdog(startPositionMs)
+    }
+    private fun scheduleFirstFrameWatchdog(startPositionMs: Long) {
+        firstFrameWatchdog?.cancel()
+        val item = currentItem ?: return
+        if (!isAppForeground || item.isImagePost) return
+        val expectedUrl = lastLoadedUrl
+        firstFrameWatchdog = scope.launch(Dispatchers.Main) {
+            delay(5_500L)
+            if (!isAppForeground || currentItem?.awemeId != item.awemeId || currentItem?.isImagePost == true) return@launch
+            if (_uiState.value.firstFrameRendered || !exoPlayer.playWhenReady) return@launch
+            if (stallRecoveryCount >= 2) {
+                com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "First-frame watchdog max retries reached")
+                return@launch
+            }
+            stallRecoveryCount++
+            PulsoCdnHealthTracker.recordFailure(expectedUrl)
+            if (!usedH264Fallback && item.h264FallbackUrl.isNotBlank() && item.h264FallbackUrl != expectedUrl) {
+                usedH264Fallback = true
+                com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "First-frame 5.5s stall -> H.264 fallback (#$stallRecoveryCount)")
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                loadUrl(item.h264FallbackUrl, startPositionMs)
+                return@launch
+            }
+            var nextUrl = ""
+            while (backupUrlIndex < activeRankedUrls.size && backupUrlIndex < 4) {
+                val cand = activeRankedUrls[backupUrlIndex++]
+                val host = PulsoCdnHealthTracker.extractHost(cand)
+                if (host.contains("music-east") || host == "www.douyin.com" || cand == expectedUrl) continue
+                nextUrl = cand
+                break
+            }
+            if (nextUrl.isNotBlank()) {
+                com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "First-frame 5.5s stall -> switch CDN host=${PulsoCdnHealthTracker.extractHost(nextUrl)}")
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                loadUrl(nextUrl, startPositionMs)
+            } else {
+                com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "First-frame 5.5s stall -> reset MediaCodec reload")
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                loadUrl(expectedUrl, startPositionMs)
+            }
+        }
+    }
     fun togglePlayPause(): Boolean {
         if (_uiState.value.errorMessage != null) { retryCurrent(); return true }
         val next = !exoPlayer.isPlaying; exoPlayer.playWhenReady = next; return next
@@ -445,7 +575,49 @@ class SinglePlayerHost(
     }
     fun applySpeed(speed: Float) = onMain { exoPlayer.playbackParameters = PlaybackParameters(speed); _uiState.value = _uiState.value.copy(playbackSpeed = speed) }
     fun applyAutoAdvance(auto: Boolean) = onMain { exoPlayer.repeatMode = if (auto) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
-    fun pauseForBackground() = onMain { isAppForeground = false; prebufferManager.cancel(); exoPlayer.volume = 0f; exoPlayer.playWhenReady = false; exoPlayer.pause() }
-    fun resumeForeground() = onMain { isAppForeground = true; exoPlayer.volume = 1f }
-    fun release() { ticker?.cancel(); prebufferManager.cancel(); exoPlayer.release() }
+    fun pauseForBackground() = onMain {
+        if (isAppForeground) {
+            wasPlayingBeforeBg = exoPlayer.isPlaying || exoPlayer.playWhenReady
+            bgStopPositionMs = exoPlayer.currentPosition.coerceAtLeast(_positionMs.value).coerceAtLeast(0L)
+            bgStopTimeMs = System.currentTimeMillis()
+        }
+        firstFrameWatchdog?.cancel()
+        isAppForeground = false
+        prebufferManager.cancel()
+        exoPlayer.volume = 0f
+        exoPlayer.playWhenReady = false
+        exoPlayer.stop()
+    }
+    fun resumeForeground(shouldResumePlay: Boolean = true) = onMain {
+        isAppForeground = true
+        exoPlayer.volume = 1f
+        val resumePlay = wasPlayingBeforeBg && shouldResumePlay
+        wasPlayingBeforeBg = false
+        if (resumePlay && lastLoadedUrl.isNotBlank()) {
+            val awayMs = if (bgStopTimeMs > 0L) System.currentTimeMillis() - bgStopTimeMs else 0L
+            if (awayMs > 35L * 60_000L && currentItem?.isImagePost != true) {
+                com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "Resume after ${awayMs / 60000}m, refreshing expired URL")
+                onHttpExpiredCb?.invoke()
+            } else {
+                loadUrl(lastLoadedUrl, bgStopPositionMs)
+            }
+        }
+    }
+    fun getVideoCacheSizeBytes(): Long = runCatching { cache.cacheSpace.coerceAtLeast(0L) }.getOrDefault(0L)
+    fun clearVideoCache(): Long {
+        prebufferManager.cancel()
+        val before = getVideoCacheSizeBytes()
+        val activeKey = if (lastLoadedUrl.isNotBlank()) FeedPrebufferManager.cacheKeyFor(lastLoadedUrl) else ""
+        runCatching {
+            val keys = cache.keys.toList()
+            for (k in keys) {
+                if (k.isNotBlank() && k != activeKey) {
+                    runCatching { cache.removeResource(k) }
+                }
+            }
+        }
+        val after = getVideoCacheSizeBytes()
+        return (before - after).coerceAtLeast(0L)
+    }
+    fun release() { firstFrameWatchdog?.cancel(); ticker?.cancel(); prebufferManager.cancel(); exoPlayer.release() }
 }

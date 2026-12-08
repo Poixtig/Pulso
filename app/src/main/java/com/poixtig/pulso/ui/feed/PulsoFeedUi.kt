@@ -122,6 +122,33 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import kotlin.math.abs
 
+@Composable
+private fun PulsoClockCapsule(modifier: Modifier = Modifier) {
+    var clockText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+        while (true) {
+            clockText = fmt.format(java.util.Date())
+            delay(15_000L)
+        }
+    }
+    if (clockText.isNotBlank()) {
+        Box(
+            modifier
+                .background(Color(0x660E1013), RoundedCornerShape(999.dp))
+                .border(0.75.dp, Color(0x26FFFFFF), RoundedCornerShape(999.dp))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = clockText,
+                color = Color(0xCCFFFFFF),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
 object AmbientColorExtractor {
     private val tints = listOf(Color(0xFF141821), Color(0xFF19141B), Color(0xFF121A18), Color(0xFF1C1614), Color(0xFF13161E), Color(0xFF17181C))
     fun sideTintFor(key: String): Color = if (key.isBlank()) tints[0] else tints[abs(key.hashCode()) % tints.size]
@@ -186,7 +213,9 @@ data class FeedScreenState(
     val logsUrl: String? = null,
     val watchedRecordCount: Int = 0,
     val sleepRemainingMinutes: Int = 0,
-    val autoplayCancelledForCurrent: Boolean = false
+    val autoplayCancelledForCurrent: Boolean = false,
+    val cacheSizeText: String = "计算中...",
+    val isClearingCache: Boolean = false
 ) {
     val currentItem: ShortVideoItem? get() = items.getOrNull(currentIndex)
 }
@@ -471,6 +500,57 @@ class FeedViewModel(
         }
     }
     fun toggleShowDetailsOnSwitch() { preferences.update { it.copy(showDetailsOnSwitch = !it.showDetailsOnSwitch) } }
+    fun stepDetailDisplayMode(delta: Int = 1) {
+        val all = com.poixtig.pulso.data.prefs.DetailDisplayMode.entries
+        val cur = preferences.settings.value.detailDisplayMode
+        val next = all[(all.indexOf(cur) + delta + all.size) % all.size]
+        preferences.update { it.copy(detailDisplayMode = next, showDetailsOnSwitch = next != com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN) }
+        showToast("播放详情：${next.label}")
+    }
+    fun toggleResetDecoderOnSwitch() {
+        val next = !preferences.settings.value.resetDecoderOnSwitch
+        preferences.update { it.copy(resetDecoderOnSwitch = next) }
+        showToast(if (next) "已开启切集重置解码器（兼容模式）" else "已关闭切集重置解码器")
+    }
+    fun toggleShowClockCapsule() {
+        val next = !preferences.settings.value.showClockCapsule
+        preferences.update { it.copy(showClockCapsule = next) }
+    }
+    fun refreshCacheSize(context: android.content.Context) {
+        scope.launch(Dispatchers.IO) {
+            val videoBytes = playerHost.getVideoCacheSizeBytes()
+            val imgDir = java.io.File(context.applicationContext.cacheDir, "image_cache")
+            val imgBytes = runCatching {
+                if (imgDir.exists()) imgDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+            }.getOrDefault(0L)
+            val totalMb = (videoBytes + imgBytes) / (1024.0 * 1024.0)
+            _screenState.value = _screenState.value.copy(cacheSizeText = String.format("%.1f MB", totalMb))
+        }
+    }
+    fun clearAllMediaCache(context: android.content.Context) {
+        if (_screenState.value.isClearingCache) return
+        _screenState.value = _screenState.value.copy(isClearingCache = true)
+        scope.launch(Dispatchers.IO) {
+            val freedVideo = playerHost.clearVideoCache()
+            var freedImg = 0L
+            runCatching {
+                val imgDir = java.io.File(context.applicationContext.cacheDir, "image_cache")
+                if (imgDir.exists()) {
+                    freedImg = imgDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                }
+                context.imageLoader.memoryCache?.clear()
+                context.imageLoader.diskCache?.clear()
+            }
+            val freedMb = (freedVideo + freedImg) / (1024.0 * 1024.0)
+            val remVideo = playerHost.getVideoCacheSizeBytes()
+            val remMb = remVideo / (1024.0 * 1024.0)
+            _screenState.value = _screenState.value.copy(
+                isClearingCache = false,
+                cacheSizeText = String.format("%.1f MB", remMb)
+            )
+            showToast(String.format("已清理 %.1f MB 缓存", freedMb))
+        }
+    }
     fun cycleThemeMode() {
         val all = com.poixtig.pulso.ui.theme.PulsoThemeMode.entries
         val cur = preferences.settings.value.themeMode
@@ -1486,10 +1566,9 @@ class FeedViewModel(
     }
     fun onResume() {
         val st = _screenState.value
-        if (wasPlayingBeforeStop && !st.isUserPaused && !st.drawerOpen && !st.searchScreenOpen && !st.showQrLogin) {
-            wasPlayingBeforeStop = false
-            playerHost.setPlaying(true)
-        }
+        val shouldPlay = !st.isUserPaused && !st.drawerOpen && !st.searchScreenOpen && !st.showQrLogin
+        wasPlayingBeforeStop = false
+        playerHost.resumeForeground(shouldResumePlay = shouldPlay)
     }
     fun onPause() {
         historySyncJob?.cancel()
@@ -1532,6 +1611,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     }
         var cleanScreenMode by remember { mutableStateOf(false) }
     var shareDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
+    val curItemForSlides = screenState.currentItem
+    var imageSlideIndex by remember(curItemForSlides?.awemeId) { mutableStateOf(0) }
+    var imageSlideNonce by remember(curItemForSlides?.awemeId) { mutableStateOf(0) }
     val hasModalOverlay = (shareDialogItem != null) || screenState.drawerOpen || screenState.showExitDialog || screenState.showQrLogin || screenState.availableUpdate != null || screenState.infoDialogTitle != null || screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.jingxuanOpen
     var menuQuickBarVisible by remember { mutableStateOf(false) }
     val jingxuanState = remember { PulsoJingxuanState() }
@@ -1608,6 +1690,22 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         }
                         return@onPreviewKeyEvent true
                     }
+                    if (!hasModalOverlay && !isPausedQuickBar && curItemForSlides?.isImagePost == true && code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        val sz = curItemForSlides.imageUrls.size
+                        if (sz > 1) {
+                            imageSlideIndex = (imageSlideIndex - 1 + sz) % sz
+                            imageSlideNonce++
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (!hasModalOverlay && !isPausedQuickBar && curItemForSlides?.isImagePost == true && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        val sz = curItemForSlides.imageUrls.size
+                        if (sz > 1) {
+                            imageSlideIndex = (imageSlideIndex + 1) % sz
+                            imageSlideNonce++
+                        }
+                        return@onPreviewKeyEvent true
+                    }
                     if (!hasModalOverlay && !isPausedQuickBar && code == KeyEvent.KEYCODE_DPAD_LEFT) {
                         leftHoldJob?.cancel()
                         leftHoldJob = null
@@ -1675,14 +1773,18 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     return@onPreviewKeyEvent false
                 }
                 when (code) {
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (ev.nativeKeyEvent.repeatCount == 0) viewModel.togglePlayPause()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                         if (screenState.dlnaCastActive) return@onPreviewKeyEvent true
                         val rep = ev.nativeKeyEvent.repeatCount
                         val now = System.currentTimeMillis()
                         if (rep == 0 || now - lastVertRepeatMs >= 480L) { lastVertRepeatMs = now; viewModel.nextVideo() }
                         true
                     }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
                         if (screenState.dlnaCastActive) return@onPreviewKeyEvent true
                         val rep = ev.nativeKeyEvent.repeatCount
                         val now = System.currentTimeMillis()
@@ -1706,6 +1808,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (curItemForSlides?.isImagePost == true) return@onPreviewKeyEvent true
                         if (ev.nativeKeyEvent.repeatCount == 0) {
                             rightSeeking = false
                             rightHoldJob?.cancel()
@@ -1723,6 +1826,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (curItemForSlides?.isImagePost == true) return@onPreviewKeyEvent true
                         if (ev.nativeKeyEvent.repeatCount == 0) {
                             leftSeeking = false
                             leftHoldJob?.cancel()
@@ -1751,6 +1855,19 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val bgCoverUrl = cur?.coverUrl.orEmpty()
         Box(Modifier.fillMaxSize().background(Color(0xFF161823)))
 
+        LaunchedEffect(cur?.awemeId, imageSlideIndex, imageSlideNonce, screenState.isUserPaused, hasModalOverlay) {
+            val item = cur ?: return@LaunchedEffect
+            if (!item.isImagePost || item.imageUrls.size <= 1) return@LaunchedEffect
+            val nextImg = item.imageUrls[(imageSlideIndex + 1) % item.imageUrls.size]
+            ctx.imageLoader.enqueue(
+                ImageRequest.Builder(ctx).data(nextImg).size(1920, 1080)
+                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build()
+            )
+            if (screenState.isUserPaused || hasModalOverlay) return@LaunchedEffect
+            delay(3800L)
+            imageSlideIndex = (imageSlideIndex + 1) % item.imageUrls.size
+        }
+
         Box(Modifier.fillMaxSize().padding(end = commentRightShift)) {
             val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
                 else Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
@@ -1762,9 +1879,41 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     AndroidView(factory = { ctx -> SurfaceView(ctx).also { playerHost.exoPlayer.setVideoSurfaceView(it) } },
                         onRelease = { playerHost.exoPlayer.clearVideoSurfaceView(it) }, modifier = Modifier.fillMaxSize())
                 }
+                // Image-post full-screen carousel overlay (low-memory Coil RGB_565 1080p cap)
+                if (cur?.isImagePost == true && cur.imageUrls.isNotEmpty()) {
+                    val safeIdx = imageSlideIndex.coerceIn(0, cur.imageUrls.lastIndex)
+                    val slideUrl = cur.imageUrls[safeIdx]
+                    val slideReq = remember(slideUrl) {
+                        ImageRequest.Builder(ctx).data(slideUrl).size(1920, 1080)
+                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(180).build()
+                    }
+                    Box(Modifier.fillMaxSize().background(Color(0xFF161823)), contentAlignment = Alignment.Center) {
+                        AsyncImage(
+                            model = slideReq,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (cur.imageUrls.size > 1) {
+                            Box(
+                                Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)
+                                    .background(Color(0xB80E1013), RoundedCornerShape(999.dp))
+                                    .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 14.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    "${safeIdx + 1} / ${cur.imageUrls.size} · 左右键翻页",
+                                    color = Color(0xE6FFFFFF),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
                 // Zero-black-flash cover curtain while waiting for first video frame!
                 AnimatedVisibility(
-                    visible = !playerState.firstFrameRendered && bgCoverUrl.isNotBlank(),
+                    visible = cur?.isImagePost != true && !playerState.firstFrameRendered && bgCoverUrl.isNotBlank(),
                     enter = fadeIn(tween(60)),
                     exit = fadeOut(tween(130)),
                     modifier = Modifier.fillMaxSize()
@@ -1904,8 +2053,16 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             }
         }
 
+        if (settings.showClockCapsule && !cleanScreenMode && settings.detailDisplayMode != com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN && !hasModalOverlay && !isPausedQuickBar) {
+            PulsoClockCapsule(modifier = Modifier.align(Alignment.TopEnd).padding(end = 36.dp, top = 34.dp))
+        }
         val showLandscapeLoadingOrSeek = !isPortraitVideo && (isSceneASwitching || isSceneBPlayingBuffer || screenState.seekBarActive)
-        AnimatedVisibility(visible = !cleanScreenMode && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && (isPortraitVideo || screenState.hudVisible || showLandscapeLoadingOrSeek) && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        val allowDetailsByMode = when (settings.detailDisplayMode) {
+            com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN -> false
+            com.poixtig.pulso.data.prefs.DetailDisplayMode.ALWAYS_SHOW -> true
+            com.poixtig.pulso.data.prefs.DetailDisplayMode.AUTO_HIDE -> (isPortraitVideo || screenState.hudVisible || showLandscapeLoadingOrSeek)
+        }
+        AnimatedVisibility(visible = !cleanScreenMode && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && allowDetailsByMode && !isPausedQuickBar && cur != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             val v = cur ?: return@AnimatedVisibility
             Box(Modifier.fillMaxSize()) {
                 if (!isPortraitVideo) {

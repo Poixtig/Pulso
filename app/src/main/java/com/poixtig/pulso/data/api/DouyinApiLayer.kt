@@ -65,7 +65,8 @@ data class ShortVideoItem(
     val likeCount: Long = 0L, val commentCount: Long = 0L, val collectCount: Long = 0L, val shareCount: Long = 0L,
     val isLiked: Boolean = false, val isCollected: Boolean = false,
     val createTimeSec: Long = 0L, val followStatus: Int = 0,
-    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0, val h264FallbackUrl: String = "", val isTop: Boolean = false, val liveRoomId: String = "" 
+    val mixId: String = "", val mixName: String = "", val mixCurrentEpisode: Int = 0, val mixTotalEpisodes: Int = 0, val h264FallbackUrl: String = "", val isTop: Boolean = false, val liveRoomId: String = "",
+    val isImagePost: Boolean = false, val imageUrls: List<String> = emptyList(), val musicUrl: String = ""
 )
 
 data class FeedFetchDiagnostic(

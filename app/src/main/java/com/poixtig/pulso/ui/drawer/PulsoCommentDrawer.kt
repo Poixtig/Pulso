@@ -3,6 +3,7 @@ import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 
 import android.graphics.Bitmap
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -88,6 +89,14 @@ fun PulsoCommentDrawer(
     var pendingFocusCid by remember { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var previewSourceCid by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = true) {
+        if (previewImageUrl != null) {
+            previewImageUrl = null
+            pendingFocusCid = previewSourceCid
+        } else {
+            onDismiss()
+        }
+    }
 
     LaunchedEffect(comments.isNotEmpty(), error) {
         delay(60)
@@ -452,6 +461,18 @@ private fun RootCommentRow(
                     Text(text = displayText, color = p.textPrimary, fontSize = 13.5.sp, lineHeight = 19.sp)
                 }
 
+                if (comment.stickerUrl.isNotBlank()) {
+                    val stickerReq = remember(comment.stickerUrl) {
+                        ImageRequest.Builder(ctx).data(comment.stickerUrl).size(256, 256).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    AsyncImage(
+                        model = stickerReq,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.height(68.dp).clip(RoundedCornerShape(10.dp))
+                    )
+                }
                 if (comment.imageThumbUrl.isNotBlank()) {
                     val thumbReq = remember(comment.imageThumbUrl) {
                         ImageRequest.Builder(ctx).data(comment.imageThumbUrl).size(360, 360).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()

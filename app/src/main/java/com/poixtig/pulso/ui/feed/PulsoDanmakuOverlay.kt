@@ -615,7 +615,7 @@ class DanmakuOverlayView(
                 val y = baseTop + d.lane * laneH
                 if (y + d.heightPx <= vRect.bottom - 10f) {
                     val node = d.renderNode
-                    val drawX = kotlin.math.round(d.x)
+                    val drawX = d.x
                     val drawY = kotlin.math.round(y)
                     if (Build.VERSION.SDK_INT >= 29 && node != null && node.hasDisplayList()) {
                         canvas.save()

@@ -26,7 +26,8 @@ data class CommentItem(
     val isTop: Boolean = false,
     val replyTotal: Int = 0,
     val imageThumbUrl: String = "",
-    val imageFullUrl: String = ""
+    val imageFullUrl: String = "",
+    val stickerUrl: String = ""
 )
 
 data class StreamRichCommentsPage(
@@ -273,6 +274,11 @@ object DouyinStreamParser {
         var mixCurEp = 0
         var mixTotalEp = 0
 
+        var awemeType = 0
+        val imagePostUrls = ArrayList<String>(12)
+        var imagePostW = 1080
+        var imagePostH = 1920
+        var musicUrl = ""
         var durationMs = 0L
         var vWidth = 1080
         var vHeight = 1920
@@ -288,6 +294,55 @@ object DouyinStreamParser {
         while (r.hasNext()) {
             when (r.nextName()) {
                 "aweme_id" -> awemeId = nextStringSafe(r)
+                "aweme_type" -> awemeType = nextIntSafe(r, 0)
+                "images" -> if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                        if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                            var imgW = 0; var imgH = 0
+                            var bestUrl = ""
+                            r.beginObject()
+                            while (r.hasNext()) {
+                                when (r.nextName()) {
+                                    "width" -> imgW = nextIntSafe(r, 0)
+                                    "height" -> imgH = nextIntSafe(r, 0)
+                                    "url_list" -> if (r.peek() == JsonToken.BEGIN_ARRAY) {
+                                        r.beginArray()
+                                        while (r.hasNext()) {
+                                            val u = nextStringSafe(r)
+                                            if (u.startsWith("http")) {
+                                                if (bestUrl.isBlank() || (bestUrl.contains(".heic", true) && !u.contains(".heic", true))) {
+                                                    bestUrl = u
+                                                }
+                                            }
+                                        }
+                                        r.endArray()
+                                    } else r.skipValue()
+                                    else -> r.skipValue()
+                                }
+                            }
+                            r.endObject()
+                            if (bestUrl.isNotBlank()) {
+                                if (imagePostUrls.isEmpty() && imgW > 0 && imgH > 0) { imagePostW = imgW; imagePostH = imgH }
+                                imagePostUrls.add(bestUrl)
+                            }
+                        } else r.skipValue()
+                    }
+                    r.endArray()
+                } else r.skipValue()
+                "music" -> if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                    r.beginObject()
+                    while (r.hasNext()) {
+                        when (r.nextName()) {
+                            "play_url" -> {
+                                val u = readFirstUrlFromObj(r)
+                                if (u.isNotBlank() && musicUrl.isBlank()) musicUrl = u
+                            }
+                            else -> r.skipValue()
+                        }
+                    }
+                    r.endObject()
+                } else r.skipValue()
                 "desc" -> desc = nextStringSafe(r).trim()
                 "create_time" -> createTime = nextLongSafe(r, 0L)
                 "is_top" -> isTop = nextIntSafe(r, 0) == 1
@@ -387,7 +442,23 @@ object DouyinStreamParser {
         }
         r.endObject()
 
-        if (awemeId.isBlank() || !hasVideo) return null
+        if (awemeId.isBlank()) return null
+        if ((awemeType == 68 || !hasVideo) && imagePostUrls.isNotEmpty()) {
+            val firstCover = coverUrl.ifBlank { imagePostUrls.first() }
+            return ShortVideoItem(
+                awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId, authorUid = authorUid, authorAvatarUrl = authorAvatar, liveRoomId = liveRoomId,
+                videoUrl = musicUrl, backupUrls = emptyList(), coverUrl = firstCover,
+                durationMs = durationMs.coerceAtLeast(imagePostUrls.size * 3800L), width = imagePostW, height = imagePostH,
+                codecLabel = if (musicUrl.isNotBlank()) "BGM" else "纯图",
+                resolutionLabel = "图文 ${imagePostUrls.size}P",
+                likeCount = likeCount, commentCount = commentCount, collectCount = collectCount, shareCount = shareCount,
+                createTimeSec = createTime, followStatus = followStatus,
+                mixId = mixId, mixName = mixName, mixCurrentEpisode = mixCurEp, mixTotalEpisodes = mixTotalEp,
+                h264FallbackUrl = "", isTop = isTop,
+                isImagePost = true, imageUrls = imagePostUrls, musicUrl = musicUrl
+            )
+        }
+        if (!hasVideo) return null
         val sel = selectStream(bitRates, playUrls, vWidth, vHeight, qualityPref, codecPref) ?: return null
         val finalUri = playUri.ifBlank { h264Uri }
         val playRedirectUrl = if (finalUri.isNotBlank()) {
@@ -605,6 +676,7 @@ object DouyinStreamParser {
         var replyTotal = 0
         var imgThumb = ""
         var imgFull = ""
+        var stickerUrl = ""
         r.beginObject()
         while (r.hasNext()) {
             when (r.nextName()) {
@@ -652,14 +724,29 @@ object DouyinStreamParser {
                         r.endArray()
                     } else r.skipValue()
                 }
+                "sticker" -> {
+                    if (r.peek() == JsonToken.BEGIN_OBJECT) {
+                        r.beginObject()
+                        while (r.hasNext()) {
+                            when (r.nextName()) {
+                                "static_url", "animate_url", "sticker_url" -> {
+                                    val u = readFirstUrlFromObj(r)
+                                    if (u.isNotBlank() && stickerUrl.isBlank()) stickerUrl = u
+                                }
+                                else -> r.skipValue()
+                            }
+                        }
+                        r.endObject()
+                    } else r.skipValue()
+                }
                 else -> r.skipValue()
             }
         }
         r.endObject()
         if (imgThumb.isBlank() && imgFull.isNotBlank()) imgThumb = imgFull
         if (imgFull.isBlank() && imgThumb.isNotBlank()) imgFull = imgThumb
-        if (cid.isBlank() && text.isBlank() && imgThumb.isBlank()) return null
-        return CommentItem(cid, text, nick, avatar, digg, createTime, ipLabel, isAuthor, isAuthorDigged, isTop, replyTotal, imgThumb, imgFull)
+        if (cid.isBlank() && text.isBlank() && imgThumb.isBlank() && stickerUrl.isBlank()) return null
+        return CommentItem(cid, text, nick, avatar, digg, createTime, ipLabel, isAuthor, isAuthorDigged, isTop, replyTotal, imgThumb, imgFull, stickerUrl)
     }
 
     fun parseSearchVideosPage(
