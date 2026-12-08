@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -660,26 +661,6 @@ class FeedViewModel(
     fun scheduleSmartPrefetch(app: com.poixtig.pulso.PulsoApp, item: ShortVideoItem?) {
         // Disabled background 2.2MB AuthorPost/MixAweme prefetch to prevent Wi-Fi starvation during video playback.
         smartPrefetchJob?.cancel()
-        return
-        if (item == null || item.authorId.isBlank()) return
-        smartPrefetchJob = scope.launch {
-            delay(3_000L)
-            val now = System.currentTimeMillis()
-            if (now < com.poixtig.pulso.data.api.PulsoExploreCache.prefetchBackoffUntilMs) return@launch
-            if (now - com.poixtig.pulso.data.api.PulsoExploreCache.lastPrefetchMs < 4_500L) return@launch
-            if (_screenState.value.exploreTitle != null || _screenState.value.currentItem?.awemeId != item.awemeId) return@launch
-            com.poixtig.pulso.data.api.PulsoExploreCache.lastPrefetchMs = now
-            val s = preferences.settings.value
-            if (item.mixId.isNotBlank() && com.poixtig.pulso.data.api.PulsoExploreCache.getMixList(item.mixId) == null) {
-                val res = runCatching { com.poixtig.pulso.data.api.DouyinExploreApi.fetchMixVideos(app.httpClient, app.webBridge, app.sessionManager, item.mixId, 0L, s.qualityPref, s.codecPref) }.getOrNull()
-                if (res != null && res.items.isNotEmpty()) com.poixtig.pulso.data.api.PulsoExploreCache.putMixList(item.mixId, res.items, res.nextCursor, res.hasMore)
-                else com.poixtig.pulso.data.api.PulsoExploreCache.prefetchBackoffUntilMs = System.currentTimeMillis() + 60_000L
-            } else if (com.poixtig.pulso.data.api.PulsoExploreCache.getAuthorList(item.authorId) == null) {
-                val res = runCatching { com.poixtig.pulso.data.api.DouyinExploreApi.fetchAuthorVideos(app.httpClient, app.webBridge, app.sessionManager, item.authorId, 0L, s.qualityPref, s.codecPref) }.getOrNull()
-                if (res != null && res.items.isNotEmpty()) com.poixtig.pulso.data.api.PulsoExploreCache.putAuthorList(item.authorId, res.items, res.nextCursor, res.hasMore)
-                else com.poixtig.pulso.data.api.PulsoExploreCache.prefetchBackoffUntilMs = System.currentTimeMillis() + 60_000L
-            }
-        }
     }
     private var savedMainItems: List<ShortVideoItem>? = null
     private var savedMainIndex: Int = 0

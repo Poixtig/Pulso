@@ -43,6 +43,7 @@ import com.poixtig.pulso.ui.icons.HeartVectorIcon
 import com.poixtig.pulso.ui.theme.LocalPulsoPalette
 import com.poixtig.pulso.ui.theme.PulsoColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 data class ReplyThreadState(
     val replies: List<CommentItem> = emptyList(),
@@ -486,7 +487,7 @@ private fun RootCommentRow(
                                 onToggleReplies(); true
                             } else if (imgTarget.isNotBlank()) {
                                 onOpenImage(imgTarget); true
-                            } else if (cleanText.length > 68) {
+                            } else if (comment.text.length > 68) {
                                 onReadFull(); true
                             } else false
                         }
