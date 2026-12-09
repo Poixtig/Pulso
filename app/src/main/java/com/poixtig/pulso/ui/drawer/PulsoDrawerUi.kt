@@ -112,7 +112,7 @@ fun PulsoSettingsDrawer(
                     Column {
                         Text("Pulso", color = pal.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(2.dp))
-                        Text(diagnostic.cookieHealth.label, color = pal.textMuted, fontSize = 11.5.sp)
+                        Text(diagnostic.cookieHealth.label, color = pal.textMuted, fontSize = 12.sp)
                     }
                     var sf by remember { mutableStateOf(false) }
                     Box(

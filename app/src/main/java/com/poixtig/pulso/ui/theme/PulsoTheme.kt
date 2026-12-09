@@ -57,8 +57,8 @@ val PulsoDouyinDarkPalette = PulsoPalette(
     selectedBg = Color(0x1FFFFFFF),
     focusFill = Color(0x29FFFFFF),
     focusBorder = Color(0xB8FFFFFF),
-    focusText = Color(0xFFFFFFFF),
-    textPrimary = Color(0xFFFFFFFF),
+    focusText = Color(0xFFF0F1F5),
+    textPrimary = Color(0xFFF0F1F5),
     textSecondary = Color(0xADFFFFFF),
     textMuted = Color(0xB3FFFFFF),
     border = Color(0x14FFFFFF),
@@ -71,7 +71,7 @@ val PulsoDouyinDarkPalette = PulsoPalette(
 val PulsoDouyinLightPalette = PulsoPalette(
     isDark = false,
     background = Color(0xFFF6F7F9),
-    panelBg = Color(0xFAFFFFFF),
+    panelBg = Color(0xFAF5F6FA),
     panelSidebar = Color(0xFFF1F2F6),
     cardBg = Color(0xFFF4F5F8),
     cardFocusedBg = Color(0xFFE5E8F0),
@@ -106,7 +106,7 @@ object PulsoColors {
     val TextOnWhite = Color(0xFFFFFFFF)
     val BorderHairline = Color(0x14FFFFFF)
     val BorderFocused = Color(0xB8FFFFFF)
-    val TextPrimary = Color(0xFFFFFFFF)
+    val TextPrimary = Color(0xFFF0F1F5)
     val TextSecondary = Color(0xADFFFFFF)
     val TextMuted = Color(0xB3FFFFFF)
     val ProgressTrack = Color(0x40FFFFFF)
@@ -133,9 +133,11 @@ private val PulsoLightScheme = lightColorScheme(
     border = Color(0x22161823)
 )
 
+val LocalPulsoReduceMotion = staticCompositionLocalOf { false }
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun PulsoTheme(mode: PulsoThemeMode = PulsoThemeMode.DARK, content: @Composable () -> Unit) {
+fun PulsoTheme(mode: PulsoThemeMode = PulsoThemeMode.DARK, reduceMotion: Boolean = false, content: @Composable () -> Unit) {
     val useDark = when (mode) {
         PulsoThemeMode.DARK -> true
         PulsoThemeMode.LIGHT -> false
@@ -143,7 +145,7 @@ fun PulsoTheme(mode: PulsoThemeMode = PulsoThemeMode.DARK, content: @Composable 
     }
     val palette = if (useDark) PulsoDouyinDarkPalette else PulsoDouyinLightPalette
     val scheme = if (useDark) PulsoDarkScheme else PulsoLightScheme
-    CompositionLocalProvider(LocalPulsoPalette provides palette) {
+    CompositionLocalProvider(LocalPulsoPalette provides palette, LocalPulsoReduceMotion provides reduceMotion) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }
@@ -194,9 +196,10 @@ fun androidx.compose.ui.Modifier.pulsoTvOsGlass(
         .background(bg, shape)
         .then(
             run {
+                val reduceMotion = LocalPulsoReduceMotion.current
                 val glint = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(-0.6f) }
-                androidx.compose.runtime.LaunchedEffect(focused) {
-                    if (focused) {
+                androidx.compose.runtime.LaunchedEffect(focused, reduceMotion) {
+                    if (focused && !reduceMotion) {
                         glint.snapTo(-0.5f)
                         glint.animateTo(1.5f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     }

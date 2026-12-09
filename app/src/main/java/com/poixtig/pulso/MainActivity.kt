@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
         feedViewModel = vm
         setContent {
             val appSettings by app.preferences.settings.collectAsState()
-            PulsoTheme(mode = appSettings.themeMode) {
+            PulsoTheme(mode = appSettings.themeMode, reduceMotion = appSettings.minimalTransitions) {
                 FeedPlayerScreen(viewModel = vm, playerHost = app.singlePlayerHost)
             }
         }

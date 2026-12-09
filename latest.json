@@ -1,9 +1,9 @@
 {
-  "version": "1.0.3",
-  "versionName": "1.0.3",
-  "versionCode": 77,
-  "tag": "v1.0.3",
+  "version": "1.0.4",
+  "versionName": "1.0.4",
+  "versionCode": 78,
+  "tag": "v1.0.4",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.3/Pulso-v1.0.3-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.3（Apple HIG Liquid Glass 合规升级）：\n1. 新增「降低透明度（纯色）」模式：可在 设置 > 液态玻璃质感 中一键关闭实时高斯模糊与 AGSL 透镜折射，将所有悬浮控制层降级为纯色高对比材质，兼顾无障碍可读性与低内存 GPU 帧率；\n2. 对比度全面达标 WCAG AA（>= 4.5:1）：将深色模式次要/静音文本不透明度由 42% 提升至 70%（#B3FFFFFF），浅色模式静音文本加深至 #595D6E；\n3. 抬升「通透」档最小不透明度下限至 76%–85%，避免高亮视频画面透出导致文字难以辨认。"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.4/Pulso-v1.0.4-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.4（tvOS 26 规范深度适配）：\n1. 10-Foot 客厅远距排版升级：将全站 39 处低于 12sp 的微小字号统一抬升至 12sp 底线，评论区、精选卡片与搜索结果在 3 米视距下更易辨认；\n2. HDR 护眼柔白校准：主文字与焦点高亮改用 #F0F1F5 柔和亮白，减少暗光客厅 Mini LED HDR 眩光；\n3. 动效无障碍联动：开启「极简过渡」后自动禁用液态玻璃焦点扫光动画（Reduce Motion）。"
 }

@@ -280,7 +280,7 @@ fun PulsoExploreDrawer(
                                 }
                             }
                         }
-                        Text("按菜单键返回排序栏", color = PulsoColors.TextMuted, fontSize = 11.sp)
+                        Text("按菜单键返回排序栏", color = PulsoColors.TextMuted, fontSize = 12.sp)
                     }
                 }
             }
@@ -492,7 +492,7 @@ private fun ExploreGridCard(
                     Text(fmtStat(item.likeCount), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 val pub = fmtPubDate(item.createTimeSec)
-                if (pub.isNotBlank()) Text(pub, color = Color(0xDDFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                if (pub.isNotBlank()) Text(pub, color = Color(0xDDFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -508,7 +508,7 @@ private fun ExploreGridCard(
             )
             if (item.mixName.isNotBlank() && !isMixMode) {
                 Spacer(Modifier.height(2.dp))
-                Text("合集 · ${item.mixName}", color = subColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("合集 · ${item.mixName}", color = subColor, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -521,6 +521,6 @@ private fun MiniBadge(text: String, bg: Color) {
         modifier = Modifier.background(bg, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }

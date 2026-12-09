@@ -400,7 +400,7 @@ private fun SearchDiscoverColumn(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("搜索历史", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                            Text("菜单键删单条", color = PulsoColors.TextMuted, fontSize = 11.sp)
+                            Text("菜单键删单条", color = PulsoColors.TextMuted, fontSize = 12.sp)
                         }
                         SearchPill("清空全部") { onClearHistory() }
                     }
@@ -426,7 +426,7 @@ private fun SearchDiscoverColumn(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(hItem, color = if (hf) Color(0xFF0E1015) else Color.White, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (hf) Text("×", color = Color(0xFF4A5060), fontSize = 11.sp)
+                                if (hf) Text("×", color = Color(0xFF4A5060), fontSize = 12.sp)
                             }
                         }
                     }
@@ -491,7 +491,7 @@ private fun SearchListRow(
             modifier = Modifier.weight(1f)
         )
         if (trailing.isNotBlank()) {
-            Text(trailing, color = if (f) Color(0xFF4A5060) else PulsoColors.TextMuted, fontSize = 11.sp)
+            Text(trailing, color = if (f) Color(0xFF4A5060) else PulsoColors.TextMuted, fontSize = 12.sp)
         }
     }
 }
@@ -509,18 +509,18 @@ private fun SearchLanQrColumn(lanSearchUrl: String?) {
     ) {
         Text("手机扫码输入", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("微信 / 相机扫码\n语音或打字直达电视", color = PulsoColors.TextSecondary, fontSize = 11.5.sp, lineHeight = 16.sp)
+        Text("微信 / 相机扫码\n语音或打字直达电视", color = PulsoColors.TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(14.dp))
         if (lanSearchUrl != null) {
             QrCodeCanvas(content = lanSearchUrl, size = 152.dp)
             Spacer(Modifier.height(10.dp))
-            Text(lanSearchUrl.removePrefix("http://"), color = PulsoColors.TextMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(lanSearchUrl.removePrefix("http://"), color = PulsoColors.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
             Box(
                 Modifier.size(152.dp).background(Color(0x18FFFFFF), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("未检测到局域网", color = PulsoColors.TextMuted, fontSize = 11.5.sp)
+                Text("未检测到局域网", color = PulsoColors.TextMuted, fontSize = 12.sp)
             }
         }
     }

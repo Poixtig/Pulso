@@ -235,7 +235,7 @@ fun PulsoCommentDrawer(
                         Text("加载中...", color = p.textMuted, fontSize = 12.sp)
                     }
                 }
-                Text("上下逐条浏览 · 左键关闭", color = p.textMuted, fontSize = 11.sp)
+                Text("上下逐条浏览 · 左键关闭", color = p.textMuted, fontSize = 12.sp)
             }
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
@@ -380,7 +380,7 @@ fun PulsoCommentDrawer(
                         } else if (!hasMore && comments.isNotEmpty()) {
                             item(key = "end_footer", contentType = "footer") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text("暂时没有更多了 · 共 ${comments.size} 条", color = p.textMuted, fontSize = 11.sp)
+                                    Text("暂时没有更多了 · 共 ${comments.size} 条", color = p.textMuted, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -583,7 +583,7 @@ private fun RootCommentRow(
                         Text(
                             if (comment.replyTotal > 0) "按菜单键查看大图" else "按确认键或菜单键查看大图",
                             color = p.textMuted,
-                            fontSize = 10.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -599,10 +599,10 @@ private fun RootCommentRow(
                             if (comment.ipLabel.isNotBlank()) append(" · ${comment.ipLabel}")
                         }
                     }
-                    Text(timeIp, color = p.textMuted, fontSize = 10.5.sp)
+                    Text(timeIp, color = p.textMuted, fontSize = 12.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         HeartVectorIcon(color = p.textMuted, filled = false, size = 11.dp)
-                        Text(formatCommentNum(comment.diggCount), color = p.textMuted, fontSize = 10.5.sp)
+                        Text(formatCommentNum(comment.diggCount), color = p.textMuted, fontSize = 12.sp)
                     }
 
                 }
@@ -615,7 +615,7 @@ private fun RootCommentRow(
                 thread?.expanded == true -> "按确认键收起回复 ▲"
                 else -> "按确认键展开 ${comment.replyTotal} 条回复 ▾"
             }
-            Text(hint, color = if (focused) p.focusText else p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
+            Text(hint, color = if (focused) p.focusText else p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
         }
     }
 }
@@ -682,7 +682,7 @@ private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onRea
                         Text(
                             reply.userNickname.ifBlank { "用户" },
                             color = p.textSecondary,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -691,7 +691,7 @@ private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onRea
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         HeartVectorIcon(color = p.textMuted, filled = false, size = 10.dp)
-                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 10.sp)
+                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 12.sp)
                     }
 
                 }
@@ -745,7 +745,7 @@ private fun ReplyFooterRow(
 @Composable
 private fun CommentBadge(text: String, bg: Color, textColor: Color = Color.White) {
     Box(Modifier.background(bg, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)) {
-        Text(text, color = textColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -766,7 +766,7 @@ private fun ReplyActionChip(label: String, modifier: Modifier = Modifier, onClic
             .background(if (f) p.focusFill else p.chipBg, RoundedCornerShape(999.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
-        Text(label, color = if (f) p.focusText else p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = if (f) p.focusText else p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 

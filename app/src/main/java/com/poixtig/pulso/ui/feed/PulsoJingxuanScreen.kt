@@ -363,10 +363,10 @@ fun PulsoJingxuanScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         val lk = formatPulsoCount(item.likeCount)
-                                        Text(if (lk.isNotBlank()) "♡ $lk" else "", color = Color(0xEEFFFFFF), fontSize = 10.sp)
+                                        Text(if (lk.isNotBlank()) "♡ $lk" else "", color = Color(0xEEFFFFFF), fontSize = 12.sp)
                                         val durSec = item.durationMs / 1000L
                                         if (durSec > 0L) {
-                                            Text("%02d:%02d".format(durSec / 60L, durSec % 60L), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                            Text("%02d:%02d".format(durSec / 60L, durSec % 60L), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
@@ -381,9 +381,9 @@ fun PulsoJingxuanScreen(
                                     modifier = Modifier.height(34.dp)
                                 )
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item.authorName, color = Color(0xFF9AA3B5), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Text(item.authorName, color = Color(0xFF9AA3B5), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     val dt = formatPulsoDate(item.createTimeSec)
-                                    if (dt.isNotBlank()) Text(dt, color = Color(0xFF828B9E), fontSize = 10.sp)
+                                    if (dt.isNotBlank()) Text(dt, color = Color(0xFF828B9E), fontSize = 12.sp)
                                 }
                             }
                             }

@@ -358,7 +358,7 @@ fun DouyinQrLoginDialog(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("提示：也可在「更多设置 → 局域网配对」一键推送 Cookie", color = PulsoColors.TextMuted, fontSize = 11.sp, textAlign = TextAlign.Center)
+                Text("提示：也可在「更多设置 → 局域网配对」一键推送 Cookie", color = PulsoColors.TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(

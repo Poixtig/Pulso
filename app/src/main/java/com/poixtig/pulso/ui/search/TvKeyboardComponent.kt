@@ -186,7 +186,7 @@ internal fun TvKeyboardPanel(
                 SearchPill("清空", modifier = Modifier.weight(0.9f)) { onQueryChange("") }
             }
             if (!errorMsg.isNullOrBlank()) {
-                Text(errorMsg, color = Color(0xFFFF7B8E), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(errorMsg, color = Color(0xFFFF7B8E), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             // Smooth Apple tvOS animated switch between 9-Key and Full Keyboard
@@ -308,7 +308,7 @@ internal fun TvKeyboardPanel(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("方向键选字母 · 确认输 $digit", color = Color(0xBBFFFFFF), fontSize = 11.5.sp)
+                    Text("方向键选字母 · 确认输 $digit", color = Color(0xBBFFFFFF), fontSize = 12.sp)
                     WheelKeyBubble(lUp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         WheelKeyBubble(lLeft)
@@ -379,7 +379,7 @@ private fun TvOsKeyCap(
                 Text(
                     secondary,
                     color = if (focused) Color(0xFF4A5060) else Color(0x88FFFFFF),
-                    fontSize = 9.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
             }

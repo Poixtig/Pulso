@@ -370,6 +370,6 @@ internal fun RightRailActionItem(
                 },
             contentAlignment = Alignment.Center
         ) { icon() }
-        Text(label, color = if (f) Color.White else Color(0xDDFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (f) Color.White else Color(0xDDFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }

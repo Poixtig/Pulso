@@ -81,11 +81,11 @@ internal fun SearchVideoCard(item: ShortVideoItem, modifier: Modifier = Modifier
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 HeartVectorIcon(Color.White, filled = false, size = 10.dp)
-                Text(formatSearchNum(item.likeCount), color = Color.White, fontSize = 10.sp)
+                Text(formatSearchNum(item.likeCount), color = Color.White, fontSize = 12.sp)
             }
         }
         Text(item.desc.ifBlank { "@${item.authorName}" }, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp)
-        Text("@${item.authorName}", color = Color(0x99FFFFFF), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("@${item.authorName}", color = Color(0x99FFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -118,10 +118,10 @@ internal fun SearchUserCard(user: SearchUserItem, modifier: Modifier = Modifier,
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(user.nickname, color = if (f) Color(0xFF0E1015) else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (user.followerCount > 0L) {
-                Text("粉丝 ${formatSearchNum(user.followerCount)}", color = if (f) Color(0xFF4A5060) else PulsoColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                Text("粉丝 ${formatSearchNum(user.followerCount)}", color = if (f) Color(0xFF4A5060) else PulsoColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
             if (user.signature.isNotBlank()) {
-                Text(user.signature, color = if (f) Color(0xFF5A6070) else Color(0x99FFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(user.signature, color = if (f) Color(0xFF5A6070) else Color(0x99FFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

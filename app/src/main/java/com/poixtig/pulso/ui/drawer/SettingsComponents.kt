@@ -127,7 +127,7 @@ internal fun CategoryNavItem(category: DrawerCategory, subtitle: String, selecte
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(category.title, color = fg, fontSize = 15.5.sp, fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium)
-            Text(subtitle, color = subFg, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = subFg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         ChevronRightVectorIcon(if (focused) Color(0xFF0E1015) else LocalPulsoPalette.current.textMuted, 16.dp)
     }

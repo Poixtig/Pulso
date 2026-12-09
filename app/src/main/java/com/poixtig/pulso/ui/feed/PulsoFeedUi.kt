@@ -459,7 +459,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         Spacer(Modifier.height(5.dp))
                         Text(v.desc, color = PulsoColors.TextSecondary, fontSize = if (isPortraitVideo) 14.sp else 16.sp, lineHeight = if (isPortraitVideo) 19.sp else 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (v.desc.length > 48) {
-                            Text("按确认键查看完整简介", color = Color(0x88FFFFFF), fontSize = 11.sp)
+                            Text("按确认键查看完整简介", color = Color(0x88FFFFFF), fontSize = 12.sp)
                         }
                     }
                     if (v.mixId.isNotBlank() || v.mixName.isNotBlank()) {
@@ -481,7 +481,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("合集", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("合集", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Text(v.mixName.ifBlank { "查看剧集" }, color = PulsoColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("›", color = PulsoColors.TextMuted, fontSize = 13.sp)
                         }
@@ -579,7 +579,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     Text("扫码分享 / 手机打开", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     com.poixtig.pulso.ui.drawer.QrCodeCanvas(content = shareUrl, size = 168.dp)
                     Text("@${sv.authorName} · ${sv.desc.take(28).ifBlank { "抖音视频" }}", color = PulsoColors.TextSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(shareUrl, color = PulsoColors.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(shareUrl, color = PulsoColors.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     var cf by remember { mutableStateOf(false) }
                     Box(
                         Modifier.focusRequester(closeFocus)
@@ -848,7 +848,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Text(statsLine, color = Color(0xDD7CE8FF), fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(statsLine, color = Color(0xDD7CE8FF), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
