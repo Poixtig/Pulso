@@ -34,6 +34,13 @@ object DouyinSearchApi {
         webBridge: DouyinWebBridge? = null
     ): List<String> = withContext(Dispatchers.IO) {
         val t0 = System.currentTimeMillis()
+        val cacheKey = "${keyword.trim()}|$tab|$sortType|$offset"
+        searchCache[cacheKey]?.let { c ->
+            if (t0 - c.ts < 60_000L && c.res.items.isNotEmpty()) {
+                PulsoDiagnostics.log("Search", "cache_hit kw=${keyword.take(12)} off=$offset count=${c.res.items.size}")
+                return@withContext c.res
+            }
+        }
         val ck = sessionManager.buildEffectiveCookieHeader()
         val webid = sessionManager.getOrCreateWebId()
         val msToken = sessionManager.resolveMsToken(ck)
@@ -100,6 +107,9 @@ object DouyinSearchApi {
     }
 
 
+    private data class CachedSearch(val ts: Long, val res: ExplorePageResult)
+    private val searchCache = java.util.concurrent.ConcurrentHashMap<String, CachedSearch>()
+
     suspend fun searchVideos(
         httpClient: OkHttpClient,
         webBridge: DouyinWebBridge,
@@ -161,52 +171,38 @@ object DouyinSearchApi {
         suspend fun queryWebView(targetTab: String, pairs: List<Pair<String, String>>): ExplorePageResult? {
             val path = if (targetTab == "video") "/aweme/v1/web/search/item/" else "/aweme/v1/web/general/search/single/"
             val relUrl = "$path?${DouyinWebSign.encodePairs(pairs)}"
-            // Hard 3.5s cap so WebView bridge can never cause a 10s UI timeout loop
-            val wvBody = kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+            // Cold WebView needs up to 7.5s on MiTV; warm WebView responds within 3.5s
+            val capMs = if (webBridge.isWarmedUp) 3_800L else 7_800L
+            val wvBody = kotlinx.coroutines.withTimeoutOrNull(capMs) {
                 runCatching { webBridge.signedFetch(relUrl, "GET", null, ck) }.getOrNull()
             }
             if (!wvBody.isNullOrBlank()) {
                 val page = DouyinStreamParser.parseSearchVideosPage(java.io.StringReader(wvBody), qPref, cPref)
-                PulsoDiagnostics.log("Search", "webview tab=$targetTab sort=$sortType off=$offset len=${wvBody.length} count=${page.items.size} dt=${System.currentTimeMillis() - t0}ms")
+                PulsoDiagnostics.log("Search", "webview tab=$targetTab warm=${webBridge.isWarmedUp} sort=$sortType off=$offset len=${wvBody.length} count=${page.items.size} dt=${System.currentTimeMillis() - t0}ms")
                 if (page.items.isNotEmpty()) {
                     return ExplorePageResult(page.items, page.nextCursor, page.hasMore, null)
                 }
             } else {
-                PulsoDiagnostics.log("Search", "webview tab=$targetTab off=$offset fast_cap_3.5s dt=${System.currentTimeMillis() - t0}ms")
+                PulsoDiagnostics.log("Search", "webview tab=$targetTab off=$offset timeout_${capMs}ms dt=${System.currentTimeMillis() - t0}ms")
             }
             return null
         }
 
         try {
-            val (primaryNative, primaryPairs) = queryNative(tab)
-            if (primaryNative != null && primaryNative.items.size >= 16) {
-                return@withContext primaryNative.copy(hasMore = true)
+            // Single clean native video search (avoid firing high-risk duplicate general/search/single endpoint)
+            val (primaryNative, primaryPairs) = queryNative("video")
+            if (primaryNative != null && primaryNative.items.isNotEmpty()) {
+                val out = primaryNative.copy(hasMore = primaryNative.hasMore || primaryNative.items.size >= 8)
+                searchCache[cacheKey] = CachedSearch(System.currentTimeMillis(), out)
+                return@withContext out
             }
-            // Fast-path: if primary native was empty/sparse (especially tab=general), try altTab native BEFORE slow WebView!
-            val altTab = if (tab == "video") "general" else "video"
-            val (altNative, altPairs) = queryNative(altTab)
-            val merged = LinkedHashMap<String, ShortVideoItem>()
-            primaryNative?.items?.forEach { merged[it.awemeId] = it }
-            altNative?.items?.forEach { merged.putIfAbsent(it.awemeId, it) }
-            if (merged.isNotEmpty()) {
-                val nextCur = maxOf(
-                    primaryNative?.nextCursor ?: 0L,
-                    altNative?.nextCursor ?: 0L,
-                    (offset + merged.size).toLong()
-                )
-                return@withContext ExplorePageResult(
-                    items = merged.values.toList(),
-                    nextCursor = nextCur,
-                    hasMore = (primaryNative?.hasMore == true) || (altNative?.hasMore == true) || merged.size >= 8,
-                    errorHint = null
-                )
-            }
-            // Both native endpoints empty: try at most ONE 3.5s WebView fallback on the video endpoint
-            val wvRes = if (tab == "video") queryWebView("video", primaryPairs) else queryWebView("video", altPairs)
+            // Native empty (risk control / guest token): fall back cleanly to prewarmed WebView signed fetch
+            val wvRes = queryWebView("video", primaryPairs)
             if (wvRes != null && wvRes.items.isNotEmpty()) {
+                searchCache[cacheKey] = CachedSearch(System.currentTimeMillis(), wvRes)
                 return@withContext wvRes
             }
-            ExplorePageResult(emptyList(), errorHint = "未找到相关视频或触发风控，请重试或登录后搜索")
+            ExplorePageResult(emptyList(), errorHint = "未找到相关视频或触发风控，请稍后重试或扫码登录")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

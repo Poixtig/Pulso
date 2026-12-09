@@ -155,6 +155,14 @@ fun PulsoSearchScreen(
         if (state.showResults && nearBottom) state.loadMore()
     }
 
+    LaunchedEffect(visible) {
+        if (visible) {
+            launch(Dispatchers.IO) {
+                val ck = app.sessionManager.buildEffectiveCookieHeader()
+                runCatching { app.webBridge.ensureWarmedUp(ck) }
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         state.hotWords = DouyinSearchApi.fetchHotSearch(app.httpClient, app.sessionManager, app.webBridge)
     }

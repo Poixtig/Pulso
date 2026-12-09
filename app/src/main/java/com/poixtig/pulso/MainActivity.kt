@@ -15,6 +15,7 @@ import com.poixtig.pulso.cast.PulsoDlnaCastReceiver
 import com.poixtig.pulso.data.pairing.LanCookieServer
 import com.poixtig.pulso.ui.feed.FeedPlayerScreen
 import com.poixtig.pulso.ui.feed.FeedViewModel
+import com.poixtig.pulso.ui.feed.*
 import com.poixtig.pulso.ui.theme.PulsoTheme
 
 class MainActivity : ComponentActivity() {

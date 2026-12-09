@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -30,6 +32,7 @@ import com.poixtig.pulso.data.api.FeedFetchDiagnostic
 import com.poixtig.pulso.data.prefs.PulsoSettings
 import com.poixtig.pulso.ui.feed.FeedScreenState
 import com.poixtig.pulso.ui.feed.FeedViewModel
+import com.poixtig.pulso.ui.feed.*
 import com.poixtig.pulso.ui.theme.LocalPulsoPalette
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
@@ -222,10 +225,16 @@ internal fun DiagnosticsSettingsPanel(
     screenState: FeedScreenState,
     firstFocus: FocusRequester
 ) {
+    val curSettings by viewModel.settings.collectAsState()
+    DrawerRow(
+        "更新通道",
+        "${curSettings.updateChannel.label} ›",
+        modifier = Modifier.focusRequester(firstFocus).focusProperties { up = FocusRequester.Cancel },
+        onStepRight = { viewModel.toggleUpdateChannel() }
+    ) { viewModel.toggleUpdateChannel() }
     DrawerRow(
         "检查应用更新",
-        if (screenState.isCheckingUpdate) "检查中..." else "v${BuildConfig.VERSION_NAME}",
-        modifier = Modifier.focusRequester(firstFocus).focusProperties { up = FocusRequester.Cancel }
+        if (screenState.isCheckingUpdate) "检查中..." else "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     ) { val app = context.applicationContext as PulsoApp; viewModel.checkForUpdates(app.httpClient, manual = true) }
     DrawerRow(
         "导出诊断日志",

@@ -1,13 +1,50 @@
 # Pulso
 
-面向大屏遥控器交互打造的原生 Android TV 短视频客户端（32 位 `armeabi-v7a`，固定签名支持在线 OTA 升级）。
+专为 **Android TV** 打造的原生抖音短视频大屏客户端，基于 **Jetpack Compose for TV + Media3 ExoPlayer** 构建，面向 32 位 (`armeabi-v7a`) 电视盒与小米电视深度优化内存占用与遥控器操作体验。
 
-## v1.0.0 核心特性
-- **原生推荐流与极速起播**：自研原生签名请求与本地三层去重引擎，开机即播、上下方向键顺滑切流，支持频道切换（推荐/关注/精选分类）与智能 CDN 节点择优。
-- **主线程安全与严格前台播放门控**：全量播放控制收敛至主线程彻底消除多线程崩溃；在 `onUserLeaveHint` / `onPause` / `onStop` 触发瞬间静音并锁死后台起播，切换应用或息屏绝不继续出声。
-- **大屏评论抽屉与实时弹幕**：侧滑评论抽屉支持主评论、二级回复展开与首条回复精准落焦（平滑无跳屏），支持评论原图预览、分段弹幕时间轴同步、合集连播与作者作品列表浏览。
-- **SmartTube 级大屏细节**：非暂停呼出菜单 6 秒自动柔和收回、可开关的极客播放信息浮窗（分辨率/编码/倍速/CDN/实时网速/缓冲）、250ms 返回键防误触与 DLNA 投屏接收。
-- **多镜像竞速更新与局域网诊断**：内置 `gh-proxy.org` / `gh-proxy.com` / GitHub Raw 并发竞速检查更新与一键导出脱敏运行日志。
+## 核心特性
 
-## 安装与升级
-- 在 [Releases](https://github.com/Poixtig/Pulso/releases) 页面下载最新的 `Pulso-v1.0.0-armeabi-v7a-release.apk` 安装到 Android TV。
+- **原生大屏播放与防黑屏过渡**：单实例 Media3 硬解播放器，支持 H.264 / H.265 / AV1 自适应选流、4K/1080P 原画质切换、封面图零延迟垫底过渡与智能预缓冲。
+- **自适应线性快进引擎（3 道硬锁）**：
+  - 单点 `←` / `→` 零延迟精调 **1 秒**；
+  - 长按 `←` / `→` 随视频总时长平滑线性加速（短视频封顶 `4s/s`、中视频 `≤90s/s`、长视频 `≤300s/s`）；
+  - 头尾留 1 秒防误切下一条、反向微调瞬间归零、松手自动提交并无缝续播。
+- **完整图文作品支持**：支持抖音推荐/关注/精选/分区流图文及实况图集下发，自动播放 BGM，提供页码胶囊与左右键手动翻页（翻页自动暂停轮播）。
+- **Apple tvOS 风格搜索与遥控器交互**：
+  - 电视端全键盘 + 拼音联想候选词条 + 手机局域网扫码输入；
+  - 进入搜索页自动静默预热签名桥接，内置 60 秒关键词缓存降低风控触发率；
+  - 评论抽屉严格保留播放/暂停状态：`OK` 暂停进评论安静看图、`Menu` 进评论边播边刷热评。
+- **丰富大屏生态**：支持作者主页（自动定位到当前视频）、合集选集连播、弹幕引擎、DLNA 投屏接收、局域网扫码登录/Cookie 推送与诊断日志导出。
+- **双通道应用内 OTA 更新**：支持在「设置 → 诊断与更新」中自由切换 **正式版 (Stable)** 与 **测试版 (Beta)**，多镜像竞速检测并直连下载覆盖安装。
+
+## 遥控器按键指南
+
+| 按键 | 播放页默认行为 |
+| :--- | :--- |
+| `↑` / `↓` | 切换上一条 / 下一条视频 |
+| `←` / `→` | 单点快退/快进 1 秒；长按自适应线性拖动；图文帖翻页 |
+| `OK` | 零延迟暂停/播放，并呼出底部快捷栏（赞/评/藏/作者/倍速） |
+| `Menu` | **不暂停视频**呼出快捷栏（支持边播边看评论与点赞） |
+| `Back` | 单层回退浮层；无浮层时返回上级或防误触退出 |
+
+## 模块化架构
+
+```text
+app/src/main/java/com/poixtig/pulso/
+├── data/
+│   ├── api/        # DouyinFeedApi / DouyinSearchApi / DouyinInteractApi / DouyinAuthorMixApi / DouyinWebBridge / DouyinStreamParser
+│   ├── dedup/      # 三层 Room + 内存去重引擎
+│   └── prefs/      # PulsoPreferences（含双通道更新配置）
+├── player/         # SinglePlayerHost / CDN 健康追踪 / 预缓冲
+├── cast/           # DLNA 投屏接收端
+├── update/         # PulsoUpdater（Stable + Beta 双通道多镜像竞速）
+└── ui/
+    ├── feed/       # FeedViewModel + Explore/Comment/Settings 扩展模块 / FeedKeyRouter / FeedMediaLayer / FeedRightRail
+    ├── search/     # SearchStateHolder / TvKeyboardComponent / SearchResultCards / PulsoSearchScreen
+    └── drawer/     # 设置抽屉 / 评论抽屉 / 作者与合集抽屉 / 扫码登录
+```
+
+## 构建与发版
+
+- 通过 GitHub Actions `.github/workflows/build-tv.yml` 自动运行单元测试并构建 `armeabi-v7a` 固定签名 Release APK。
+- 遵循严格语义化版本（SemVer）：日常测试推入单槽位滚动 `beta` Pre-release（更新 `beta.json`），验收通过后封板正式 `vX.Y.Z` Release（更新 `latest.json`）。

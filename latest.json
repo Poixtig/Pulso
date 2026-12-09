@@ -1,8 +1,9 @@
 {
-  "versionName": "1.3.0",
-  "versionCode": 73,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.3.0/Pulso-v1.3.0-armeabi-v7a-release.apk",
-  "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.2.0/Pulso-v1.2.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.2.0：博主主页顶栏新增「正序连播 (旧→新) / 倒序连播 (新→旧) / 关闭连播」一键切换，配合从视频进入博主主页自动定位到当前作品，轻松从上次看到的地方一口气追完最新更新。",
-  "changelog": "1. 全功能按域解耦（播放/HUD/暂停栏/搜索键盘/设置面板/抖音分域API）；2. 搜索防超时降级（3.5s WebView熔断、综合/用户Tab自动兜底）；3. 设置弹窗扩容至88%、顶栏固定、修复左键返回与焦点防逃逸；4. Apple tvOS 丝滑搜索键盘与拼音候选词条。"
+  "version": "1.0.0",
+  "versionName": "1.0.0",
+  "versionCode": 74,
+  "tag": "v1.0.0",
+  "channel": "stable",
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.0 正式版发布（全面解耦重构 + 交互与核心体验大升级）：\n1. 全量架构解耦：彻底拆分 FeedViewModel、PulsoFeedUi、API 层、搜索与设置面板，模块化维护更稳定。\n2. 自适应线性快进 + 3 道硬锁：单点 1 秒精准微调，长按随片长平滑线性加速（短视频 ≤4s/s、中视频 ≤90s/s、长视频 ≤300s/s），头尾 1 秒软锁防误切，反向瞬间归零、松手自动续播。\n3. 遥控器手感零延迟升级：OK 键改为 KeyDown 瞬间响应；评论抽屉完全保留进入前播放/暂停状态（OK 暂停进评论保持定格，Menu 进评论边播边看）。\n4. 图文视频全量支持：推荐/关注/精选/分区流全面补齐图文下发与新旧 aweme_type 解析，支持 BGM、页码胶囊与手动翻页自动暂停轮播。\n5. 搜索稳定性大幅提升：进入搜索页静默预热签名桥接，内置 60 秒结果缓存并去除高风控冗余请求。\n6. 视觉与双通道 OTA：右侧交互栏按电视大屏实拍重新校准间距；支持正式版 / Beta 测试版双通道应用内更新。"
 }

@@ -311,7 +311,7 @@ object DouyinStreamParser {
                                         while (r.hasNext()) {
                                             val u = nextStringSafe(r)
                                             if (u.startsWith("http")) {
-                                                if (bestUrl.isBlank() || (bestUrl.contains(".heic", true) && !u.contains(".heic", true))) {
+                                                if (bestUrl.isBlank() || ((bestUrl.contains(".heic", true) || bestUrl.contains(".avif", true)) && !u.contains(".heic", true) && !u.contains(".avif", true))) {
                                                     bestUrl = u
                                                 }
                                             }
@@ -443,7 +443,7 @@ object DouyinStreamParser {
         r.endObject()
 
         if (awemeId.isBlank()) return null
-        if ((awemeType == 68 || !hasVideo) && imagePostUrls.isNotEmpty()) {
+        if ((awemeType == 68 || awemeType == 2 || awemeType == 150 || !hasVideo) && imagePostUrls.isNotEmpty()) {
             val firstCover = coverUrl.ifBlank { imagePostUrls.first() }
             return ShortVideoItem(
                 awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId, authorUid = authorUid, authorAvatarUrl = authorAvatar, liveRoomId = liveRoomId,

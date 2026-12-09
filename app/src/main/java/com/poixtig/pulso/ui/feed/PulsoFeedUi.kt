@@ -204,181 +204,39 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         else win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    var centerDownAt by remember { mutableStateOf(0L) }
-    var centerLongFired by remember { mutableStateOf(false) }
-    var centerHoldJob by remember { mutableStateOf<Job?>(null) }
-    var lastLeftTapMs by remember { mutableStateOf(0L) }
-    var leftHoldJob by remember { mutableStateOf<Job?>(null) }
-    var leftSeeking by remember { mutableStateOf(false) }
-    var lastRightTapMs by remember { mutableStateOf(0L) }
-    var rightHoldJob by remember { mutableStateOf<Job?>(null) }
-    var rightSeeking by remember { mutableStateOf(false) }
-    var lastVertRepeatMs by remember { mutableStateOf(0L) }
+    var imageSlideManualPaused by remember(cur?.awemeId) { mutableStateOf(false) }
+    val keyState = remember { FeedKeyState() }
     Box(
         Modifier.fillMaxSize()
             .background(Brush.horizontalGradient(listOf(tint, PulsoColors.Obsidian, PulsoColors.Obsidian, tint)))
             .onPreviewKeyEvent { ev ->
-                val code = ev.nativeKeyEvent.keyCode
-                if (ev.type == KeyEventType.KeyUp) {
-                    if (!hasModalOverlay && !isPausedQuickBar && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
-                        centerHoldJob?.cancel()
-                        centerHoldJob = null
-                        val fired = centerLongFired
-                        centerLongFired = false
-                        val heldMs = if (centerDownAt > 0L) System.currentTimeMillis() - centerDownAt else 0L
-                        centerDownAt = 0L
-                        if (!fired && heldMs in 1L..399L) {
-                            viewModel.togglePlayPause()
-                        }
-                        return@onPreviewKeyEvent true
-                    }
-                    if (!hasModalOverlay && !isPausedQuickBar && curItemForSlides?.isImagePost == true && code == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        val sz = curItemForSlides.imageUrls.size
+                handleFeedPreviewKeyEvent(
+                    ev = ev,
+                    keyState = keyState,
+                    keyScope = keyScope,
+                    viewModel = viewModel,
+                    screenState = screenState,
+                    curItem = curItemForSlides,
+                    hasModalOverlay = hasModalOverlay,
+                    isPausedQuickBar = isPausedQuickBar,
+                    menuQuickBarVisible = menuQuickBarVisible,
+                    lastModalCloseMs = lastModalCloseMs,
+                    focusReq = focusReq,
+                    hasFullDescDialog = fullDescDialogItem != null,
+                    hasShareDialog = shareDialogItem != null,
+                    onDismissFullDesc = { fullDescDialogItem = null },
+                    onDismissShare = { shareDialogItem = null },
+                    onSetMenuQuickBarVisible = { menuQuickBarVisible = it },
+                    onBumpMenuTouchNonce = { menuQuickBarTouchNonce++ },
+                    onImageSlideStep = { delta ->
+                        val sz = curItemForSlides?.imageUrls?.size ?: 0
                         if (sz > 1) {
-                            imageSlideIndex = (imageSlideIndex - 1 + sz) % sz
+                            imageSlideManualPaused = true
+                            imageSlideIndex = (imageSlideIndex + delta + sz) % sz
                             imageSlideNonce++
                         }
-                        return@onPreviewKeyEvent true
                     }
-                    if (!hasModalOverlay && !isPausedQuickBar && curItemForSlides?.isImagePost == true && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        val sz = curItemForSlides.imageUrls.size
-                        if (sz > 1) {
-                            imageSlideIndex = (imageSlideIndex + 1) % sz
-                            imageSlideNonce++
-                        }
-                        return@onPreviewKeyEvent true
-                    }
-                    if (!hasModalOverlay && !isPausedQuickBar && code == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        leftHoldJob?.cancel()
-                        leftHoldJob = null
-                        if (!leftSeeking) {
-                            viewModel.seekStep(false, 0)
-                        }
-                        leftSeeking = false
-                        return@onPreviewKeyEvent true
-                    }
-                    if (!hasModalOverlay && !isPausedQuickBar && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        rightHoldJob?.cancel()
-                        rightHoldJob = null
-                        if (!rightSeeking) {
-                            viewModel.seekStep(true, 0)
-                        }
-                        rightSeeking = false
-                        return@onPreviewKeyEvent true
-                    }
-                    return@onPreviewKeyEvent false
-                }
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                if (code == KeyEvent.KEYCODE_BACK) {
-                    if (fullDescDialogItem != null) { fullDescDialogItem = null; return@onPreviewKeyEvent true }
-                    if (shareDialogItem != null) { shareDialogItem = null; return@onPreviewKeyEvent true }
-                    if (screenState.searchScreenOpen || screenState.commentDrawerOpen || screenState.jingxuanOpen) {
-                        return@onPreviewKeyEvent false
-                    }
-                    if (screenState.exploreTitle != null) { viewModel.dismissExploreDrawer(); return@onPreviewKeyEvent true }
-                    if (screenState.dlnaCastActive) { viewModel.exitDlnaCast(); return@onPreviewKeyEvent true }
-                    if (isPausedQuickBar) {
-                        if (menuQuickBarVisible && !screenState.isUserPaused) {
-                            menuQuickBarVisible = false
-                            runCatching { focusReq.requestFocus() }
-                        } else {
-                            menuQuickBarVisible = false
-                            viewModel.togglePlayPause()
-                        }
-                        return@onPreviewKeyEvent true
-                    }
-                    if (System.currentTimeMillis() - lastModalCloseMs < 250L) return@onPreviewKeyEvent true
-                    return@onPreviewKeyEvent viewModel.handleBackPress()
-                }
-                if (code == KeyEvent.KEYCODE_MENU) {
-                    if (screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.jingxuanOpen || screenState.dlnaCastActive) return@onPreviewKeyEvent false
-                    if (screenState.drawerOpen) {
-                        viewModel.closeDrawer()
-                        runCatching { focusReq.requestFocus() }
-                        return@onPreviewKeyEvent true
-                    }
-                    if (isPausedQuickBar) {
-                        menuQuickBarVisible = false
-                        if (screenState.isUserPaused) viewModel.togglePlayPause()
-                        runCatching { focusReq.requestFocus() }
-                    } else {
-                        menuQuickBarVisible = true
-                        menuQuickBarTouchNonce++
-                    }
-                    return@onPreviewKeyEvent true
-                }
-                if (hasModalOverlay) return@onPreviewKeyEvent false
-                if (isPausedQuickBar) {
-                    if (menuQuickBarVisible && !screenState.isUserPaused) menuQuickBarTouchNonce++
-                    // Let all D-Pad & OK keys flow natively to QuickPauseActionBar so every button is 100% focusable & clickable!
-                    return@onPreviewKeyEvent false
-                }
-                when (code) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        if (ev.nativeKeyEvent.repeatCount == 0) viewModel.togglePlayPause()
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                        if (screenState.dlnaCastActive) return@onPreviewKeyEvent true
-                        val rep = ev.nativeKeyEvent.repeatCount
-                        val now = System.currentTimeMillis()
-                        if (rep == 0 || now - lastVertRepeatMs >= 480L) { lastVertRepeatMs = now; viewModel.nextVideo() }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
-                        if (screenState.dlnaCastActive) return@onPreviewKeyEvent true
-                        val rep = ev.nativeKeyEvent.repeatCount
-                        val now = System.currentTimeMillis()
-                        if (rep == 0 || now - lastVertRepeatMs >= 480L) { lastVertRepeatMs = now; viewModel.previousVideo() }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        if (ev.nativeKeyEvent.repeatCount == 0) {
-                            centerDownAt = System.currentTimeMillis()
-                            centerLongFired = false
-                            centerHoldJob?.cancel()
-                            // Pure OK = Play/Pause (no accidental long-press comment trigger)
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        if (curItemForSlides?.isImagePost == true) return@onPreviewKeyEvent true
-                        if (ev.nativeKeyEvent.repeatCount == 0) {
-                            rightSeeking = false
-                            rightHoldJob?.cancel()
-                            rightHoldJob = keyScope.launch {
-                                delay(220L)
-                                rightSeeking = true
-                                var tick = 0
-                                while (true) {
-                                    viewModel.seekStep(true, tick)
-                                    tick++
-                                    delay(110L)
-                                }
-                            }
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        if (curItemForSlides?.isImagePost == true) return@onPreviewKeyEvent true
-                        if (ev.nativeKeyEvent.repeatCount == 0) {
-                            leftSeeking = false
-                            leftHoldJob?.cancel()
-                            leftHoldJob = keyScope.launch {
-                                delay(220L)
-                                leftSeeking = true
-                                var tick = 0
-                                while (true) {
-                                    viewModel.seekStep(false, tick)
-                                    tick++
-                                    delay(110L)
-                                }
-                            }
-                        }
-                        true
-                    }
-                    else -> false
-                }
+                )
             }
     ) {
         val ratio = (if (playerState.videoHeight > 0) playerState.videoWidth.toFloat() / playerState.videoHeight else 9f / 16f).coerceIn(0.42f, 2.4f)
@@ -413,72 +271,25 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 ImageRequest.Builder(ctx).data(nextImg).size(1920, 1080)
                     .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).build()
             )
-            if (screenState.isUserPaused || hasModalOverlay) return@LaunchedEffect
+            if (screenState.isUserPaused || hasModalOverlay || imageSlideManualPaused) return@LaunchedEffect
             delay(3800L)
             imageSlideIndex = (imageSlideIndex + 1) % item.imageUrls.size
         }
 
-        Box(Modifier.fillMaxSize().padding(end = commentRightShift).graphicsLayer(scaleX = pauseVideoScale, scaleY = pauseVideoScale)) {
-            val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
-                else Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
-            val hasModalOverlay = screenState.drawerOpen || screenState.searchScreenOpen || screenState.commentDrawerOpen || screenState.jingxuanOpen || screenState.showQrLogin || screenState.showExitDialog || screenState.availableUpdate != null || screenState.infoDialogTitle != null
-            Box(surfaceMod.focusRequester(focusReq).focusable(enabled = !hasModalOverlay)) {
-                if (settings.useTextureViewFallback) {
-                    AndroidView(factory = { ctx -> TextureView(ctx).also { playerHost.exoPlayer.setVideoTextureView(it) } },
-                        onRelease = { playerHost.exoPlayer.clearVideoTextureView(it) }, modifier = Modifier.fillMaxSize())
-                } else {
-                    AndroidView(factory = { ctx -> SurfaceView(ctx).also { playerHost.exoPlayer.setVideoSurfaceView(it) } },
-                        onRelease = { playerHost.exoPlayer.clearVideoSurfaceView(it) }, modifier = Modifier.fillMaxSize())
-                }
-                // Image-post full-screen carousel overlay (low-memory Coil RGB_565 1080p cap + fallback)
-                if (cur?.isImagePost == true && cur.imageUrls.isNotEmpty()) {
-                    val safeIdx = imageSlideIndex.coerceIn(0, cur.imageUrls.lastIndex)
-                    val slideUrl = cur.imageUrls[safeIdx]
-                    var useFallbackCover by remember(slideUrl) { mutableStateOf(false) }
-                    val activeImgUrl = if (useFallbackCover && cur.coverUrl.isNotBlank()) cur.coverUrl else slideUrl
-                    val slideReq = remember(activeImgUrl) {
-                        ImageRequest.Builder(ctx).data(activeImgUrl).size(1920, 1080)
-                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(160).build()
-                    }
-                    Box(Modifier.fillMaxSize().background(Color(0xFF161823)), contentAlignment = Alignment.Center) {
-                        AsyncImage(
-                            model = slideReq,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            onError = { if (!useFallbackCover) useFallbackCover = true },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        if (cur.imageUrls.size > 1) {
-                            Box(
-                                Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)
-                                    .background(Color(0xB80E1013), RoundedCornerShape(999.dp))
-                                    .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 14.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    "${safeIdx + 1} / ${cur.imageUrls.size} · 左右键翻页",
-                                    color = Color(0xE6FFFFFF),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-                // Instant-snap cover curtain (0ms entry, silky 180ms melt into live first frame!)
-                AnimatedVisibility(
-                    visible = cur?.isImagePost != true && !playerState.firstFrameRendered && bgCoverUrl.isNotBlank(),
-                    enter = EnterTransition.None,
-                    exit = fadeOut(tween(180)),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    val coverReq = remember(bgCoverUrl) {
-                        ImageRequest.Builder(ctx).data(bgCoverUrl).size(540, 960).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
-                    }
-                    AsyncImage(model = coverReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
-            }
-        }
+        FeedMediaLayer(
+            ctx = ctx,
+            cur = cur,
+            playerHost = playerHost,
+            playerState = playerState,
+            useTextureViewFallback = settings.useTextureViewFallback,
+            hasModalOverlay = hasModalOverlay,
+            focusReq = focusReq,
+            ratio = ratio,
+            commentRightShift = commentRightShift,
+            pauseVideoScale = pauseVideoScale,
+            imageSlideIndex = imageSlideIndex,
+            imageSlideManualPaused = imageSlideManualPaused
+        )
 
         // Danmaku layer strictly above Video SurfaceView, shifting in lockstep with commentRightShift!
         Box(Modifier.fillMaxSize().padding(end = commentRightShift)) {
@@ -680,102 +491,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         ObsidianCapsule("${settings.playbackSpeed}x")
                     }
                 }
-                // Unified right-side frameless Author Avatar + Interaction Stats (100% synced fade, safely above progress bar!)
-                Column(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 104.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Box(
-                        Modifier.size(42.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xCC161823), CircleShape)
-                            .border(1.5.dp, Color(0xCCFFFFFF), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (v.authorAvatarUrl.isNotBlank()) {
-                            val avReq = remember(v.authorAvatarUrl) {
-                                ImageRequest.Builder(ctx).data(v.authorAvatarUrl).size(96, 96)
-                                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
-                            }
-                            AsyncImage(model = avReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    FramelessStatItem(label = formatCount(v.likeCount)) {
-                        HeartVectorIcon(color = if (v.isLiked) Color(0xFFFE2C55) else Color(0xE8FFFFFF), filled = v.isLiked, size = 24.dp)
-                    }
-                    FramelessStatItem(label = formatCount(v.commentCount)) {
-                        CommentVectorIcon(color = Color(0xE8FFFFFF), filled = false, size = 24.dp)
-                    }
-                    FramelessStatItem(label = formatCount(v.collectCount)) {
-                        StarVectorIcon(color = if (v.isCollected) Color(0xFFFFD046) else Color(0xE8FFFFFF), filled = v.isCollected, size = 24.dp)
-                    }
-                    FramelessStatItem(label = formatCount(v.shareCount)) {
-                        ShareVectorIcon(color = Color(0xE8FFFFFF), size = 24.dp)
-                    }
-                }
-                if (false) Column(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 86.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(13.dp)
-                ) {
-                    // Author real avatar (clickable -> Author Profile)
-                    var avFocused by remember { mutableStateOf(false) }
-                    Box(
-                        Modifier.size(48.dp)
-                            .graphicsLayer { val sc = if (avFocused) 1.12f else 1f; scaleX = sc; scaleY = sc }
-                            .clip(CircleShape)
-                            .background(Color(0xFF222533), CircleShape)
-                            .border(if (avFocused) 2.2.dp else 1.5.dp, if (avFocused) Color.White else Color(0x55FFFFFF), CircleShape)
-                            .onFocusChanged { avFocused = it.isFocused }
-                            .focusable()
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                    val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
-                                    viewModel.openCurrentAuthorVideos(app)
-                                    true
-                                } else false
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (v.authorAvatarUrl.isNotBlank()) {
-                            val avReq = remember(v.authorAvatarUrl) {
-                                ImageRequest.Builder(ctx).data(v.authorAvatarUrl).size(96, 96)
-                                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565).crossfade(false).build()
-                            }
-                            AsyncImage(model = avReq, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Text(v.authorName.take(1).ifBlank { "抖" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    // Native Douyin solid white Like count (zero dark circle backdrop!)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            HeartVectorIcon(Color.White, filled = true, size = 28.dp)
-                        }
-                        Text(formatCount(v.likeCount), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    // Solid white Comment (focusable -> opens Comment Drawer)
-                    RightRailActionItem(
-                        label = if (v.commentCount > 0L) formatCount(v.commentCount) else "评论",
-                        onClick = { val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.openCommentDrawer(app) }
-                    ) { CommentVectorIcon(Color.White, filled = true, size = 28.dp) }
-                    // Solid white Collect count (always shown, zero dark backdrop!)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            StarVectorIcon(Color.White, filled = true, size = 28.dp)
-                        }
-                        Text(if (v.collectCount > 0L) formatCount(v.collectCount) else "收藏", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    // Solid white Share count + QR Share dialog
-                    RightRailActionItem(
-                        label = if (v.shareCount > 0L) formatCount(v.shareCount) else "分享",
-                        onClick = { shareDialogItem = v }
-                    ) { ShareVectorIcon(Color.White, size = 26.dp) }
-                    // Right rail kept strictly clean to native 5 items (Avatar, Like, Comment, Collect, Share)
-                }
+                FeedRightRail(
+                    ctx = ctx,
+                    item = v,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
             }
         }
 

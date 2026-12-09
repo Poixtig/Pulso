@@ -7,6 +7,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class UpdateChannel(val key: String, val label: String) {
+    STABLE("stable", "正式版 (Stable)"),
+    BETA("beta", "测试版 (Beta)");
+    companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: STABLE }
+}
+
 enum class VideoQualityPref(val key: String, val label: String) {
     AUTO("auto", "自动（最高可用）"),
     ORIGINAL_4K("4k", "原画质（支持 4K）"),
@@ -103,7 +109,8 @@ data class PulsoSettings(
     val cacheLimitTier: CacheLimitTier = CacheLimitTier.MB_256,
     val themeMode: PulsoThemeMode = PulsoThemeMode.DARK,
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.BALANCED,
-    val dlnaCastEnabled: Boolean = true
+    val dlnaCastEnabled: Boolean = true,
+    val updateChannel: UpdateChannel = UpdateChannel.STABLE
 ) {
     val hasUserCookie: Boolean get() = cookie.isNotBlank()
 }
@@ -116,7 +123,6 @@ class PulsoPreferences(context: Context) {
     private fun load(): PulsoSettings {
         val key = prefs.getString("active_channel", FeedChannel.RECOMMEND.key)
         val ch = FeedChannel.entries.firstOrNull { it.key == key } ?: FeedChannel.RECOMMEND
-        // Backward-compatible default migration from legacy prefer_h264 flag
         val legacyH264 = prefs.getBoolean("prefer_h264", false)
         val codecKey = prefs.getString("codec_pref", if (legacyH264) VideoCodecPref.H264.key else VideoCodecPref.AUTO.key)
         return PulsoSettings(
@@ -160,7 +166,8 @@ class PulsoPreferences(context: Context) {
             cacheLimitTier = CacheLimitTier.fromKey(prefs.getString("cache_limit_tier", CacheLimitTier.MB_256.key)),
             themeMode = PulsoThemeMode.fromKey(prefs.getString("theme_mode", PulsoThemeMode.DARK.key)),
             liquidGlassMode = LiquidGlassMode.fromKey(prefs.getString("liquid_glass_mode", LiquidGlassMode.BALANCED.key)),
-            dlnaCastEnabled = prefs.getBoolean("dlna_cast_enabled", true)
+            dlnaCastEnabled = prefs.getBoolean("dlna_cast_enabled", true),
+            updateChannel = UpdateChannel.fromKey(prefs.getString("update_channel", UpdateChannel.STABLE.key))
         )
     }
 
@@ -180,6 +187,7 @@ class PulsoPreferences(context: Context) {
             .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled).putBoolean("sync_cloud_history", u.syncCloudHistory).putBoolean("show_player_stats", u.showPlayerStats)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
             .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("detail_display_mode", u.detailDisplayMode.key).putBoolean("reset_decoder_on_switch", u.resetDecoderOnSwitch).putBoolean("show_clock_capsule", u.showClockCapsule).putString("cache_limit_tier", u.cacheLimitTier.key).putString("theme_mode", u.themeMode.key).putString("liquid_glass_mode", u.liquidGlassMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
+            .putString("update_channel", u.updateChannel.key)
             .apply()
     }
 }

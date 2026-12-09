@@ -59,7 +59,7 @@ class DouyinFeedApi(
                     .addQueryParameter("fresh_type", "0")
                     .addQueryParameter("pull_type", if (safeIdx <= 1) "0" else "2")
                     .addQueryParameter("count", count.coerceAtLeast(20).toString())
-                    .addQueryParameter("pc_client_type", "1").addQueryParameter("version_code", "170400")
+                    .addQueryParameter("pc_client_type", "1").addQueryParameter("version_code", "190500").addQueryParameter("publish_video_strategy_type", "2")
                     .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
                 "GET", null
             )
@@ -68,7 +68,7 @@ class DouyinFeedApi(
                     .addQueryParameter("device_platform", "webapp").addQueryParameter("aid", "6383")
                     .addQueryParameter("channel", "channel_pc_web").addQueryParameter("module_id", "3003101")
                     .addQueryParameter("count", "20").addQueryParameter("refresh_index", safeIdx.toString())
-                    .addQueryParameter("refer_type", "10").addQueryParameter("pc_client_type", "1")
+                    .addQueryParameter("refer_type", "10").addQueryParameter("pc_client_type", "1").addQueryParameter("publish_video_strategy_type", "2")
                     .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
                 "POST", "{}"
             )
@@ -80,7 +80,7 @@ class DouyinFeedApi(
                         .addQueryParameter("channel", "channel_pc_web").addQueryParameter("cursor", cursor.toString())
                         .addQueryParameter("level", "1").addQueryParameter("count", "20")
                         .addQueryParameter("pull_type", if (cursor == 0L) "0" else "2")
-                        .addQueryParameter("pc_client_type", "1").addQueryParameter("webid", webid)
+                        .addQueryParameter("pc_client_type", "1").addQueryParameter("publish_video_strategy_type", "2").addQueryParameter("webid", webid)
                         .addQueryParameter("msToken", msToken).build(),
                     "GET", null
                 )
@@ -93,7 +93,7 @@ class DouyinFeedApi(
                     .addQueryParameter("count", "16")
                     .addQueryParameter("refresh_index", safeIdx.toString())
                     .addQueryParameter("pull_type", if (safeIdx <= 1) "0" else "2")
-                    .addQueryParameter("pc_client_type", "1").addQueryParameter("version_code", "170400")
+                    .addQueryParameter("pc_client_type", "1").addQueryParameter("version_code", "190500").addQueryParameter("publish_video_strategy_type", "2")
                     .addQueryParameter("webid", webid).addQueryParameter("msToken", msToken).build(),
                 "GET", null
             )
@@ -291,15 +291,61 @@ class DouyinFeedApi(
         codecPref: com.poixtig.pulso.data.prefs.VideoCodecPref
     ): ShortVideoItem? {
         val id = obj["aweme_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
-        val v = obj["video"] as? JsonObject ?: return null
-        val sel = selectStream(v, qualityPref, codecPref) ?: return null
+        val awemeType = obj["aweme_type"]?.jsonPrimitive?.intOrNull ?: 0
+        val rawImages = obj["images"] as? JsonArray
+        val imagePostUrls = buildList {
+            rawImages?.forEach { elem ->
+                val imgObj = elem as? JsonObject ?: return@forEach
+                val urls = (imgObj["url_list"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf { u -> u.startsWith("http") } }.orEmpty()
+                val best = urls.firstOrNull { !it.contains(".heic", true) && !it.contains(".avif", true) }
+                    ?: urls.firstOrNull { !it.contains(".heic", true) }
+                    ?: urls.firstOrNull()
+                if (!best.isNullOrBlank()) add(best)
+            }
+        }
         val a = obj["author"] as? JsonObject
         val st = obj["statistics"] as? JsonObject
-        val cover = (v["cover"] as? JsonObject)?.get("url_list")?.let { it as? JsonArray }?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
         val avatarUrl = ((a?.get("avatar_thumb") as? JsonObject)?.get("url_list") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
             ?: ((a?.get("avatar_medium") as? JsonObject)?.get("url_list") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
             ?: ((a?.get("avatar_larger") as? JsonObject)?.get("url_list") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
             ?: ""
+        val vObj = obj["video"] as? JsonObject
+        if (imagePostUrls.isNotEmpty() && (awemeType in setOf(68, 2, 150) || vObj == null)) {
+            val musicUrl = ((obj["music"] as? JsonObject)?.get("play_url") as? JsonObject)
+                ?.get("url_list")?.let { it as? JsonArray }?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+            val firstImgObj = rawImages?.firstOrNull() as? JsonObject
+            val imgW = firstImgObj?.get("width")?.jsonPrimitive?.intOrNull ?: 1080
+            val imgH = firstImgObj?.get("height")?.jsonPrimitive?.intOrNull ?: 1440
+            val coverImg = (vObj?.get("cover") as? JsonObject)?.get("url_list")?.let { it as? JsonArray }?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { imagePostUrls.first() }
+            return ShortVideoItem(
+                awemeId = id, desc = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                authorName = a?.get("nickname")?.jsonPrimitive?.contentOrNull ?: "抖音创作者",
+                authorId = a?.get("sec_uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
+                authorUid = a?.get("uid")?.jsonPrimitive?.contentOrNull.orEmpty(),
+                authorAvatarUrl = avatarUrl,
+                liveRoomId = a?.get("room_id_str")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && it != "0" } ?: a?.get("room_id")?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.toString().orEmpty(),
+                videoUrl = musicUrl, backupUrls = emptyList(), coverUrl = coverImg,
+                durationMs = (vObj?.get("duration")?.jsonPrimitive?.longOrNull ?: 0L).coerceAtLeast(imagePostUrls.size * 4000L),
+                width = imgW, height = imgH,
+                codecLabel = if (musicUrl.isNotBlank()) "BGM" else "纯图",
+                resolutionLabel = "图文 ${imagePostUrls.size}P",
+                likeCount = st?.get("digg_count")?.jsonPrimitive?.longOrNull ?: 0L,
+                commentCount = st?.get("comment_count")?.jsonPrimitive?.longOrNull ?: 0L,
+                collectCount = st?.get("collect_count")?.jsonPrimitive?.longOrNull ?: 0L,
+                shareCount = st?.get("share_count")?.jsonPrimitive?.longOrNull ?: 0L,
+                createTimeSec = obj["create_time"]?.jsonPrimitive?.longOrNull ?: 0L,
+                followStatus = a?.get("follow_status")?.jsonPrimitive?.intOrNull ?: 0,
+                mixId = (obj["mix_info"] as? JsonObject)?.get("mix_id")?.jsonPrimitive?.contentOrNull.orEmpty(),
+                mixName = (obj["mix_info"] as? JsonObject)?.get("mix_name")?.jsonPrimitive?.contentOrNull.orEmpty(),
+                mixCurrentEpisode = ((obj["mix_info"] as? JsonObject)?.get("statis") as? JsonObject)?.get("current_episode")?.jsonPrimitive?.intOrNull ?: 0,
+                mixTotalEpisodes = ((obj["mix_info"] as? JsonObject)?.get("statis") as? JsonObject)?.get("updated_to_episode")?.jsonPrimitive?.intOrNull ?: 0,
+                h264FallbackUrl = "", isTop = (obj["is_top"]?.jsonPrimitive?.intOrNull ?: 0) == 1,
+                isImagePost = true, imageUrls = imagePostUrls, musicUrl = musicUrl
+            )
+        }
+        val v = vObj ?: return null
+        val sel = selectStream(v, qualityPref, codecPref) ?: return null
+        val cover = (v["cover"] as? JsonObject)?.get("url_list")?.let { it as? JsonArray }?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
         val h264Urls = ((v["play_addr_h264"] as? JsonObject)?.get("url_list") as? JsonArray)
             ?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf { u -> u.startsWith("http") } }
             .orEmpty()
