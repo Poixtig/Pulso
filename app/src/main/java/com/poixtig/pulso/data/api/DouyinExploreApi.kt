@@ -18,40 +18,40 @@ object DouyinExploreApi {
     fun cancelExploreRequests(client: OkHttpClient) = DouyinExploreCore.cancelExploreRequests(client)
 
     suspend fun fetchDanmakuSegment(
-        httpClient: OkHttpClient, sessionManager: DouyinSessionManager,
-        awemeId: String, startTimeMs: Long, endTimeMs: Long, durationMs: Long
-    ): List<DanmakuItem> = DouyinInteractApi.fetchDanmakuSegment(httpClient, sessionManager, awemeId, startTimeMs, endTimeMs, durationMs)
+        danmakuClient: OkHttpClient, sessionManager: DouyinSessionManager,
+        awemeId: String, durationMs: Long, startMs: Long, endMs: Long
+    ): StreamDanmakuSegment = DouyinInteractApi.fetchDanmakuSegment(danmakuClient, sessionManager, awemeId, durationMs, startMs, endMs)
 
     suspend fun fetchAuthorProfile(
-        httpClient: OkHttpClient, sessionManager: DouyinSessionManager, secUid: String
-    ): AuthorProfileInfo? = DouyinAuthorMixApi.fetchAuthorProfile(httpClient, sessionManager, secUid)
+        httpClient: OkHttpClient, webBridge: DouyinWebBridge, sessionManager: DouyinSessionManager, secUid: String
+    ): AuthorProfileInfo? = DouyinAuthorMixApi.fetchAuthorProfile(httpClient, webBridge, sessionManager, secUid)
 
     suspend fun fetchAuthorVideos(
         httpClient: OkHttpClient, webBridge: DouyinWebBridge, sessionManager: DouyinSessionManager,
-        secUid: String, maxCursor: Long = 0L, count: Int = 20,
+        secUid: String, maxCursor: Long = 0L,
         qPref: VideoQualityPref = VideoQualityPref.AUTO, cPref: VideoCodecPref = VideoCodecPref.AUTO
-    ): ExplorePageResult = DouyinAuthorMixApi.fetchAuthorVideos(httpClient, webBridge, sessionManager, secUid, maxCursor, count, qPref, cPref)
+    ): ExplorePageResult = DouyinAuthorMixApi.fetchAuthorVideos(httpClient, webBridge, sessionManager, secUid, maxCursor, qPref, cPref)
 
     suspend fun fetchMixVideos(
         httpClient: OkHttpClient, webBridge: DouyinWebBridge, sessionManager: DouyinSessionManager,
-        mixId: String, cursor: Long = 0L, count: Int = 20,
+        mixId: String, cursor: Long = 0L,
         qPref: VideoQualityPref = VideoQualityPref.AUTO, cPref: VideoCodecPref = VideoCodecPref.AUTO
-    ): ExplorePageResult = DouyinAuthorMixApi.fetchMixVideos(httpClient, webBridge, sessionManager, mixId, cursor, count, qPref, cPref)
+    ): ExplorePageResult = DouyinAuthorMixApi.fetchMixVideos(httpClient, webBridge, sessionManager, mixId, cursor, qPref, cPref)
 
     suspend fun commitDigg(
         httpClient: OkHttpClient, webBridge: DouyinWebBridge, sessionManager: DouyinSessionManager,
-        awemeId: String, like: Boolean
-    ): DiggResult = DouyinInteractApi.commitDigg(httpClient, webBridge, sessionManager, awemeId, like)
+        awemeId: String, digg: Boolean
+    ): DiggResult = DouyinInteractApi.commitDigg(httpClient, webBridge, sessionManager, awemeId, digg)
 
     suspend fun fetchRichComments(
         httpClient: OkHttpClient, webBridge: DouyinWebBridge, sessionManager: DouyinSessionManager,
-        awemeId: String, cursor: Long = 0L, count: Int = 20
-    ): CommentPageResult = DouyinInteractApi.fetchRichComments(httpClient, webBridge, sessionManager, awemeId, cursor, count)
+        awemeId: String, cursor: Int = 0, count: Int = 20
+    ): StreamRichCommentsPage = DouyinInteractApi.fetchRichComments(httpClient, webBridge, sessionManager, awemeId, cursor, count)
 
     suspend fun fetchCommentReplies(
         httpClient: OkHttpClient, webBridge: DouyinWebBridge, sessionManager: DouyinSessionManager,
-        awemeId: String, commentId: String, cursor: Long = 0L, count: Int = 10
-    ): CommentPageResult = DouyinInteractApi.fetchCommentReplies(httpClient, webBridge, sessionManager, awemeId, commentId, cursor, count)
+        awemeId: String, commentId: String, cursor: Int = 0, count: Int = 10
+    ): StreamRichCommentsPage = DouyinInteractApi.fetchCommentReplies(httpClient, webBridge, sessionManager, awemeId, commentId, cursor, count)
 
     suspend fun fetchHotSearch(
         httpClient: OkHttpClient, sessionManager: DouyinSessionManager, webBridge: DouyinWebBridge? = null

@@ -421,7 +421,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         Box(Modifier.fillMaxSize().padding(end = commentRightShift).graphicsLayer(scaleX = pauseVideoScale, scaleY = pauseVideoScale)) {
             val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
                 else Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
-            val hasModalOverlay = screenState.drawerOpen || screenState.searchOpen || screenState.commentDrawerOpen || screenState.exploreDrawerOpen || screenState.jingxuanOpen || screenState.showQrLogin || screenState.showExitDialog || screenState.availableUpdate != null || screenState.infoDialogTitle != null
+            val hasModalOverlay = screenState.drawerOpen || screenState.searchScreenOpen || screenState.commentDrawerOpen || screenState.jingxuanOpen || screenState.showQrLogin || screenState.showExitDialog || screenState.availableUpdate != null || screenState.infoDialogTitle != null
             Box(surfaceMod.focusRequester(focusReq).focusable(enabled = !hasModalOverlay)) {
                 if (settings.useTextureViewFallback) {
                     AndroidView(factory = { ctx -> TextureView(ctx).also { playerHost.exoPlayer.setVideoTextureView(it) } },
