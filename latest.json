@@ -1,9 +1,9 @@
 {
-  "version": "1.0.1",
-  "versionName": "1.0.1",
-  "versionCode": 75,
-  "tag": "v1.0.1",
+  "version": "1.0.2",
+  "versionName": "1.0.2",
+  "versionCode": 76,
+  "tag": "v1.0.2",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.1/Pulso-v1.0.1-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.1 热修版：\n1. 修复从作者主页、搜索、精选点进视频后返回键失效的问题。\n2. 修复切换「推荐/关注/精选」频道后播放器进入后台静音态导致切视频不自动播且彻底无声的问题。\n3. 重新校准右侧交互栏垂直分布：抬高底部安全距（86dp）避让进度条时间戳，统一 5 档等距并固定占位高度，切换视频不再跳动。"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.2/Pulso-v1.0.2-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.2：\n1. 网络连接池隔离与超时加固：为播放器拆出独立 mediaHttpClient 避免视频预缓冲抢占 API 连接，并为接口/弹幕/图片客户端补齐 callTimeout 兜底；\n2. 评论区提速与丝滑切换：播放稳定 1.2s 后静默预热首屏 15 条轻量评论并支持缓存回写，补齐 160ms 上下键防抖、animateItem 排布与柔顺焦点缩放/配色过渡；\n3. 精选页视觉统一：卡片焦点边框与激活分类胶囊改为黑白透明柔光玻璃态（保留主 Feed 点赞红心语义色）；\n4. 升级 GitHub Actions 构建工作流至 Node.js 24 原生版本（checkout@v6、setup-java@v5、setup-gradle@v5、upload-artifact@v6）。"
 }

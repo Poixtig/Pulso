@@ -129,8 +129,24 @@ import kotlin.math.abs
 
 
 fun FeedViewModel.scheduleSmartPrefetch(app: com.poixtig.pulso.PulsoApp, item: ShortVideoItem?) {
-    // Disabled background 2.2MB AuthorPost/MixAweme prefetch to prevent Wi-Fi starvation during video playback.
+    // Keep heavy AuthorPost/MixAweme prefetch disabled, and only prewarm lightweight page-0 comments after playback settles.
     smartPrefetchJob?.cancel()
+    if (item == null || item.awemeId.isBlank() || item.commentCount <= 0L) return
+    val awemeId = item.awemeId
+    if (com.poixtig.pulso.data.api.PulsoExploreCache.getCommentsPage0(awemeId) != null) return
+    smartPrefetchJob = scope.launch(Dispatchers.IO) {
+        delay(1200L)
+        if (_screenState.value.currentItem?.awemeId != awemeId) return@launch
+        if (com.poixtig.pulso.data.api.PulsoExploreCache.getCommentsPage0(awemeId) != null) return@launch
+        val page = runCatching {
+            com.poixtig.pulso.data.api.DouyinExploreApi.fetchRichComments(
+                app.httpClient, app.webBridge, app.sessionManager, awemeId, 0, 15
+            )
+        }.getOrNull() ?: return@launch
+        if (page.statusCode == 0 && page.comments.isNotEmpty()) {
+            com.poixtig.pulso.data.api.PulsoExploreCache.putCommentsPage0(awemeId, page)
+        }
+    }
 }
 
 internal var authorAutoLoadJob: Job? = null
@@ -158,6 +174,9 @@ fun FeedViewModel.openCommentDrawer(app: com.poixtig.pulso.PulsoApp) {
     if (cached != null) return
     commentJob = scope.launch(Dispatchers.IO) {
         val page = com.poixtig.pulso.data.api.DouyinExploreApi.fetchRichComments(app.httpClient, app.webBridge, app.sessionManager, cur.awemeId, 0, 20)
+        if (page.statusCode == 0 && page.comments.isNotEmpty()) {
+            com.poixtig.pulso.data.api.PulsoExploreCache.putCommentsPage0(cur.awemeId, page)
+        }
         if (commentTargetAwemeId != cur.awemeId || !_screenState.value.commentDrawerOpen) return@launch
         commentNextCursor = page.nextCursor
         _screenState.value = _screenState.value.copy(

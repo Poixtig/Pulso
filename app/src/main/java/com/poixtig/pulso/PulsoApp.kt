@@ -34,17 +34,20 @@ class PulsoApp : Application() {
         val sharedPool = okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES)
         httpClient = OkHttpClient.Builder()
             .connectionPool(sharedPool)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(14, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true).build()
         val lowPrioDispatcher = okhttp3.Dispatcher().apply { maxRequests = 4; maxRequestsPerHost = 2 }
         danmakuHttpClient = httpClient.newBuilder()
             .dispatcher(lowPrioDispatcher)
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS).build()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS).build()
         val coilClient = httpClient.newBuilder()
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val orig = chain.request()
                 val req = orig.newBuilder()
@@ -68,7 +71,12 @@ class PulsoApp : Application() {
         feedApi = DouyinFeedApi(httpClient, sessionManager, webBridge)
         val db = PulsoDatabase.getInstance(this)
         dedupEngine = ThreeLayerDedupEngine(feedApi, sessionManager, db.watchedAwemeDao(), db.cachedFeedDao(), preferences)
-        singlePlayerHost = SinglePlayerHost(this, httpClient, preferences, appScope)
+        val mediaHttpClient = OkHttpClient.Builder()
+            .connectionPool(okhttp3.ConnectionPool(6, 3, TimeUnit.MINUTES))
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(16, TimeUnit.SECONDS)
+            .followRedirects(true).build()
+        singlePlayerHost = SinglePlayerHost(this, mediaHttpClient, preferences, appScope)
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             runCatching { java.io.File(cacheDir, "updates/pulso-update.apk").takeIf { it.exists() }?.delete() }
         }

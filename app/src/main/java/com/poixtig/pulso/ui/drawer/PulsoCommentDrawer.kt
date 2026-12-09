@@ -2,8 +2,14 @@ package com.poixtig.pulso.ui.drawer
 import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -95,6 +101,7 @@ fun PulsoCommentDrawer(
     var previewSourceCid by remember { mutableStateOf<String?>(null) }
     var readingComment by remember { mutableStateOf<CommentItem?>(null) }
     var readingReturnCid by remember { mutableStateOf<String?>(null) }
+    var lastNavKeyMs by remember { mutableStateOf(0L) }
     BackHandler(enabled = true) {
         when {
             readingComment != null -> {
@@ -193,6 +200,11 @@ fun PulsoCommentDrawer(
                 if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_LEFT) {
                     onDismiss()
                     return@onPreviewKeyEvent true
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastNavKeyMs < 160L) return@onPreviewKeyEvent true
+                    lastNavKeyMs = now
                 }
                 false
             }
@@ -301,10 +313,15 @@ fun PulsoCommentDrawer(
                                     val cidFocus = remember(row.comment.cid) {
                                         rootFocusMap.getOrPut(row.comment.cid) { FocusRequester() }
                                     }
+                                    val itemAnimMod = Modifier.animateItem(
+                                        fadeInSpec = tween(180),
+                                        fadeOutSpec = tween(140),
+                                        placementSpec = spring(stiffness = 460f, dampingRatio = 0.86f)
+                                    )
                                     val rootMod = if (idx == 0) {
-                                        Modifier.focusRequester(firstFocus).focusRequester(cidFocus)
+                                        itemAnimMod.focusRequester(firstFocus).focusRequester(cidFocus)
                                     } else {
-                                        Modifier.focusRequester(cidFocus)
+                                        itemAnimMod.focusRequester(cidFocus)
                                     }
                                     RootCommentRow(
                                         comment = row.comment,
@@ -329,7 +346,11 @@ fun PulsoCommentDrawer(
                                     }
                                     SubReplyRow(
                                         reply = row.reply,
-                                        modifier = Modifier.focusRequester(subFocus),
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = tween(180),
+                                            fadeOutSpec = tween(140),
+                                            placementSpec = spring(stiffness = 460f, dampingRatio = 0.86f)
+                                        ).focusRequester(subFocus),
                                         onReadFull = { readingReturnCid = row.reply.cid; readingComment = row.reply }
                                     )
                                 }
@@ -460,6 +481,12 @@ private fun RootCommentRow(
     val p = LocalPulsoPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
+    val bgAnim by animateColorAsState(if (focused) p.cardFocusedBg else p.replyBg, tween(150), label = "subBg")
+    val bdAnim by animateColorAsState(if (focused) p.focusBorder else p.border, tween(150), label = "subBd")
+    val scAnim by animateFloatAsState(if (focused) 1.015f else 1f, spring(dampingRatio = 0.82f, stiffness = 520f), label = "subSc")
+    val bgAnim by animateColorAsState(if (focused) p.cardFocusedBg else p.cardBg, tween(150), label = "rootBg")
+    val bdAnim by animateColorAsState(if (focused) p.focusBorder else p.border, tween(150), label = "rootBd")
+    val scAnim by animateFloatAsState(if (focused) 1.015f else 1f, spring(dampingRatio = 0.82f, stiffness = 520f), label = "rootSc")
     val displayText = remember(comment.text) {
         DanmakuCleaner.replaceDouyinEmoticons(comment.text).ifBlank { comment.text }.trim()
     }
@@ -495,8 +522,9 @@ private fun RootCommentRow(
                     }
                 } else false
             }
-            .background(if (focused) p.cardFocusedBg else p.cardBg, RoundedCornerShape(12.dp))
-            .border(if (focused) 1.8.dp else 1.dp, if (focused) p.focusBorder else p.border, RoundedCornerShape(12.dp))
+            .graphicsLayer { scaleX = scAnim; scaleY = scAnim }
+            .background(bgAnim, RoundedCornerShape(12.dp))
+            .border(if (focused) 1.8.dp else 1.dp, bdAnim, RoundedCornerShape(12.dp))
             .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -628,8 +656,9 @@ private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onRea
                         onReadFull(); true
                     } else false
                 }
-                .background(if (focused) p.cardFocusedBg else p.replyBg, RoundedCornerShape(10.dp))
-                .border(if (focused) 1.8.dp else 0.8.dp, if (focused) p.focusBorder else p.border, RoundedCornerShape(10.dp))
+                .graphicsLayer { scaleX = scAnim; scaleY = scAnim }
+                .background(bgAnim, RoundedCornerShape(10.dp))
+                .border(if (focused) 1.8.dp else 0.8.dp, bdAnim, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Top

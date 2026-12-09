@@ -346,7 +346,7 @@ fun PulsoJingxuanScreen(
                                 ),
                                 border = ClickableSurfaceDefaults.border(
                                     border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x1EFFFFFF)), shape = RoundedCornerShape(12.dp)),
-                                    focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.2.dp, Color(0xFFFE2C55)), shape = RoundedCornerShape(12.dp))
+                                    focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color(0xE6FFFFFF)), shape = RoundedCornerShape(12.dp))
                                 ),
                                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.045f)
                             ) {
@@ -410,7 +410,7 @@ private fun JingxuanPill(label: String, active: Boolean, modifier: Modifier = Mo
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (active) Color(0xFFFE2C55) else Color(0x22FFFFFF),
+            containerColor = if (active) Color(0x3DFFFFFF) else Color(0x18FFFFFF),
             focusedContainerColor = Color.White,
             contentColor = Color.White,
             focusedContentColor = Color(0xFF12141A)
