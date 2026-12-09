@@ -133,7 +133,7 @@ fun FeedViewModel.scheduleSmartPrefetch(app: com.poixtig.pulso.PulsoApp, item: S
     smartPrefetchJob?.cancel()
 }
 
-private var authorAutoLoadJob: Job? = null
+internal var authorAutoLoadJob: Job? = null
 
 
 

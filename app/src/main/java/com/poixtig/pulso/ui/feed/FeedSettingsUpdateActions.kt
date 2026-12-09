@@ -360,8 +360,8 @@ fun FeedViewModel.exitDlnaCast() {
     showToast("已退出原生投屏")
 }
 
-private val recover403Attempts = mutableMapOf<String, Int>()
-private var recover403InFlightId: String? = null
+internal val recover403Attempts = mutableMapOf<String, Int>()
+internal var recover403InFlightId: String? = null
 
 
 fun FeedViewModel.logoutAndClearAll(webBridge: com.poixtig.pulso.data.api.DouyinWebBridge) {

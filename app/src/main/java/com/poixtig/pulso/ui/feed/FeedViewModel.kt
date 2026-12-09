@@ -480,7 +480,7 @@ class FeedViewModel(
             nextVideo()
         }
     }
-    private var smartPrefetchJob: Job? = null
+    internal var smartPrefetchJob: Job? = null
     internal fun revealHud() {
         _screenState.value = _screenState.value.copy(hudVisible = true); hudJob?.cancel()
         hudJob = scope.launch { delay(3_000L); if (!_screenState.value.drawerOpen && !_screenState.value.seekBarActive) _screenState.value = _screenState.value.copy(hudVisible = false) }
@@ -488,11 +488,10 @@ class FeedViewModel(
     fun showToast(m: String) { _screenState.value = _screenState.value.copy(toastMessage = m); toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.value = _screenState.value.copy(toastMessage = null) } }
     internal fun showSym(s: String) { _screenState.value = _screenState.value.copy(centerActionSymbol = s); symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.value = _screenState.value.copy(centerActionSymbol = null) } }
     private var wasPlayingBeforeStop = false
-    private var historySyncJob: Job? = null
-    private val syncedHistoryIds = java.util.Collections.synchronizedSet(HashSet<String>())
-    private var historySyncConsecutiveErrors = 0
-    private var lastSyncedAwemeId = ""
-    private var lastSyncedSeen95 = false
+    internal val syncedHistoryIds = java.util.Collections.synchronizedSet(HashSet<String>())
+    internal var historySyncConsecutiveErrors = 0
+    internal var lastSyncedAwemeId = ""
+    internal var lastSyncedSeen95 = false
 
     fun onStart() {
         if (preferences.settings.value.dlnaCastEnabled) {
