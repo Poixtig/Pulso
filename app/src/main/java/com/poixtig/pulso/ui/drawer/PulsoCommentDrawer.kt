@@ -481,9 +481,6 @@ private fun RootCommentRow(
     val p = LocalPulsoPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
-    val bgAnim by animateColorAsState(if (focused) p.cardFocusedBg else p.replyBg, tween(150), label = "subBg")
-    val bdAnim by animateColorAsState(if (focused) p.focusBorder else p.border, tween(150), label = "subBd")
-    val scAnim by animateFloatAsState(if (focused) 1.015f else 1f, spring(dampingRatio = 0.82f, stiffness = 520f), label = "subSc")
     val bgAnim by animateColorAsState(if (focused) p.cardFocusedBg else p.cardBg, tween(150), label = "rootBg")
     val bdAnim by animateColorAsState(if (focused) p.focusBorder else p.border, tween(150), label = "rootBd")
     val scAnim by animateFloatAsState(if (focused) 1.015f else 1f, spring(dampingRatio = 0.82f, stiffness = 520f), label = "rootSc")
@@ -629,6 +626,9 @@ private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onRea
     val p = LocalPulsoPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
+    val bgAnim by animateColorAsState(if (focused) p.cardFocusedBg else p.replyBg, tween(150), label = "subBg")
+    val bdAnim by animateColorAsState(if (focused) p.focusBorder else p.border, tween(150), label = "subBd")
+    val scAnim by animateFloatAsState(if (focused) 1.015f else 1f, spring(dampingRatio = 0.82f, stiffness = 520f), label = "subSc")
     val repText = remember(reply.text) {
         DanmakuCleaner.replaceDouyinEmoticons(reply.text).ifBlank { reply.text }.trim()
     }
