@@ -64,12 +64,18 @@ class DouyinWebBridge(private val appContext: Context) {
             val wv = WebView(hostContainer?.context ?: appContext).apply {
                 alpha = 0f; isFocusable = false; isFocusableInTouchMode = false
                 settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true
+                settings.allowFileAccess = false; settings.allowContentAccess = false
+                @Suppress("DEPRECATION") run { settings.allowFileAccessFromFileURLs = false; settings.allowUniversalAccessFromFileURLs = false }
                 settings.loadsImagesAutomatically = false; settings.blockNetworkImage = true
                 settings.cacheMode = WebSettings.LOAD_DEFAULT
                 settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
                 addJavascriptInterface(JsCallback(), "PulsoBridge")
                 webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?) = false
+                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
+                        val h = r?.url?.host?.lowercase().orEmpty()
+                        val allowed = h.endsWith("douyin.com") || h.endsWith("iesdouyin.com") || h.endsWith("bytedance.com") || h.endsWith("snssdk.com") || h.endsWith("zijieapi.com")
+                        return !allowed
+                    }
                     override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): android.webkit.WebResourceResponse? {
                         val u = r?.url?.toString()?.lowercase().orEmpty()
                         if (u.isNotBlank() && !u.contains("/aweme/v1/") && !u.contains("/aweme/v2/") && !u.contains("passport") && !u.contains("sso")) {

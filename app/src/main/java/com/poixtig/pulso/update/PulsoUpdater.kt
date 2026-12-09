@@ -120,7 +120,12 @@ object PulsoUpdater {
                         val tag = obj.optString("tag").trim().ifBlank { if (isBeta) "beta" else "v$ver" }
                         val remoteCode = obj.optInt("versionCode", 0)
                         val notes = obj.optString("releaseNotes").ifBlank { obj.optString("notes").ifBlank { "包含性能优化与问题修复。" } }
-                        val rawApk = obj.optString("apkUrl").trim().takeIf { it.endsWith(".apk") }
+                        val rawApk = obj.optString("apkUrl").trim().takeIf {
+                            it.endsWith(".apk") && (
+                                it.startsWith("https://github.com/Poixtig/Pulso/releases/download/") ||
+                                    it.startsWith("https://objects.githubusercontent.com/")
+                            )
+                        }
                             ?: HttpUrl.Builder().scheme("https").host("github.com")
                                 .encodedPath("/Poixtig/Pulso/releases/download/$tag/Pulso-$tag-armeabi-v7a-release.apk").build().toString()
                         val apkName = rawApk.substringAfterLast("/").ifBlank { "Pulso-$ver-armeabi-v7a-release.apk" }

@@ -1,9 +1,9 @@
 {
-  "version": "1.0.4",
-  "versionName": "1.0.4",
-  "versionCode": 78,
-  "tag": "v1.0.4",
+  "version": "1.0.5",
+  "versionName": "1.0.5",
+  "versionCode": 79,
+  "tag": "v1.0.5",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.4/Pulso-v1.0.4-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.4（tvOS 26 规范深度适配）：\n1. 10-Foot 客厅远距排版升级：将全站 39 处低于 12sp 的微小字号统一抬升至 12sp 底线，评论区、精选卡片与搜索结果在 3 米视距下更易辨认；\n2. HDR 护眼柔白校准：主文字与焦点高亮改用 #F0F1F5 柔和亮白，减少暗光客厅 Mini LED HDR 眩光；\n3. 动效无障碍联动：开启「极简过渡」后自动禁用液态玻璃焦点扫光动画（Reduce Motion）。"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.5/Pulso-v1.0.5-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.5（安全加固）：\n1. 签名与扫码 WebView 安全加固：显式关闭 allowFileAccess / allowContentAccess / 跨域文件访问，并将桥接 WebView 跳转限制在抖音官方域名白名单内；\n2. OTA 更新器新增严格官方 HTTPS 域名白名单校验（仅放行 github.com/Poixtig/Pulso 与 objects.githubusercontent.com 官方 .apk 安装包），防止镜像劫持。"
 }

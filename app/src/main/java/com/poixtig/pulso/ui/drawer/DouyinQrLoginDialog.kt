@@ -237,6 +237,9 @@ fun DouyinQrLoginDialog(
                 val wv = WebView(c).apply {
                     isFocusable = false
                     isFocusableInTouchMode = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    @Suppress("DEPRECATION") run { settings.allowFileAccessFromFileURLs = false; settings.allowUniversalAccessFromFileURLs = false }
                     addJavascriptInterface(object {
                         @JavascriptInterface
                         fun onQrBase64(raw: String) {
