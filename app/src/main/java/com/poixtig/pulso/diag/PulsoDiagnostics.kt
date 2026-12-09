@@ -38,7 +38,13 @@ object PulsoDiagnostics {
     fun init(context: Context) {
         val appCtx = context.applicationContext
         val crashFile = File(appCtx.filesDir, CRASH_FILE)
-        if (crashFile.exists()) {
+        val diagPrefs = appCtx.getSharedPreferences("pulso_diag_prefs", Context.MODE_PRIVATE)
+        val lastCode = diagPrefs.getInt("last_seen_version_code", -1)
+        if (lastCode != BuildConfig.VERSION_CODE) {
+            runCatching { if (crashFile.exists()) crashFile.delete() }
+            diagPrefs.edit().putInt("last_seen_version_code", BuildConfig.VERSION_CODE).apply()
+            lastCrashSummary = ""
+        } else if (crashFile.exists()) {
             lastCrashSummary = runCatching { crashFile.readText(Charsets.UTF_8).take(4000) }.getOrDefault("")
         }
         val prev = Thread.getDefaultUncaughtExceptionHandler()

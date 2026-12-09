@@ -1,7 +1,8 @@
 {
-  "versionName": "1.2.0",
-  "versionCode": 72,
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.2.0/Pulso-v1.2.0-armeabi-v7a-release.apk",
+  "versionName": "1.3.0",
+  "versionCode": 73,
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.3.0/Pulso-v1.3.0-armeabi-v7a-release.apk",
   "downloadUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.2.0/Pulso-v1.2.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.2.0：博主主页顶栏新增「正序连播 (旧→新) / 倒序连播 (新→旧) / 关闭连播」一键切换，配合从视频进入博主主页自动定位到当前作品，轻松从上次看到的地方一口气追完最新更新。"
+  "releaseNotes": "Pulso v1.2.0：博主主页顶栏新增「正序连播 (旧→新) / 倒序连播 (新→旧) / 关闭连播」一键切换，配合从视频进入博主主页自动定位到当前作品，轻松从上次看到的地方一口气追完最新更新。",
+  "changelog": "1. 全功能按域解耦（播放/HUD/暂停栏/搜索键盘/设置面板/抖音分域API）；2. 搜索防超时降级（3.5s WebView熔断、综合/用户Tab自动兜底）；3. 设置弹窗扩容至88%、顶栏固定、修复左键返回与焦点防逃逸；4. Apple tvOS 丝滑搜索键盘与拼音候选词条。"
 }
