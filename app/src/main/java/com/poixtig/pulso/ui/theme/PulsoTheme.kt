@@ -60,7 +60,7 @@ val PulsoDouyinDarkPalette = PulsoPalette(
     focusText = Color(0xFFFFFFFF),
     textPrimary = Color(0xFFFFFFFF),
     textSecondary = Color(0xADFFFFFF),
-    textMuted = Color(0x6BFFFFFF),
+    textMuted = Color(0xB3FFFFFF),
     border = Color(0x14FFFFFF),
     divider = Color(0x14FFFFFF),
     douyinRed = Color(0xFFFE2C55),
@@ -82,7 +82,7 @@ val PulsoDouyinLightPalette = PulsoPalette(
     focusText = Color(0xFF161823),
     textPrimary = Color(0xFF161823),
     textSecondary = Color(0xFF4A4E60),
-    textMuted = Color(0xFF828799),
+    textMuted = Color(0xFF595D6E),
     border = Color(0x22161823),
     divider = Color(0x16161823),
     douyinRed = Color(0xFFFE2C55),
@@ -108,7 +108,7 @@ object PulsoColors {
     val BorderFocused = Color(0xB8FFFFFF)
     val TextPrimary = Color(0xFFFFFFFF)
     val TextSecondary = Color(0xADFFFFFF)
-    val TextMuted = Color(0x6BFFFFFF)
+    val TextMuted = Color(0xB3FFFFFF)
     val ProgressTrack = Color(0x40FFFFFF)
     val ProgressFill = Color(0xFFFFFFFF)
     val CinemaRed = Color(0xFFFE2C55)
@@ -159,6 +159,13 @@ fun androidx.compose.ui.Modifier.pulsoTvOsGlass(
     focused: Boolean = false
 ): androidx.compose.ui.Modifier {
     val mode = LocalPulsoGlassMode.current
+    if (mode == com.poixtig.pulso.data.prefs.LiquidGlassMode.SOLID) {
+        val solidRim = if (focused) Color(0xD9FFFFFF) else Color(0x38FFFFFF)
+        return this
+            .clip(shape)
+            .background(Color(0xFF161823), shape)
+            .border(if (focused) 1.5.dp else 1.dp, solidRim, shape)
+    }
     val bg = androidx.compose.ui.graphics.Brush.verticalGradient(
         listOf(
             androidx.compose.ui.graphics.Color(0xFF141927).copy(alpha = mode.alphaTop),
@@ -253,6 +260,7 @@ private const val PULSO_AGSL_LENS_SHADER = """
 
 @androidx.compose.runtime.Composable
 fun androidx.compose.ui.Modifier.pulsoLiquidGlassBackdrop(active: Boolean): androidx.compose.ui.Modifier {
+    if (LocalPulsoGlassMode.current == com.poixtig.pulso.data.prefs.LiquidGlassMode.SOLID) return this
     val blurRadius = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (active) 18f else 0f,
         animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing),

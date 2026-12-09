@@ -30,9 +30,10 @@ enum class VideoCodecPref(val key: String, val label: String) {
 }
 
 enum class LiquidGlassMode(val key: String, val label: String, val alphaTop: Float, val alphaBottom: Float, val rimAlpha: Float) {
-    CLEAR("clear", "通透", 0.68f, 0.78f, 0.52f),
-    BALANCED("balanced", "均衡", 0.80f, 0.89f, 0.44f),
-    DEEP("deep", "深邃", 0.90f, 0.96f, 0.34f);
+    CLEAR("clear", "通透", 0.76f, 0.85f, 0.48f),
+    BALANCED("balanced", "均衡", 0.82f, 0.90f, 0.44f),
+    DEEP("deep", "深邃", 0.90f, 0.96f, 0.34f),
+    SOLID("solid", "降低透明度（纯色）", 1.0f, 1.0f, 0.22f);
     companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: BALANCED }
 }
 
