@@ -483,7 +483,7 @@ fun FeedViewModel.handleBackPress(): Boolean {
 
 fun FeedViewModel.dismissExitDialog() { _screenState.value = _screenState.value.copy(showExitDialog = false) }
 fun FeedViewModel.confirmExit() { _screenState.value = _screenState.value.copy(showExitDialog = false); onRequestExitApp() }
-fun FeedViewModel.switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; playerHost.pauseForBackground(); _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null); closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
+fun FeedViewModel.switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; savedMainItems = emptyList(); playerHost.stopForChannelSwitch(); _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null); closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
 fun FeedViewModel.manualRefreshPool() { dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel); closeDrawer(); showToast("正在刷新推荐池..."); loadMore(resetQueue = true) }
 private var savedBaseSpeedBeforeTemp2x: Float = 1.0f
 

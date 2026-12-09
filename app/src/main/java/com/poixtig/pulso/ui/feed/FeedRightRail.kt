@@ -44,9 +44,9 @@ internal fun FeedRightRail(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(end = 34.dp, bottom = 58.dp),
+        modifier = modifier.padding(end = 34.dp, bottom = 86.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
@@ -76,7 +76,6 @@ internal fun FeedRightRail(
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
         }
 
         FramelessStatItem(label = formatCount(item.likeCount)) {

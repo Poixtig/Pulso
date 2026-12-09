@@ -1,9 +1,9 @@
 {
-  "version": "1.0.0",
-  "versionName": "1.0.0",
-  "versionCode": 74,
-  "tag": "v1.0.0",
+  "version": "1.0.1",
+  "versionName": "1.0.1",
+  "versionCode": 75,
+  "tag": "v1.0.1",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.0/Pulso-v1.0.0-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.0 正式版发布（全面解耦重构 + 交互与核心体验大升级）：\n1. 全量架构解耦：彻底拆分 FeedViewModel、PulsoFeedUi、API 层、搜索与设置面板，模块化维护更稳定。\n2. 自适应线性快进 + 3 道硬锁：单点 1 秒精准微调，长按随片长平滑线性加速（短视频 ≤4s/s、中视频 ≤90s/s、长视频 ≤300s/s），头尾 1 秒软锁防误切，反向瞬间归零、松手自动续播。\n3. 遥控器手感零延迟升级：OK 键改为 KeyDown 瞬间响应；评论抽屉完全保留进入前播放/暂停状态（OK 暂停进评论保持定格，Menu 进评论边播边看）。\n4. 图文视频全量支持：推荐/关注/精选/分区流全面补齐图文下发与新旧 aweme_type 解析，支持 BGM、页码胶囊与手动翻页自动暂停轮播。\n5. 搜索稳定性大幅提升：进入搜索页静默预热签名桥接，内置 60 秒结果缓存并去除高风控冗余请求。\n6. 视觉与双通道 OTA：右侧交互栏按电视大屏实拍重新校准间距；支持正式版 / Beta 测试版双通道应用内更新。"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.1/Pulso-v1.0.1-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.1 热修版：\n1. 修复从作者主页、搜索、精选点进视频后返回键失效的问题。\n2. 修复切换「推荐/关注/精选」频道后播放器进入后台静音态导致切视频不自动播且彻底无声的问题。\n3. 重新校准右侧交互栏垂直分布：抬高底部安全距（86dp）避让进度条时间戳，统一 5 档等距并固定占位高度，切换视频不再跳动。"
 }

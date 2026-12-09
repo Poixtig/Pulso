@@ -588,7 +588,10 @@ class SinglePlayerHost(
             return true
         }
         val next = !exoPlayer.isPlaying
-        onMain { exoPlayer.playWhenReady = next }
+        onMain {
+            if (next && isAppForeground && exoPlayer.volume < 0.99f) exoPlayer.volume = 1f
+            exoPlayer.playWhenReady = next
+        }
         return next
     }
     fun seekBy(deltaMs: Long) = onMain {
@@ -603,6 +606,15 @@ class SinglePlayerHost(
     }
     fun applySpeed(speed: Float) = onMain { exoPlayer.playbackParameters = PlaybackParameters(speed); _uiState.value = _uiState.value.copy(playbackSpeed = speed) }
     fun applyAutoAdvance(auto: Boolean) = onMain { exoPlayer.repeatMode = if (auto) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
+    fun stopForChannelSwitch() = onMain {
+        firstFrameWatchdog?.cancel()
+        prebufferManager.cancel()
+        isAppForeground = true
+        exoPlayer.volume = 1f
+        exoPlayer.playWhenReady = false
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+    }
     fun pauseForBackground() = onMain {
         if (isAppForeground) {
             wasPlayingBeforeBg = exoPlayer.isPlaying || exoPlayer.playWhenReady

@@ -212,11 +212,13 @@ internal fun TopLeftSearchCircleButton(modifier: Modifier, onClick: () -> Unit) 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 internal fun FramelessStatItem(label: String, icon: @Composable () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(
+        Modifier.heightIn(min = 44.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
         icon()
-        if (label.isNotBlank()) {
-            Text(label, color = Color(0xE8FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
+        Text(label.ifBlank { " " }, color = Color(0xE8FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 

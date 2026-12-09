@@ -145,7 +145,19 @@ private var needSyncMainPlayerAfterJingxuan = false
 fun FeedViewModel.exitSubFeedIfActive(): Boolean {
     val wasSearch = (_screenState.value.playContext == PlayContext.SEARCH)
     val wasJingxuan = (_screenState.value.playContext == PlayContext.JINGXUAN)
-    val saved = savedMainItems.takeIf { it.isNotEmpty() } ?: return false
+    val saved = savedMainItems.takeIf { it.isNotEmpty() } ?: run {
+        if (_screenState.value.activeSubFeedTitle == null && _screenState.value.playContext == PlayContext.FEED) return false
+        savedMainItems = emptyList()
+        _screenState.value = _screenState.value.copy(
+            activeSubFeedTitle = null, playContext = PlayContext.FEED,
+            searchScreenOpen = wasSearch, jingxuanOpen = wasJingxuan, feedError = null
+        )
+        if (!wasSearch && !wasJingxuan) {
+            loadMore(resetQueue = true)
+            showToast("已返回推荐流")
+        }
+        return true
+    }
     val idx = savedMainIndex.coerceIn(0, (saved.size - 1).coerceAtLeast(0))
     savedMainItems = emptyList()
     if (wasSearch) {
@@ -184,7 +196,7 @@ fun FeedViewModel.playFromExplore(orderedList: List<ShortVideoItem>, idx: Int) {
         ) }
     } else orderedList
     val target = list.getOrNull(idx) ?: return
-    if (savedMainItems == null && s.items.isNotEmpty()) {
+    if (savedMainItems.isEmpty() && s.items.isNotEmpty()) {
         savedMainItems = s.items
         savedMainIndex = s.currentIndex
     }
@@ -452,7 +464,7 @@ fun FeedViewModel.closeJingxuanScreen() {
 fun FeedViewModel.playFromJingxuan(list: List<ShortVideoItem>, index: Int, title: String) {
     if (list.isEmpty()) return
     val st = _screenState.value
-    if (savedMainItems == null && st.items.isNotEmpty()) {
+    if (savedMainItems.isEmpty() && st.items.isNotEmpty()) {
         savedMainItems = st.items
         savedMainIndex = st.currentIndex
     }
@@ -486,7 +498,7 @@ fun FeedViewModel.closeSearchScreen() {
 fun FeedViewModel.playFromSearch(list: List<ShortVideoItem>, index: Int, title: String) {
     if (list.isEmpty()) return
     val st = _screenState.value
-    if (savedMainItems == null) {
+    if (savedMainItems.isEmpty() && st.items.isNotEmpty()) {
         savedMainItems = st.items
         savedMainIndex = st.currentIndex
     }
