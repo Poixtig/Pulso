@@ -145,9 +145,9 @@ private var needSyncMainPlayerAfterJingxuan = false
 fun FeedViewModel.exitSubFeedIfActive(): Boolean {
     val wasSearch = (_screenState.value.playContext == PlayContext.SEARCH)
     val wasJingxuan = (_screenState.value.playContext == PlayContext.JINGXUAN)
-    val saved = savedMainItems ?: return false
+    val saved = savedMainItems.takeIf { it.isNotEmpty() } ?: return false
     val idx = savedMainIndex.coerceIn(0, (saved.size - 1).coerceAtLeast(0))
-    savedMainItems = null
+    savedMainItems = emptyList()
     if (wasSearch) {
         needSyncMainPlayerAfterSearch = true
         if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()

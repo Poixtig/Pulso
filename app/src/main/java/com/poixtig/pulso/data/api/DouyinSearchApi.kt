@@ -34,13 +34,6 @@ object DouyinSearchApi {
         webBridge: DouyinWebBridge? = null
     ): List<String> = withContext(Dispatchers.IO) {
         val t0 = System.currentTimeMillis()
-        val cacheKey = "${keyword.trim()}|$tab|$sortType|$offset"
-        searchCache[cacheKey]?.let { c ->
-            if (t0 - c.ts < 60_000L && c.res.items.isNotEmpty()) {
-                PulsoDiagnostics.log("Search", "cache_hit kw=${keyword.take(12)} off=$offset count=${c.res.items.size}")
-                return@withContext c.res
-            }
-        }
         val ck = sessionManager.buildEffectiveCookieHeader()
         val webid = sessionManager.getOrCreateWebId()
         val msToken = sessionManager.resolveMsToken(ck)
@@ -122,6 +115,13 @@ object DouyinSearchApi {
         cPref: VideoCodecPref = VideoCodecPref.AUTO
     ): ExplorePageResult = withContext(Dispatchers.IO) {
         val t0 = System.currentTimeMillis()
+        val cacheKey = "${keyword.trim()}|$tab|$sortType|$offset"
+        searchCache[cacheKey]?.let { c ->
+            if (t0 - c.ts < 60_000L && c.res.items.isNotEmpty()) {
+                PulsoDiagnostics.log("Search", "cache_hit kw=${keyword.take(12)} off=$offset count=${c.res.items.size}")
+                return@withContext c.res
+            }
+        }
         val ck = sessionManager.buildEffectiveCookieHeader()
         val webid = sessionManager.getOrCreateWebId()
         val msToken = sessionManager.resolveMsToken(ck)
