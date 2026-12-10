@@ -3,13 +3,9 @@ package com.poixtig.pulso.data.api
 import com.poixtig.pulso.data.prefs.VideoCodecPref
 import com.poixtig.pulso.data.prefs.VideoQualityPref
 import com.poixtig.pulso.diag.PulsoDiagnostics
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 
 object DouyinAuthorMixApi {

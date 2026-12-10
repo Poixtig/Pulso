@@ -6,7 +6,6 @@ import com.poixtig.pulso.data.prefs.VideoCodecPref
 import com.poixtig.pulso.data.prefs.VideoQualityPref
 import java.io.Reader
 
-import com.poixtig.pulso.data.api.DouyinJsonReaderExt.AddrInfo
 import com.poixtig.pulso.data.api.DouyinJsonReaderExt.StreamCand
 import com.poixtig.pulso.data.api.DouyinJsonReaderExt.nextBoolOrIntSafe
 import com.poixtig.pulso.data.api.DouyinJsonReaderExt.nextIntSafe

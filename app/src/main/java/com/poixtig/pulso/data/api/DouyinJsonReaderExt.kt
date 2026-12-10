@@ -4,7 +4,6 @@ import android.util.JsonReader
 import android.util.JsonToken
 import com.poixtig.pulso.data.prefs.VideoCodecPref
 import com.poixtig.pulso.data.prefs.VideoQualityPref
-import java.io.Reader
 
 
 internal object DouyinJsonReaderExt {

@@ -405,6 +405,7 @@ fun FeedViewModel.toggleLandscapeOnly() { val next = !preferences.settings.value
 fun FeedViewModel.toggleMtkWorkaround() { preferences.update { it.copy(enableMtkSurfaceWorkaround = !it.enableMtkSurfaceWorkaround) } }
 fun FeedViewModel.toggleTextureViewFallback() { preferences.update { it.copy(useTextureViewFallback = !it.useTextureViewFallback) } }
 fun FeedViewModel.toggleConfirmOnExit() { preferences.update { it.copy(confirmOnExit = !it.confirmOnExit) } }
+fun FeedViewModel.toggleMinimalTransitions() { val n = !preferences.settings.value.minimalTransitions; preferences.update { it.copy(minimalTransitions = n) }; showToast(if (n) "已开启减弱动态效果" else "已恢复标准动效") }
 fun FeedViewModel.toggleRetentionDays() { preferences.update { it.copy(dedupRetentionDays = if (it.dedupRetentionDays == 30) 14 else 30) } }
 fun FeedViewModel.clearDedupHistory() { scope.launch(Dispatchers.IO) { val n = dedupEngine.clearAllHistory(); showToast("已清空 $n 条去重记录") } }
 fun FeedViewModel.cycleSleepTimer() {

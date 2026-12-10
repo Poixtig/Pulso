@@ -2,8 +2,6 @@ package com.poixtig.pulso.data.api
 
 import android.util.JsonReader
 import android.util.JsonToken
-import com.poixtig.pulso.data.prefs.VideoCodecPref
-import com.poixtig.pulso.data.prefs.VideoQualityPref
 import java.io.Reader
 
 

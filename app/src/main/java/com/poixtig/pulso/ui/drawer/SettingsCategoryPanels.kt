@@ -166,6 +166,7 @@ internal fun DisplaySettingsPanel(
     DrawerRow("弹幕时间偏移校准", "$offLabel ›", onStepRight = { viewModel.stepDanmakuOffset(500) }) { viewModel.stepDanmakuOffset(500) }
     SubSectionTitle("外观与交互")
     DrawerRow("外观主题（浅色/深色）", "${settings.themeMode.label} ›", onStepRight = { viewModel.cycleThemeMode() }) { viewModel.cycleThemeMode() }
+    DrawerRow("减弱动态效果", if (settings.minimalTransitions) "已开启" else "关闭", onStepRight = { viewModel.toggleMinimalTransitions() }) { viewModel.toggleMinimalTransitions() }
     DrawerRow("播放详情显示模式", "${settings.detailDisplayMode.label} ›", onStepRight = { viewModel.stepDetailDisplayMode(1) }) { viewModel.stepDetailDisplayMode(1) }
     DrawerRow("右上角实时时钟", if (settings.showClockCapsule) "开启" else "关闭", onStepRight = { viewModel.toggleShowClockCapsule() }) { viewModel.toggleShowClockCapsule() }
     DrawerRow("退出防误触模式", if (settings.confirmOnExit) "弹窗二次确认" else "双击返回退出", onStepRight = { viewModel.toggleConfirmOnExit() }) { viewModel.toggleConfirmOnExit() }

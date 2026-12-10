@@ -47,7 +47,6 @@ import com.poixtig.pulso.data.api.CommentItem
 import com.poixtig.pulso.ui.feed.DanmakuCleaner
 import com.poixtig.pulso.ui.icons.HeartVectorIcon
 import com.poixtig.pulso.ui.theme.LocalPulsoPalette
-import com.poixtig.pulso.ui.theme.PulsoColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
