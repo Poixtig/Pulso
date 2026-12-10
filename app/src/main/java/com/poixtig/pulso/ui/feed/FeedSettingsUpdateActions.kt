@@ -1,132 +1,18 @@
 package com.poixtig.pulso.ui.feed
 
 import android.content.Context
-import android.view.KeyEvent
-import androidx.activity.compose.BackHandler
-import android.view.SurfaceView
-import android.view.TextureView
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Text
-import com.poixtig.pulso.brand.PulsoMiniLoader
-import com.poixtig.pulso.brand.PulsoNetworkBufferLoader
-import com.poixtig.pulso.brand.PulsoTimelineLoader
-import com.poixtig.pulso.data.api.CookieHealth
-import com.poixtig.pulso.data.api.FeedApiError
-import com.poixtig.pulso.data.api.FeedChannel
-import com.poixtig.pulso.data.api.FeedFetchDiagnostic
-import com.poixtig.pulso.data.api.ShortVideoItem
-import com.poixtig.pulso.data.dedup.ThreeLayerDedupEngine
-import com.poixtig.pulso.data.pairing.LanCookieServer
-import com.poixtig.pulso.data.prefs.PulsoPreferences
-import com.poixtig.pulso.data.prefs.PulsoSettings
-import com.poixtig.pulso.diag.PulsoDiagnostics
-import com.poixtig.pulso.player.PlayerUiState
-import com.poixtig.pulso.player.SinglePlayerHost
-import com.poixtig.pulso.ui.drawer.DouyinQrLoginDialog
-import com.poixtig.pulso.ui.drawer.UpdateDialog
-import com.poixtig.pulso.update.PulsoUpdater
-import com.poixtig.pulso.update.UpdateReleaseInfo
-import com.poixtig.pulso.ui.drawer.PulsoSettingsDrawer
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
 import coil.imageLoader
-import coil.request.ImageRequest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import com.poixtig.pulso.ui.icons.CommentVectorIcon
-import com.poixtig.pulso.ui.icons.StarVectorIcon
-import com.poixtig.pulso.ui.icons.HeartVectorIcon
-import com.poixtig.pulso.ui.icons.MenuVectorIcon
-import com.poixtig.pulso.ui.icons.SearchVectorIcon
-import com.poixtig.pulso.ui.icons.ShareVectorIcon
-import com.poixtig.pulso.ui.icons.PauseVectorIcon
+import com.poixtig.pulso.PulsoApp
+import com.poixtig.pulso.data.api.CookieHealth
+import com.poixtig.pulso.data.api.FeedChannel
 import com.poixtig.pulso.data.prefs.VideoCodecPref
 import com.poixtig.pulso.data.prefs.VideoQualityPref
-import com.poixtig.pulso.ui.icons.PlayVectorIcon
-import com.poixtig.pulso.ui.icons.SeekDirectionVectorIcon
-import com.poixtig.pulso.ui.theme.PulsoColors
-import com.poixtig.pulso.ui.theme.pulsoLiquidGlassBackdrop
-import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
-import kotlinx.coroutines.CoroutineScope
+import com.poixtig.pulso.diag.PulsoDiagnostics
+import com.poixtig.pulso.update.PulsoUpdater
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import kotlin.math.abs
-
 
 fun FeedViewModel.openQrLogin() { _screenState.value = _screenState.value.copy(drawerOpen = false, showQrLogin = true) }
 fun FeedViewModel.closeQrLogin() { _screenState.value = _screenState.value.copy(showQrLogin = false) }
@@ -140,12 +26,11 @@ fun FeedViewModel.onQrLoginSuccess(cookie: String, webBridge: com.poixtig.pulso.
         loadMore(resetQueue = true)
     }
 }
-fun FeedViewModel.toggleShowDetailsOnSwitch() { preferences.update { it.copy(showDetailsOnSwitch = !it.showDetailsOnSwitch) } }
 fun FeedViewModel.stepDetailDisplayMode(delta: Int = 1) {
     val all = com.poixtig.pulso.data.prefs.DetailDisplayMode.entries
     val cur = preferences.settings.value.detailDisplayMode
     val next = all[(all.indexOf(cur) + delta + all.size) % all.size]
-    preferences.update { it.copy(detailDisplayMode = next, showDetailsOnSwitch = next != com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN) }
+    preferences.update { it.copy(detailDisplayMode = next) }
     showToast("播放详情：${next.label}")
 }
 fun FeedViewModel.toggleResetDecoderOnSwitch() {
@@ -157,12 +42,12 @@ fun FeedViewModel.toggleShowClockCapsule() {
     val next = !preferences.settings.value.showClockCapsule
     preferences.update { it.copy(showClockCapsule = next) }
 }
-fun FeedViewModel.refreshCacheSize(context: android.content.Context) {
+fun FeedViewModel.refreshCacheSize(context: Context) {
     scope.launch(Dispatchers.IO) {
         val videoBytes = playerHost.getVideoCacheSizeBytes()
-        val imgDir = java.io.File(context.applicationContext.cacheDir, "image_cache")
+        val imgDir = java.io.File(context.applicationContext.cacheDir, PulsoApp.IMG_CACHE_DIR)
         val imgBytes = runCatching {
-            if (imgDir.exists()) imgDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+            if (imgDir.exists()) imgDir.walkTopDown().filter { it.isFile && !it.name.startsWith("journal") }.sumOf { it.length() } else 0L
         }.getOrDefault(0L)
         val totalMb = (videoBytes + imgBytes) / (1024.0 * 1024.0)
         _screenState.value = _screenState.value.copy(cacheSizeText = String.format("%.1f MB", totalMb))
@@ -176,41 +61,25 @@ fun FeedViewModel.stepCacheLimitTier(delta: Int, context: android.content.Contex
     showToast("缓存上限：${next.label}")
     enforceCacheQuota(context)
 }
-fun FeedViewModel.enforceCacheQuota(context: android.content.Context) {
+fun FeedViewModel.enforceCacheQuota(context: Context) {
     scope.launch(Dispatchers.IO) {
-        val cap = preferences.settings.value.cacheLimitTier.effectiveCapBytes(context.applicationContext.cacheDir)
-        val videoCap = (cap * 75L) / 100L
-        val imgCap = (cap * 25L) / 100L
-        playerHost.enforceVideoCacheQuota(videoCap)
-        runCatching {
-            val imgDir = java.io.File(context.applicationContext.cacheDir, "image_cache")
-            if (imgDir.exists()) {
-                val files = imgDir.walkTopDown().filter { it.isFile }.toMutableList()
-                var total = files.sumOf { it.length() }
-                if (total > imgCap) {
-                    val target = (imgCap * 85L) / 100L
-                    files.sortBy { it.lastModified() }
-                    for (f in files) {
-                        if (total <= target) break
-                        val len = f.length()
-                        if (runCatching { f.delete() }.getOrDefault(false)) total = (total - len).coerceAtLeast(0L)
-                    }
-                }
-            }
-        }
+        val app = context.applicationContext as PulsoApp
+        val cap = preferences.settings.value.cacheLimitTier.effectiveCapBytes(app.cacheDir)
+        playerHost.enforceVideoCacheQuota((cap * 75L) / 100L)
+        app.trimImageCacheDir(java.io.File(app.cacheDir, PulsoApp.IMG_CACHE_DIR), (cap * 25L) / 100L)
         refreshCacheSize(context)
     }
 }
-fun FeedViewModel.clearAllMediaCache(context: android.content.Context) {
+fun FeedViewModel.clearAllMediaCache(context: Context) {
     if (_screenState.value.isClearingCache) return
     _screenState.value = _screenState.value.copy(isClearingCache = true)
     scope.launch(Dispatchers.IO) {
         val freedVideo = playerHost.clearVideoCache()
         var freedImg = 0L
         runCatching {
-            val imgDir = java.io.File(context.applicationContext.cacheDir, "image_cache")
+            val imgDir = java.io.File(context.applicationContext.cacheDir, PulsoApp.IMG_CACHE_DIR)
             if (imgDir.exists()) {
-                freedImg = imgDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                freedImg = imgDir.walkTopDown().filter { it.isFile && !it.name.startsWith("journal") }.sumOf { it.length() }
             }
             context.imageLoader.memoryCache?.clear()
             context.imageLoader.diskCache?.clear()
@@ -526,7 +395,6 @@ fun FeedViewModel.cyclePlaybackSpeed() {
     val next = list[(list.indexOfFirst { it == cur }.coerceAtLeast(0) + 1) % list.size]
     preferences.update { it.copy(playbackSpeed = next) }; playerHost.applySpeed(next); showToast("倍速：${next}x")
 }
-fun FeedViewModel.toggleAutoAdvance() { val n = !preferences.settings.value.autoAdvanceNext; preferences.update { it.copy(autoAdvanceNext = n) }; playerHost.applyAutoAdvance(n) }
 fun FeedViewModel.toggleShowPlayerStats() { val n = !preferences.settings.value.showPlayerStats; preferences.update { it.copy(showPlayerStats = n) }; showToast(if (n) "已开启极客播放信息浮窗" else "已关闭极客播放信息浮窗") }
 fun FeedViewModel.toggleSyncCloudHistory() { val n = !preferences.settings.value.syncCloudHistory; preferences.update { it.copy(syncCloudHistory = n) }; showToast(if (n) "已开启同步观看历史到抖音" else "已关闭同步观看历史") }
 fun FeedViewModel.togglePreloadEnabled() { val n = !preferences.settings.value.preloadEnabled; preferences.update { it.copy(preloadEnabled = n) }; if (!n) playerHost.prebufferManager.cancel() }
@@ -536,7 +404,6 @@ fun FeedViewModel.cycleCodecPref() { val list = VideoCodecPref.entries; val cur 
 fun FeedViewModel.toggleLandscapeOnly() { val next = !preferences.settings.value.landscapeOnly; preferences.update { it.copy(landscapeOnly = next) }; showToast(if (next) "已开启「仅看横屏视频」，将在下一批生效" else "已关闭竖屏屏蔽") }
 fun FeedViewModel.toggleMtkWorkaround() { preferences.update { it.copy(enableMtkSurfaceWorkaround = !it.enableMtkSurfaceWorkaround) } }
 fun FeedViewModel.toggleTextureViewFallback() { preferences.update { it.copy(useTextureViewFallback = !it.useTextureViewFallback) } }
-fun FeedViewModel.toggleMinimalTransitions() { preferences.update { it.copy(minimalTransitions = !it.minimalTransitions) } }
 fun FeedViewModel.toggleConfirmOnExit() { preferences.update { it.copy(confirmOnExit = !it.confirmOnExit) } }
 fun FeedViewModel.toggleRetentionDays() { preferences.update { it.copy(dedupRetentionDays = if (it.dedupRetentionDays == 30) 14 else 30) } }
 fun FeedViewModel.clearDedupHistory() { scope.launch(Dispatchers.IO) { val n = dedupEngine.clearAllHistory(); showToast("已清空 $n 条去重记录") } }
@@ -554,8 +421,6 @@ fun FeedViewModel.cycleSleepTimer() {
         }
     } else showToast("已关闭定时休眠")
 }
-fun FeedViewModel.validateCookieNow() { scope.launch { showToast("登录态校验：${dedupEngine.refreshCookieHealth().label}") } }
-fun FeedViewModel.clearCookieToGuest() { preferences.update { it.copy(cookie = "", cachedNickname = "", cachedMaskedUid = "") }; scope.launch { dedupEngine.refreshCookieHealth(); showToast("已切访客态") } }
 fun FeedViewModel.importCookieFromLocalFile(ctx: Context) {
     scope.launch {
         lanCookieServer.importCookieFromLocalFile(ctx)

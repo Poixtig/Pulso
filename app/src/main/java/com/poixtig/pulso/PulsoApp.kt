@@ -17,6 +17,9 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 class PulsoApp : Application() {
+    companion object {
+        const val IMG_CACHE_DIR = "pulso_img_cache"
+    }
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     lateinit var preferences: PulsoPreferences private set
     lateinit var httpClient: OkHttpClient private set
@@ -57,12 +60,14 @@ class PulsoApp : Application() {
                 chain.proceed(req)
             }
             .build()
+        val initCapBytes = preferences.settings.value.cacheLimitTier.effectiveCapBytes(cacheDir)
+        val imgDiskCapBytes = ((initCapBytes * 25L) / 100L).coerceIn(32L * 1024L * 1024L, 128L * 1024L * 1024L)
         coil.Coil.setImageLoader(
             coil.ImageLoader.Builder(this)
                 .okHttpClient(coilClient)
                 .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
                 .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizeBytes(16 * 1024 * 1024).build() }
-                .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("pulso_img_cache")).maxSizeBytes(40L * 1024L * 1024L).build() }
+                .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve(IMG_CACHE_DIR)).maxSizeBytes(imgDiskCapBytes).build() }
                 .respectCacheHeaders(false)
                 .build()
         )
@@ -79,6 +84,27 @@ class PulsoApp : Application() {
         singlePlayerHost = SinglePlayerHost(this, mediaHttpClient, preferences, appScope)
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { java.io.File(cacheDir, "updates/pulso-update.apk").takeIf { it.exists() }?.delete() }
+            val cap = preferences.settings.value.cacheLimitTier.effectiveCapBytes(cacheDir)
+            singlePlayerHost.enforceVideoCacheQuota((cap * 75L) / 100L)
+            trimImageCacheDir(java.io.File(cacheDir, IMG_CACHE_DIR), (cap * 25L) / 100L)
+        }
+    }
+
+    fun trimImageCacheDir(imgDir: java.io.File, maxBytes: Long) {
+        runCatching {
+            if (!imgDir.exists()) return
+            val files = imgDir.walkTopDown()
+                .filter { it.isFile && !it.name.startsWith("journal") }
+                .toMutableList()
+            var total = files.sumOf { it.length() }
+            if (total <= maxBytes) return
+            val target = (maxBytes * 85L) / 100L
+            files.sortBy { it.lastModified() }
+            for (f in files) {
+                if (total <= target) break
+                val len = f.length()
+                if (runCatching { f.delete() }.getOrDefault(false)) total = (total - len).coerceAtLeast(0L)
+            }
         }
     }
 

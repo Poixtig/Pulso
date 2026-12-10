@@ -38,21 +38,24 @@ enum class LiquidGlassMode(val key: String, val label: String, val alphaTop: Flo
 }
 
 enum class CacheLimitTier(val key: String, val label: String, val limitMb: Int) {
-    MB_64("64", "64 MB", 64),
     MB_128("128", "128 MB", 128),
     MB_256("256", "256 MB（推荐）", 256),
-    MB_512("512", "512 MB", 512),
-    UNLIMITED("unlimited", "无限制", 0);
+    MB_512("512", "512 MB", 512);
 
     fun effectiveCapBytes(cacheDir: java.io.File): Long {
         val avail = runCatching { android.os.StatFs(cacheDir.absolutePath).availableBytes }.getOrDefault(1024L * 1024L * 1024L)
         val safeFreeFloor = 500L * 1024L * 1024L
         val maxByDisk = (avail - safeFreeFloor).coerceAtLeast(64L * 1024L * 1024L)
-        val raw = if (limitMb <= 0) 2048L * 1024L * 1024L else limitMb.toLong() * 1024L * 1024L
-        return minOf(raw, maxByDisk)
+        return minOf(limitMb.toLong() * 1024L * 1024L, maxByDisk)
     }
 
-    companion object { fun fromKey(k: String?) = entries.firstOrNull { it.key == k } ?: MB_256 }
+    companion object {
+        fun fromKey(k: String?): CacheLimitTier = when (k) {
+            "64" -> MB_128
+            "unlimited" -> MB_512
+            else -> entries.firstOrNull { it.key == k } ?: MB_256
+        }
+    }
 }
 
 enum class DetailDisplayMode(val key: String, val label: String) {
@@ -89,7 +92,6 @@ data class PulsoSettings(
     val minimalTransitions: Boolean = false,
     val confirmOnExit: Boolean = true,
     val sleepTimerMinutes: Int = 0,
-    val diskCacheMb: Int = 512,
     val preloadEnabled: Boolean = true,
     val syncCloudHistory: Boolean = true,
     val showPlayerStats: Boolean = false,
@@ -103,7 +105,6 @@ data class PulsoSettings(
     val danmakuDedupEnabled: Boolean = true,
     val danmakuMergeCount: Boolean = true,
     val danmakuOffsetMs: Int = 0,
-    val showDetailsOnSwitch: Boolean = false,
     val detailDisplayMode: DetailDisplayMode = DetailDisplayMode.AUTO_HIDE,
     val resetDecoderOnSwitch: Boolean = false,
     val showClockCapsule: Boolean = true,
@@ -146,7 +147,6 @@ class PulsoPreferences(context: Context) {
             minimalTransitions = prefs.getBoolean("minimal_transitions", false),
             confirmOnExit = prefs.getBoolean("confirm_exit", true),
             sleepTimerMinutes = prefs.getInt("sleep_timer", 0),
-            diskCacheMb = prefs.getInt("disk_cache_mb", 512),
             preloadEnabled = prefs.getBoolean("preload_enabled", true),
             syncCloudHistory = prefs.getBoolean("sync_cloud_history", true),
             showPlayerStats = prefs.getBoolean("show_player_stats", false),
@@ -160,7 +160,6 @@ class PulsoPreferences(context: Context) {
             danmakuDedupEnabled = prefs.getBoolean("danmaku_dedup", true),
             danmakuMergeCount = prefs.getBoolean("danmaku_merge_count", true),
             danmakuOffsetMs = prefs.getInt("danmaku_offset_ms", 0).coerceIn(-3000, 3000),
-            showDetailsOnSwitch = prefs.getBoolean("show_details_on_switch", false),
             detailDisplayMode = DetailDisplayMode.fromKey(prefs.getString("detail_display_mode", null)),
             resetDecoderOnSwitch = prefs.getBoolean("reset_decoder_on_switch", false),
             showClockCapsule = prefs.getBoolean("show_clock_capsule", true),
@@ -185,9 +184,9 @@ class PulsoPreferences(context: Context) {
             .putBoolean("texture_view", u.useTextureViewFallback)
             .putBoolean("minimal_transitions", u.minimalTransitions)
             .putBoolean("confirm_exit", u.confirmOnExit).putInt("sleep_timer", u.sleepTimerMinutes)
-            .putInt("disk_cache_mb", u.diskCacheMb).putBoolean("preload_enabled", u.preloadEnabled).putBoolean("sync_cloud_history", u.syncCloudHistory).putBoolean("show_player_stats", u.showPlayerStats)
+            .putBoolean("preload_enabled", u.preloadEnabled).putBoolean("sync_cloud_history", u.syncCloudHistory).putBoolean("show_player_stats", u.showPlayerStats)
             .putInt("preload_count", u.preloadCount).putString("active_channel", u.activeChannel.key)
-            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putBoolean("show_details_on_switch", u.showDetailsOnSwitch).putString("detail_display_mode", u.detailDisplayMode.key).putBoolean("reset_decoder_on_switch", u.resetDecoderOnSwitch).putBoolean("show_clock_capsule", u.showClockCapsule).putString("cache_limit_tier", u.cacheLimitTier.key).putString("theme_mode", u.themeMode.key).putString("liquid_glass_mode", u.liquidGlassMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
+            .putBoolean("danmaku_enabled", u.danmakuEnabled).putFloat("danmaku_opacity", u.danmakuOpacity).putFloat("danmaku_area", u.danmakuAreaRatio).putInt("danmaku_font_sp", u.danmakuFontSizeSp).putInt("danmaku_speed_lvl", u.danmakuSpeedLevel).putBoolean("danmaku_dedup", u.danmakuDedupEnabled).putBoolean("danmaku_merge_count", u.danmakuMergeCount).putInt("danmaku_offset_ms", u.danmakuOffsetMs).putString("detail_display_mode", u.detailDisplayMode.key).putBoolean("reset_decoder_on_switch", u.resetDecoderOnSwitch).putBoolean("show_clock_capsule", u.showClockCapsule).putString("cache_limit_tier", u.cacheLimitTier.key).putString("theme_mode", u.themeMode.key).putString("liquid_glass_mode", u.liquidGlassMode.key).putBoolean("dlna_cast_enabled", u.dlnaCastEnabled)
             .putString("update_channel", u.updateChannel.key)
             .apply()
     }

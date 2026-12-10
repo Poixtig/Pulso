@@ -1,10 +1,10 @@
 {
-  "version": "1.0.8",
-  "versionName": "1.0.8",
-  "versionCode": 82,
-  "tag": "v1.0.8",
+  "version": "1.0.9",
+  "versionName": "1.0.9",
+  "versionCode": 83,
+  "tag": "v1.0.9",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.8/Pulso-v1.0.8-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.8（架构解耦 + 协程收敛 + GPU 渲染优化）：\n1. 架构解耦：将 DouyinStreamParser 拆分为 DouyinJsonReaderExt、DouyinDanmakuAndCommentParser、DouyinSearchAndProfileParser 与 DouyinStreamParser 四个独立解析器模块；\n2. 稳定性提升：PulsoApp 启动缓存清理协程统一收敛至 appScope 生命周期管理；\n3. 性能提升：TopLeftSearchCircleButton 焦点缩放切换为 GPU graphicsLayer 渲染，消除布局重算。",
-  "notes": "Pulso v1.0.8（架构解耦 + 协程收敛 + GPU 渲染优化）：\n1. 架构解耦：将 DouyinStreamParser 拆分为 DouyinJsonReaderExt、DouyinDanmakuAndCommentParser、DouyinSearchAndProfileParser 与 DouyinStreamParser 四个独立解析器模块；\n2. 稳定性提升：PulsoApp 启动缓存清理协程统一收敛至 appScope 生命周期管理；\n3. 性能提升：TopLeftSearchCircleButton 焦点缩放切换为 GPU graphicsLayer 渲染，消除布局重算。"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.9/Pulso-v1.0.9-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.9（缓存机制修复 + 最早数据优先淘汰 + 冗余代码精简）：\n1. 修复图片缓存目录错配（image_cache -> pulso_img_cache），与视频 SimpleCache 统一按 75%/25% 联动配额，默认 256 MB（支持 128 / 256 / 512 MB），启动自动巡检超限清理；\n2. 视频缓存超限淘汰改为按最早访问时间（lastTouchTimestamp）排序删除，图片缓存淘汰自动跳过 Coil journal 索引文件；\n3. 清理未使用的 diskCacheMb / showDetailsOnSwitch 冗余配置字段、5 个废弃扩展函数及大量无效导入。",
+  "notes": "Pulso v1.0.9（缓存机制修复 + 最早数据优先淘汰 + 冗余代码精简）：\n1. 修复图片缓存目录错配（image_cache -> pulso_img_cache），与视频 SimpleCache 统一按 75%/25% 联动配额，默认 256 MB（支持 128 / 256 / 512 MB），启动自动巡检超限清理；\n2. 视频缓存超限淘汰改为按最早访问时间（lastTouchTimestamp）排序删除，图片缓存淘汰自动跳过 Coil journal 索引文件；\n3. 清理未使用的 diskCacheMb / showDetailsOnSwitch 冗余配置字段、5 个废弃扩展函数及大量无效导入。"
 }

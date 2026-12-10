@@ -247,7 +247,7 @@ class SinglePlayerHost(
     private val preferences: PulsoPreferences, private val scope: CoroutineScope
 ) {
     private val appContext = context.applicationContext
-    private val cache = PulsoCacheHolder.get(appContext, preferences.settings.value.cacheLimitTier.effectiveCapBytes(appContext.cacheDir))
+    private val cache = PulsoCacheHolder.get(appContext, (preferences.settings.value.cacheLimitTier.effectiveCapBytes(appContext.cacheDir) * 75L) / 100L)
     private val transferredBytes = java.util.concurrent.atomic.AtomicLong(0L)
     private var lastSpeedSampleBytes = 0L
     private var lastSpeedSampleMs = android.os.SystemClock.elapsedRealtime()
@@ -649,10 +649,12 @@ class SinglePlayerHost(
         val target = (maxBytes * 85L) / 100L
         val activeKey = if (lastLoadedUrl.isNotBlank()) FeedPrebufferManager.cacheKeyFor(lastLoadedUrl) else ""
         runCatching {
-            val keys = cache.keys.toList()
-            for (k in keys) {
+            val keysByOldest = cache.keys
+                .filter { it.isNotBlank() && it != activeKey }
+                .sortedBy { k -> runCatching { cache.getCachedSpans(k).minOfOrNull { it.lastTouchTimestamp } ?: 0L }.getOrDefault(0L) }
+            for (k in keysByOldest) {
                 if (getVideoCacheSizeBytes() <= target) break
-                if (k.isNotBlank() && k != activeKey) runCatching { cache.removeResource(k) }
+                runCatching { cache.removeResource(k) }
             }
         }
         return getVideoCacheSizeBytes()

@@ -198,7 +198,7 @@ internal fun StorageSettingsPanel(
     firstFocus: FocusRequester
 ) {
     LaunchedEffect(settings.cacheLimitTier) { viewModel.refreshCacheSize(context) }
-    val limitLabel = if (settings.cacheLimitTier.limitMb > 0) "${settings.cacheLimitTier.limitMb} MB" else "无限制"
+    val limitLabel = "${settings.cacheLimitTier.limitMb} MB"
     DrawerRow(
         "缓存上限（自动清理）", "${settings.cacheLimitTier.label} ›",
         modifier = Modifier.focusRequester(firstFocus).focusProperties { up = FocusRequester.Cancel },
