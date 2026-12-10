@@ -63,7 +63,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -176,7 +176,7 @@ internal fun TopLeftSearchCircleButton(modifier: Modifier, onClick: () -> Unit) 
     )
     Box(
         modifier = modifier
-            .scale(s)
+            .graphicsLayer { scaleX = s; scaleY = s }
             .size(46.dp)
             .onFocusChanged { f = it.isFocused }
             .focusable()

@@ -1,10 +1,10 @@
 {
-  "version": "1.0.6",
-  "versionName": "1.0.7",
-  "versionCode": 81,
-  "tag": "v1.0.6",
+  "version": "1.0.8",
+  "versionName": "1.0.8",
+  "versionCode": 82,
+  "tag": "v1.0.8",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.7/Pulso-v1.0.7-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.6（多镜像测速择优 OTA + 全新极简纯 Logo 图标）：\n1. 扩展至 13 个国内 GitHub 加速镜像节点，APK 下载新增 Range 并发探针测速，自动优选最快节点下载并支持断流自动切换与 PK 文件头校验；\n2. 全新重绘极简扁平风格方形应用图标与 16:9 纯 Logo 电视桌面横幅。",
-  "notes": "Pulso v1.0.7（TV 横版图标比例精调）：\n1. 参照 Melo 视觉权重重新调优 16:9 横版图标（tv_banner）前景音符占比至 59.4%，与电视桌面同排应用比例完全协调统一。"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.8/Pulso-v1.0.8-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.8（架构解耦 + 协程收敛 + GPU 渲染优化）：\n1. 架构解耦：将 DouyinStreamParser 拆分为 DouyinJsonReaderExt、DouyinDanmakuAndCommentParser、DouyinSearchAndProfileParser 与 DouyinStreamParser 四个独立解析器模块；\n2. 稳定性提升：PulsoApp 启动缓存清理协程统一收敛至 appScope 生命周期管理；\n3. 性能提升：TopLeftSearchCircleButton 焦点缩放切换为 GPU graphicsLayer 渲染，消除布局重算。",
+  "notes": "Pulso v1.0.8（架构解耦 + 协程收敛 + GPU 渲染优化）：\n1. 架构解耦：将 DouyinStreamParser 拆分为 DouyinJsonReaderExt、DouyinDanmakuAndCommentParser、DouyinSearchAndProfileParser 与 DouyinStreamParser 四个独立解析器模块；\n2. 稳定性提升：PulsoApp 启动缓存清理协程统一收敛至 appScope 生命周期管理；\n3. 性能提升：TopLeftSearchCircleButton 焦点缩放切换为 GPU graphicsLayer 渲染，消除布局重算。"
 }

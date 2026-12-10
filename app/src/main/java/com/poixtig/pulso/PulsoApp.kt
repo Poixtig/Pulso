@@ -77,7 +77,7 @@ class PulsoApp : Application() {
             .readTimeout(16, TimeUnit.SECONDS)
             .followRedirects(true).build()
         singlePlayerHost = SinglePlayerHost(this, mediaHttpClient, preferences, appScope)
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { java.io.File(cacheDir, "updates/pulso-update.apk").takeIf { it.exists() }?.delete() }
         }
     }
