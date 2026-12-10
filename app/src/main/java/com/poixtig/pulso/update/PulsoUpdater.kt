@@ -6,6 +6,7 @@ import androidx.core.content.FileProvider
 import com.poixtig.pulso.BuildConfig
 import com.poixtig.pulso.data.prefs.UpdateChannel
 import com.poixtig.pulso.diag.PulsoDiagnostics
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
@@ -51,11 +52,15 @@ private data class ParsedManifest(
 
 object PulsoUpdater {
     private val chinaProxyHosts = listOf(
+        "gh-proxy.org",
+        "hk.gh-proxy.org",
+        "cdn.gh-proxy.org",
+        "edgeone.gh-proxy.org",
         "gh-proxy.com",
         "gh-proxy.net",
-        "gh-proxy.org",
         "ghfast.top",
         "ghproxy.net",
+        "ghproxy.cc",
         "mirror.ghproxy.com",
         "gh.llkk.cc",
         "gh.ddlc.top",
@@ -66,7 +71,10 @@ object PulsoUpdater {
     fun claimAutoCheckOnce(): Boolean = autoCheckDone.compareAndSet(false, true)
 
     private fun shortTimeoutClient(base: OkHttpClient): OkHttpClient =
-        base.newBuilder().connectTimeout(7, TimeUnit.SECONDS).readTimeout(9, TimeUnit.SECONDS).build()
+        base.newBuilder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
+
+    private fun probeTimeoutClient(base: OkHttpClient): OkHttpClient =
+        base.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).callTimeout(5, TimeUnit.SECONDS).build()
 
     private fun buildManifestCandidates(manifestFile: String): List<Pair<String, String>> {
         val jsDelivr = HttpUrl.Builder().scheme("https").host("cdn.jsdelivr.net")
@@ -77,7 +85,7 @@ object PulsoUpdater {
             .encodedPath("/Poixtig/Pulso/main/$manifestFile").build().toString()
         val list = mutableListOf<Pair<String, String>>()
         for (proxy in chinaProxyHosts) {
-            list.add("国内镜像($proxy)" to ("https" + "://$proxy/$rawGh"))
+            list.add("国内镜像($proxy)" to ("https://$proxy/$rawGh"))
         }
         list.add("jsDelivr 国内直连" to jsDelivr)
         list.add("Fastly jsDelivr 镜像" to fastlyJsDelivr)
@@ -85,17 +93,53 @@ object PulsoUpdater {
         return list
     }
 
-    private fun buildDownloadCandidates(rawApkUrl: String): List<Pair<String, String>> {
-        val out = mutableListOf<Pair<String, String>>()
-        val ordered = buildList {
-            fastestProxyHost?.let { add(it) }
-            for (p in chinaProxyHosts) if (p != fastestProxyHost) add(p)
+    private fun buildDownloadCandidates(rawApkUrl: String, fastestWinner: Pair<String, String>? = null): List<Pair<String, String>> {
+        val out = LinkedHashMap<String, String>()
+        fastestWinner?.let { out[it.first] = it.second }
+        fastestProxyHost?.let { host ->
+            out.putIfAbsent("国内高速镜像($host)", "https://$host/$rawApkUrl")
         }
-        for (proxy in ordered) {
-            out.add("国内高速镜像($proxy)" to ("https" + "://$proxy/$rawApkUrl"))
+        for (proxy in chinaProxyHosts) {
+            out.putIfAbsent("国内高速镜像($proxy)", "https://$proxy/$rawApkUrl")
         }
-        out.add("GitHub 直连" to rawApkUrl)
-        return out
+        out.putIfAbsent("GitHub 直连", rawApkUrl)
+        return out.entries.map { it.key to it.value }
+    }
+
+    private suspend fun probeFastestApkMirror(baseClient: OkHttpClient, rawApkUrl: String): Pair<String, String>? = coroutineScope {
+        val probeClient = probeTimeoutClient(baseClient)
+        val all = buildDownloadCandidates(rawApkUrl)
+        val ch = Channel<Pair<String, String>?>(all.size)
+        for ((label, url) in all) {
+            launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    val req = Request.Builder().url(url).get()
+                        .header("Range", "bytes=0-0")
+                        .header("User-Agent", "Pulso/${BuildConfig.VERSION_NAME}")
+                        .header("Cache-Control", "no-cache")
+                        .build()
+                    probeClient.newCall(req).execute().use { resp ->
+                        if (resp.code != 200 && resp.code != 206) return@use false
+                        val ct = resp.header("Content-Type").orEmpty()
+                        if (ct.contains("text/html", true) || ct.contains("text/plain", true)) return@use false
+                        val totalFromRange = resp.header("Content-Range")
+                            ?.substringAfterLast("/")?.toLongOrNull() ?: -1L
+                        val len = resp.body?.contentLength() ?: -1L
+                        totalFromRange > 500_000L || (resp.code == 206 && len == 1L) || len > 500_000L
+                    }
+                }.getOrDefault(false)
+                ch.trySend(if (ok) (label to url) else null)
+            }
+        }
+        repeat(all.size) {
+            val winner = ch.receive()
+            if (winner != null) {
+                PulsoDiagnostics.log("Update", "APK probe fastest winner=${winner.first}")
+                coroutineContext.cancelChildren()
+                return@coroutineScope winner
+            }
+        }
+        null
     }
 
     private suspend fun raceManifest(client: OkHttpClient, manifestFile: String, isBeta: Boolean): Result<ParsedManifest> = coroutineScope {
@@ -175,7 +219,6 @@ object PulsoUpdater {
             sRes.getOrElse { return@withContext Result.failure(it) }
         }
 
-        // Primary comparison uses monotonic versionCode so versionName reset (e.g. v1.0.0 code 74) works reliably!
         val isNewer = if (chosen.versionCode > 0) {
             chosen.versionCode > BuildConfig.VERSION_CODE
         } else {
@@ -205,38 +248,66 @@ object PulsoUpdater {
         context: Context, httpClient: OkHttpClient, info: UpdateReleaseInfo, onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val partFile = File(dir, "pulso-update.apk.part")
         val outFile = File(dir, "pulso-update.apk")
+        val dlClient = httpClient.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .build()
+        val fastestWinner = probeFastestApkMirror(httpClient, info.rawApkUrl)
         val errors = mutableListOf<String>()
-        for ((label, url) in buildDownloadCandidates(info.rawApkUrl)) {
+
+        for ((label, url) in buildDownloadCandidates(info.rawApkUrl, fastestWinner)) {
+            partFile.delete()
             val res = runCatching {
                 PulsoDiagnostics.log("Update", "Downloading via $label")
                 val req = Request.Builder().url(url).get()
-                    .header("User-Agent", "Pulso/${BuildConfig.VERSION_NAME}").build()
-                httpClient.newCall(req).execute().use { resp ->
+                    .header("User-Agent", "Pulso/${BuildConfig.VERSION_NAME}")
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                dlClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+                    val ct = resp.header("Content-Type").orEmpty()
+                    if (ct.contains("text/html", true) || ct.contains("text/plain", true)) {
+                        throw IllegalStateException("非 APK 响应 ($ct)")
+                    }
                     val body = resp.body ?: throw IllegalStateException("Empty body")
                     val total = body.contentLength()
+                    var headerChecked = false
                     body.byteStream().use { input ->
-                        FileOutputStream(outFile).use { output ->
+                        FileOutputStream(partFile).use { output ->
                             val buf = ByteArray(64 * 1024)
                             var downloaded = 0L; var lastPct = -1
                             while (true) {
                                 val read = input.read(buf)
                                 if (read <= 0) break
+                                if (!headerChecked && read >= 2) {
+                                    if (buf[0] != 0x50.toByte() || buf[1] != 0x4B.toByte()) {
+                                        throw IllegalStateException("APK 文件头校验失败")
+                                    }
+                                    headerChecked = true
+                                }
                                 output.write(buf, 0, read); downloaded += read
                                 if (total > 0L) {
-                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
                                     if (pct != lastPct) { lastPct = pct; onProgress(pct) }
                                 }
                             }
                         }
                     }
-                    if (outFile.length() < 500_000L) throw IllegalStateException("APK 不完整")
+                    if (partFile.length() < 500_000L) throw IllegalStateException("APK 不完整")
+                    outFile.delete()
+                    if (!partFile.renameTo(outFile)) {
+                        partFile.copyTo(outFile, overwrite = true)
+                        partFile.delete()
+                    }
                     onProgress(100); outFile
                 }
             }
             if (res.isSuccess) return@withContext res
-            errors.add("$label(${res.exceptionOrNull()?.message})")
+            val ex = res.exceptionOrNull()
+            if (ex is CancellationException) throw ex
+            errors.add("$label(${ex?.message})")
         }
         Result.failure(IllegalStateException(errors.joinToString("；")))
     }
@@ -252,11 +323,12 @@ object PulsoUpdater {
     }
 
     private fun compareVersions(a: String, b: String): Int {
-        val pa = a.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
-        val pb = b.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(pa.size, pb.size)) {
-            val va = pa.getOrElse(i) { 0 }; val vb = pb.getOrElse(i) { 0 }
-            if (va != vb) return va.compareTo(vb)
+        val pa = a.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+        val pb = b.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+        val n = maxOf(pa.size, pb.size)
+        for (i in 0 until n) {
+            val d = pa.getOrElse(i) { 0 } - pb.getOrElse(i) { 0 }
+            if (d != 0) return d
         }
         return 0
     }

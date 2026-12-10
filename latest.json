@@ -1,9 +1,9 @@
 {
-  "version": "1.0.5",
-  "versionName": "1.0.5",
-  "versionCode": 79,
-  "tag": "v1.0.5",
+  "version": "1.0.6",
+  "versionName": "1.0.6",
+  "versionCode": 80,
+  "tag": "v1.0.6",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.5/Pulso-v1.0.5-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.5（安全加固）：\n1. 签名与扫码 WebView 安全加固：显式关闭 allowFileAccess / allowContentAccess / 跨域文件访问，并将桥接 WebView 跳转限制在抖音官方域名白名单内；\n2. OTA 更新器新增严格官方 HTTPS 域名白名单校验（仅放行 github.com/Poixtig/Pulso 与 objects.githubusercontent.com 官方 .apk 安装包），防止镜像劫持。"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.6/Pulso-v1.0.6-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.6（多镜像测速择优 OTA + 全新极简纯 Logo 图标）：\n1. 扩展至 13 个国内 GitHub 加速镜像节点，APK 下载新增 Range 并发探针测速，自动优选最快节点下载并支持断流自动切换与 PK 文件头校验；\n2. 全新重绘极简扁平风格方形应用图标与 16:9 纯 Logo 电视桌面横幅。"
 }
