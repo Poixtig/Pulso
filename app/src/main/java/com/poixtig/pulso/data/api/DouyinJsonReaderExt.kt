@@ -8,6 +8,11 @@ import java.io.Reader
 
 
 internal object DouyinJsonReaderExt {
+    data class StreamCand(
+        val urls: List<String>, val w: Int, val h: Int,
+        val codec: VideoCodecPref, val codecLabel: String, val br: Long
+    )
+
     data class AddrInfo(val uri: String, val urls: List<String>, val w: Int, val h: Int)
 
     fun readAddrObj(r: JsonReader): AddrInfo {

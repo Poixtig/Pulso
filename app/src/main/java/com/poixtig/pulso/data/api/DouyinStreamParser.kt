@@ -7,6 +7,7 @@ import com.poixtig.pulso.data.prefs.VideoQualityPref
 import java.io.Reader
 
 import com.poixtig.pulso.data.api.DouyinJsonReaderExt.AddrInfo
+import com.poixtig.pulso.data.api.DouyinJsonReaderExt.StreamCand
 import com.poixtig.pulso.data.api.DouyinJsonReaderExt.nextBoolOrIntSafe
 import com.poixtig.pulso.data.api.DouyinJsonReaderExt.nextIntSafe
 import com.poixtig.pulso.data.api.DouyinJsonReaderExt.nextLongSafe
@@ -151,10 +152,7 @@ object DouyinStreamParser {
         return StreamAwemePage(sc, items, nextCur, hasMore)
     }
 
-    private data class StreamCand(
-        val urls: List<String>, val w: Int, val h: Int,
-        val codec: VideoCodecPref, val codecLabel: String, val br: Long
-    )
+
 
     internal fun readAwemeItem(
         r: JsonReader,

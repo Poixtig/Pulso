@@ -84,7 +84,7 @@ internal object DouyinSearchAndProfileParser {
                                         when (r.nextName()) {
                                             "aweme_info" -> {
                                                 if (r.peek() == JsonToken.BEGIN_OBJECT) {
-                                                    readAwemeItem(r, qPref, cPref)?.let { out.add(it) }
+                                                    DouyinStreamParser.readAwemeItem(r, qPref, cPref)?.let { out.add(it) }
                                                 } else r.skipValue()
                                             }
                                             else -> r.skipValue()
@@ -101,7 +101,7 @@ internal object DouyinSearchAndProfileParser {
                             r.beginArray()
                             while (r.hasNext()) {
                                 if (r.peek() == JsonToken.BEGIN_OBJECT) {
-                                    readAwemeItem(r, qPref, cPref)?.let { out.add(it) }
+                                    DouyinStreamParser.readAwemeItem(r, qPref, cPref)?.let { out.add(it) }
                                 } else r.skipValue()
                             }
                             r.endArray()
