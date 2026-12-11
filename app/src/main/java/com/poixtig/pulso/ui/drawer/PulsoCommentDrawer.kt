@@ -43,6 +43,8 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.poixtig.pulso.brand.PulsoCommentSkeletonList
+import com.poixtig.pulso.brand.PulsoPaginationLoader
 import com.poixtig.pulso.data.api.CommentItem
 import com.poixtig.pulso.ui.feed.DanmakuCleaner
 import com.poixtig.pulso.ui.icons.HeartVectorIcon
@@ -257,9 +259,10 @@ fun PulsoCommentDrawer(
 
             when {
                 isLoading && comments.isEmpty() -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("正在加载热门评论...", color = p.textSecondary, fontSize = 14.sp)
-                    }
+                    PulsoCommentSkeletonList(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
+                        rowCount = 5
+                    )
                 }
                 !error.isNullOrBlank() && comments.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -372,8 +375,11 @@ fun PulsoCommentDrawer(
                         }
                         if (isLoadingMore) {
                             item(key = "loading_more", contentType = "footer") {
-                                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text(if (totalCount > 0) "正在加载更多... (已加载 ${comments.size} / ${formatCommentNum(totalCount)})" else "正在加载更多... (已加载 ${comments.size})", color = p.textMuted, fontSize = 12.sp)
+                                Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                    PulsoPaginationLoader(
+                                        text = if (totalCount > 0) "正在加载更多 (${comments.size}/${formatCommentNum(totalCount)})" else "正在加载更多 (${comments.size})",
+                                        textColor = p.textMuted
+                                    )
                                 }
                             }
                         } else if (!hasMore && comments.isNotEmpty()) {

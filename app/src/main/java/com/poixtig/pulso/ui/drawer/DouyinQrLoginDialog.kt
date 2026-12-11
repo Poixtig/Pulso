@@ -61,7 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.poixtig.pulso.PulsoApp
-import com.poixtig.pulso.brand.PulsoNetworkBufferLoader
+import com.poixtig.pulso.brand.PulsoQrPlaceholderLoader
 import com.poixtig.pulso.data.api.DouyinEndpoints
 import com.poixtig.pulso.data.api.DouyinSessionManager
 import com.poixtig.pulso.diag.PulsoDiagnostics
@@ -357,7 +357,7 @@ fun DouyinQrLoginDialog(
                     if (bmp != null) {
                         Image(bitmap = bmp, contentDescription = "Douyin Login QR", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     } else {
-                        PulsoNetworkBufferLoader(size = 32.dp)
+                        PulsoQrPlaceholderLoader()
                     }
                 }
                 Spacer(Modifier.height(12.dp))

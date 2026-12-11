@@ -64,8 +64,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
+import com.poixtig.pulso.brand.PulsoBufferStreamBar
 import com.poixtig.pulso.brand.PulsoMiniLoader
-import com.poixtig.pulso.brand.PulsoNetworkBufferLoader
+import com.poixtig.pulso.brand.PulsoTimelineLoader
 import com.poixtig.pulso.data.api.CookieHealth
 import com.poixtig.pulso.data.api.FeedChannel
 import com.poixtig.pulso.data.api.ShortVideoItem
@@ -296,28 +297,14 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         LaunchedEffect(isSceneBPlayingBuffer, screenState.seekBarActive) {
                   if (isSceneBPlayingBuffer && !screenState.seekBarActive) { delay(450L); showDelayedBufLoader = true } else showDelayedBufLoader = false
         }
-        var liveBufBytesPerSec by remember { mutableStateOf(0L) }
-        LaunchedEffect(showDelayedBufLoader, showDelayedSwitchLoader) {
-            if (showDelayedBufLoader || showDelayedSwitchLoader) {
-                while (true) {
-                    liveBufBytesPerSec = playerHost.sampleRealtimeSpeed()
-                    delay(600L)
-                }
-            } else {
-                liveBufBytesPerSec = 0L
-            }
+        AnimatedVisibility(
+            visible = showDelayedBufLoader && !screenState.seekCapsuleVisible && cur?.isImagePost != true,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 2.dp)
+        ) {
+            PulsoBufferStreamBar(height = 2.5.dp)
         }
-        val bufSpeedText = when {
-            liveBufBytesPerSec >= 1_048_576L -> " · %.1f MB/s".format(liveBufBytesPerSec / 1_048_576.0)
-            liveBufBytesPerSec >= 1024L -> " · ${liveBufBytesPerSec / 1024L} KB/s"
-            else -> ""
-        }
-        AnimatedVisibility(visible = showDelayedBufLoader && !screenState.seekCapsuleVisible && cur?.isImagePost != true, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
-            Row(Modifier.background(Color(0xB80E1013), RoundedCornerShape(18.dp)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PulsoNetworkBufferLoader(size = 20.dp)
-                Text("缓冲中$bufSpeedText", color = PulsoColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-        } 
         AnimatedVisibility(visible = showDelayedSwitchLoader && cur?.isImagePost != true, enter = fadeIn(tween(220)), exit = fadeOut(tween(180)), modifier = Modifier.align(Alignment.Center)) {
             Box(Modifier.background(Color(0x9E0E1013), RoundedCornerShape(16.dp)).border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
                 PulsoMiniLoader(size = 34.dp)
@@ -341,9 +328,10 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PulsoTimelineLoader(forward = screenState.seekForward, width = 26.dp, height = 16.dp)
                     Text(
-                        if (screenState.seekForward) "▸▸ 快进" else "◂◂ 快退",
-                        color = Color(0xFF7CE8FF),
+                        if (screenState.seekForward) "快进" else "快退",
+                        color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )

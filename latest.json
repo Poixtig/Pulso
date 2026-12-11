@@ -1,10 +1,10 @@
 {
-  "version": "1.0.10",
-  "versionName": "1.0.10",
-  "versionCode": 84,
-  "tag": "v1.0.10",
+  "version": "1.0.11",
+  "versionName": "1.0.11",
+  "versionCode": 85,
+  "tag": "v1.0.11",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.10/Pulso-v1.0.10-armeabi-v7a-release.apk",
-  "releaseNotes": "Pulso v1.0.10（播放器核心解耦 + 设置项对齐 + 冗余代码精简）：\n1. 科学解耦：将 PulsoPlayerLayer 拆分为 PulsoCdnHealthTracker（CDN 节点健康度与测速排序）、PulsoPrebufferManager（缓存池与预加载管理）与 PulsoPlayerLayer 三个职责单一的模块；\n2. 前后端一致：在显示设置面板补齐「减弱动态效果」开关，与底层 PulsoTheme(reduceMotion) 完整对应；\n3. 代码精简：全量清理 15+ 个文件中的千余行无效冗余导入。",
-  "notes": "Pulso v1.0.10（播放器核心解耦 + 设置项对齐 + 冗余代码精简）：\n1. 科学解耦：将 PulsoPlayerLayer 拆分为 PulsoCdnHealthTracker（CDN 节点健康度与测速排序）、PulsoPrebufferManager（缓存池与预加载管理）与 PulsoPlayerLayer 三个职责单一的模块；\n2. 前后端一致：在显示设置面板补齐「减弱动态效果」开关，与底层 PulsoTheme(reduceMotion) 完整对应；\n3. 代码精简：全量清理 15+ 个文件中的千余行无效冗余导入。"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.11/Pulso-v1.0.11-armeabi-v7a-release.apk",
+  "releaseNotes": "Pulso v1.0.11（抖音原生 1:1 分类加载动画体系）：\n1. 视频播中缓冲：改为抖音原生底部 2.5dp 极细白线由中心向两端呼吸扩散，彻底消除画面中央遮挡；\n2. 刷新与切集首帧：1:1 还原抖音 #25F4EE 青 × #FE2C55 红双球交错动效，加入 Cubic 缓动、前后景深缩放与经典 #161823 墨黑交叠区；\n3. 评论区骨架屏：首次打开评论抽屉展示深灰评论占位骨架与 18° 柔和斜向扫光；\n4. 扫码登录占位：白底二维码框内升级为呼吸感边框搭配经典双球加载；\n5. 快进快退与列表分页：快进/快退 HUD 接入白色双箭头（» / «）脉冲动效，评论与探索列表分页底部升级为迷你双球 + 文案行，全系支持「减弱动态效果」无障碍开关。",
+  "notes": "Pulso v1.0.11（抖音原生 1:1 分类加载动画体系）：\n1. 视频播中缓冲：改为抖音原生底部 2.5dp 极细白线由中心向两端呼吸扩散，彻底消除画面中央遮挡；\n2. 刷新与切集首帧：1:1 还原抖音 #25F4EE 青 × #FE2C55 红双球交错动效，加入 Cubic 缓动、前后景深缩放与经典 #161823 墨黑交叠区；\n3. 评论区骨架屏：首次打开评论抽屉展示深灰评论占位骨架与 18° 柔和斜向扫光；\n4. 扫码登录占位：白底二维码框内升级为呼吸感边框搭配经典双球加载；\n5. 快进快退与列表分页：快进/快退 HUD 接入白色双箭头（» / «）脉冲动效，评论与探索列表分页底部升级为迷你双球 + 文案行，全系支持「减弱动态效果」无障碍开关。"
 }

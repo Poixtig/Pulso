@@ -61,6 +61,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
+import com.poixtig.pulso.brand.PulsoPaginationLoader
 import com.poixtig.pulso.data.api.AuthorProfileInfo
 import com.poixtig.pulso.data.api.ShortVideoItem
 import com.poixtig.pulso.ui.icons.HeartVectorIcon
@@ -357,8 +358,11 @@ fun PulsoExploreDrawer(
                     }
                     if (isLoadingMore || isAutoLoading) {
                         item(span = { GridItemSpan(4) }) {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                                Text("正在自动加载更多作品...", color = PulsoColors.TextMuted, fontSize = 13.sp)
+                            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                                PulsoPaginationLoader(
+                                    text = "正在加载更多作品...",
+                                    textColor = PulsoColors.TextMuted
+                                )
                             }
                         }
                     }
