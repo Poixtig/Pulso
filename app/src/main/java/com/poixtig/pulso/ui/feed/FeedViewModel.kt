@@ -261,17 +261,25 @@ class FeedViewModel(
     /** Instant 1-second precision tap (never triggers acceleration multiplier). */
     fun seekTap(forward: Boolean) {
         val rawDurMs = playerHost.uiState.value.durationMs.takeIf { it > 0L } ?: (_screenState.value.currentItem?.durationMs ?: 60_000L)
+        val durSec = (rawDurMs / 1000f).coerceAtLeast(5f)
+        val tapSec = when {
+            durSec <= 60f -> 3f
+            durSec <= 300f -> 5f
+            durSec <= 1200f -> 10f
+            else -> 15f
+        }
+        val tapMs = (tapSec * 1000f).toLong()
         val maxTargetMs = (rawDurMs - 1_000L).coerceAtLeast(0L)
         val now = System.currentTimeMillis()
         lastSeekKeyMs = now
         lastSeekDirection = forward
         val baseMs = if (pendingSeekTargetMs >= 0L) pendingSeekTargetMs else playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
-        val targetMs = (baseMs + if (forward) 1_000L else -1_000L).coerceIn(0L, maxTargetMs)
+        val targetMs = (baseMs + if (forward) tapMs else -tapMs).coerceIn(0L, maxTargetMs)
         pendingSeekTargetMs = targetMs
         hudJob?.cancel()
         _screenState.value = _screenState.value.copy(
             seekBarActive = true, seekCapsuleVisible = true, seekForward = forward,
-            seekSpeedLevel = 1, seekStepSec = 1.0f, seekPreviewMs = targetMs, hudVisible = false
+            seekSpeedLevel = 1, seekStepSec = tapSec, seekPreviewMs = targetMs, hudVisible = false
         )
         playerHost.setScrubbingMode(false)
         lastSeekCommitMs = now
@@ -279,23 +287,28 @@ class FeedViewModel(
         scheduleSeekHudAutoHide()
     }
 
-    /** Smooth linear acceleration ONLY while held, with duration-tiered speed cap, [0, dur-1s] clamp, and reverse reset. */
+    /** Scientific quadratic ease-in hold scrubbing (50ms tick), duration-tiered cap so any video scrubs cleanly in ~12-18s. */
     fun seekHoldTick(forward: Boolean, heldMs: Long) {
         val rawDurMs = playerHost.uiState.value.durationMs.takeIf { it > 0L } ?: (_screenState.value.currentItem?.durationMs ?: 60_000L)
         val durSec = (rawDurMs / 1000f).coerceAtLeast(5f)
         val maxTargetMs = (rawDurMs - 1_000L).coerceAtLeast(0L)
-        // Lock 1: Duration-tiered speed cap (sec/sec)
-        val maxRateSecPerSec = when {
-            durSec <= 60f -> 4.0f
-            durSec <= 900f -> (durSec / 8f).coerceIn(4.0f, 90.0f)
-            else -> (durSec / 10f).coerceIn(90.0f, 300.0f)
+        val (minRate, maxRate) = when {
+            durSec <= 30f -> 3.0f to 6.0f
+            durSec <= 120f -> 4.0f to 12.0f
+            durSec <= 600f -> 5.0f to 24.0f
+            durSec <= 1800f -> 8.0f to 45.0f
+            else -> 10.0f to 75.0f
         }
-        // Smooth linear ramp from 1.0s/s to maxRateSecPerSec over 2.5s of holding
-        val ramp = (heldMs / 2500f).coerceIn(0f, 1f)
-        val rateSecPerSec = 1.0f + (maxRateSecPerSec - 1.0f) * ramp
-        // Tick interval is 100ms
-        val stepMs = (rateSecPerSec * 100f).toLong().coerceAtLeast(100L)
-        val lvl = when { rateSecPerSec >= maxRateSecPerSec * 0.65f -> 3; rateSecPerSec >= 3.0f -> 2; else -> 1 }
+        val ramp = (heldMs / 3000f).coerceIn(0f, 1f)
+        val eased = ramp * ramp
+        val rateSecPerSec = minRate + (maxRate - minRate) * eased
+        // Tick interval is 50ms
+        val stepMs = (rateSecPerSec * 50f).toLong().coerceAtLeast(100L)
+        val lvl = when {
+            ramp >= 0.65f -> 3
+            ramp >= 0.28f -> 2
+            else -> 1
+        }
         val now = System.currentTimeMillis()
         lastSeekKeyMs = now
         lastSeekDirection = forward

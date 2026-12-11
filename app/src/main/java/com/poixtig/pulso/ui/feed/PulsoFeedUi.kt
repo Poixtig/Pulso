@@ -9,6 +9,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -199,21 +201,31 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     ) {
         val ratio = (if (playerState.videoHeight > 0) playerState.videoWidth.toFloat() / playerState.videoHeight else 9f / 16f).coerceIn(0.42f, 2.4f)
         val isPortraitVideo = ratio < 1.15f
+        val commentEase = remember { CubicBezierEasing(0.16f, 1f, 0.3f, 1f) }
         val rawCommentShift by animateDpAsState(
-            targetValue = if (screenState.commentDrawerOpen) 380.dp else 0.dp,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 340f),
+            targetValue = if (screenState.commentDrawerOpen) 190.dp else 0.dp,
+            animationSpec = tween(durationMillis = if (screenState.commentDrawerOpen) 300 else 220, easing = commentEase),
             label = "tvos_comment_shift"
         )
         val commentRightShift = rawCommentShift.coerceAtLeast(0.dp)
         val pauseVideoScale by animateFloatAsState(
-            targetValue = if (isPausedQuickBar) 0.985f else 1.0f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f),
+            targetValue = when {
+                screenState.commentDrawerOpen -> 0.965f
+                isPausedQuickBar -> 0.985f
+                else -> 1.0f
+            },
+            animationSpec = tween(durationMillis = 280, easing = commentEase),
             label = "tvos_pause_scale"
         )
         var showIntroHud by remember(cur?.awemeId) { mutableStateOf(true) }
-        LaunchedEffect(cur?.awemeId) {
+        LaunchedEffect(cur?.awemeId, playerState.firstFrameRendered) {
             showIntroHud = true
-            delay(4_200L)
+            if (!playerState.firstFrameRendered && cur?.isImagePost != true) return@LaunchedEffect
+            val descLen = cur?.desc?.trim()?.length ?: 0
+            val durMs = playerState.durationMs.takeIf { it > 0L } ?: (cur?.durationMs ?: 30_000L)
+            val readMs = (2400L + descLen * 35L).coerceIn(2500L, 3800L)
+            val capMs = (durMs * 35L / 100L).coerceAtLeast(2500L)
+            delay(minOf(readMs, capMs))
             showIntroHud = false
         }
 
@@ -370,7 +382,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val allowDetailsByMode = when (settings.detailDisplayMode) {
             com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN -> false
             com.poixtig.pulso.data.prefs.DetailDisplayMode.ALWAYS_SHOW -> true
-            com.poixtig.pulso.data.prefs.DetailDisplayMode.AUTO_HIDE -> (showIntroHud || screenState.hudVisible || showLandscapeLoadingOrSeek)
+            com.poixtig.pulso.data.prefs.DetailDisplayMode.AUTO_HIDE -> (isPortraitVideo || showIntroHud || screenState.hudVisible || showLandscapeLoadingOrSeek)
         }
         AnimatedVisibility(visible = !cleanScreenMode && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && allowDetailsByMode && !isPausedQuickBar && cur != null, enter = fadeIn(tween(260)), exit = fadeOut(tween(340)), modifier = Modifier.fillMaxSize()) {
             val v = cur ?: return@AnimatedVisibility
@@ -439,6 +451,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 FeedRightRail(
                     ctx = ctx,
                     item = v,
+                    isPortraitVideo = isPortraitVideo,
                     modifier = Modifier.align(Alignment.BottomEnd)
                 )
             }
@@ -676,11 +689,15 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
             }
         }
-        // Apple tvOS silky slide + fade transition for Comment Drawer
+        // Apple tvOS silky edge-matched slide + scale + fade transition for Comment Drawer
         AnimatedVisibility(
             visible = screenState.commentDrawerOpen,
-            enter = fadeIn(tween(240)) + slideInHorizontally(animationSpec = spring(0.86f, 340f)) { it },
-            exit = fadeOut(tween(180)) + slideOutHorizontally(animationSpec = tween(220)) { it },
+            enter = fadeIn(tween(240, easing = commentEase)) +
+                slideInHorizontally(animationSpec = tween(300, easing = commentEase)) { (it * 0.44f).toInt() } +
+                scaleIn(initialScale = 0.97f, animationSpec = tween(300, easing = commentEase)),
+            exit = fadeOut(tween(180, easing = FastOutLinearInEasing)) +
+                slideOutHorizontally(animationSpec = tween(220, easing = FastOutLinearInEasing)) { (it * 0.44f).toInt() } +
+                scaleOut(targetScale = 0.98f, animationSpec = tween(200, easing = FastOutLinearInEasing)),
             modifier = Modifier.fillMaxSize()
         ) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp

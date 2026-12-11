@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -54,6 +55,7 @@ import kotlinx.coroutines.launch
 
 data class ReplyThreadState(
     val replies: List<CommentItem> = emptyList(),
+    val pageOffsets: List<Int> = emptyList(),
     val expanded: Boolean = false,
     val isLoading: Boolean = false,
     val nextCursor: Int = 0,
@@ -101,14 +103,13 @@ fun PulsoCommentDrawer(
     val rootFocusMap = remember { mutableMapOf<String, FocusRequester>() }
     val subReplyFocusMap = remember { mutableMapOf<String, FocusRequester>() }
     var pendingExpandParentCid by remember { mutableStateOf<String?>(null) }
-    var pendingExpandPrevCount by remember { mutableStateOf(0) }
+    var pendingTargetPage by remember { mutableStateOf(1) }
     var pendingFocusCid by remember { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var previewSourceCid by remember { mutableStateOf<String?>(null) }
     var readingComment by remember { mutableStateOf<CommentItem?>(null) }
     var readingReturnCid by remember { mutableStateOf<String?>(null) }
     var lastNavKeyMs by remember { mutableStateOf(0L) }
-    val subPageSize = 10
     var replyPageMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     BackHandler(enabled = true) {
         when {
@@ -130,7 +131,7 @@ fun PulsoCommentDrawer(
         else if (!error.isNullOrBlank()) runCatching { retryFocus.requestFocus() }
     }
 
-    // Flatten root comments + Onda-style paged sub-replies (10/page) into 1-by-1 focusable LazyColumn rows
+    // Flatten root comments + real API-batch paged sub-replies into 1-by-1 focusable LazyColumn rows
     val flatRows by remember(comments, replyThreads, replyPageMap) {
         derivedStateOf {
             val out = ArrayList<PulsoCommentRow>(comments.size + 16)
@@ -138,14 +139,15 @@ fun PulsoCommentDrawer(
                 val th = replyThreads[c.cid]
                 out.add(PulsoCommentRow.Root(c, th, idx))
                 if (c.replyTotal > 0 && th?.expanded == true) {
-                    val estTotal = maxOf(c.replyTotal, th.replies.size)
-                    val loadedPages = ((th.replies.size + subPageSize - 1) / subPageSize).coerceAtLeast(1)
-                    val totalPages = maxOf(((estTotal + subPageSize - 1) / subPageSize).coerceAtLeast(1), loadedPages)
+                    val offsets = if (th.pageOffsets.isNotEmpty()) th.pageOffsets else if (th.replies.isNotEmpty()) listOf(0) else emptyList()
+                    val loadedPages = offsets.size.coerceAtLeast(1)
+                    val estTotalPages = ((maxOf(c.replyTotal, th.replies.size) + 9) / 10).coerceAtLeast(1)
+                    val totalPages = if (th.hasMore) maxOf(estTotalPages, loadedPages + 1) else loadedPages
                     val curPage = (replyPageMap[c.cid] ?: 1).coerceIn(1, loadedPages)
-                    val start = ((curPage - 1) * subPageSize).coerceAtLeast(0)
-                    val end = (start + subPageSize).coerceAtMost(th.replies.size)
-                    if (start < end) {
-                        for (si in start until end) {
+                    if (offsets.isNotEmpty() && th.replies.isNotEmpty()) {
+                        val start = offsets[(curPage - 1).coerceIn(0, offsets.lastIndex)]
+                        val end = if (curPage < offsets.size) offsets[curPage] else th.replies.size
+                        for (si in start until end.coerceAtMost(th.replies.size)) {
                             out.add(PulsoCommentRow.SubReply(c, th.replies[si], si))
                         }
                     }
@@ -156,17 +158,18 @@ fun PulsoCommentDrawer(
         }
     }
 
-    LaunchedEffect(pendingExpandParentCid, replyThreads, replyPageMap, flatRows.size) {
+    LaunchedEffect(pendingExpandParentCid, pendingTargetPage, replyThreads, replyPageMap, flatRows.size) {
         val parentCid = pendingExpandParentCid ?: return@LaunchedEffect
         val th = replyThreads[parentCid] ?: return@LaunchedEffect
         if (th.expanded && !th.isLoading) {
-            if (th.replies.size > pendingExpandPrevCount) {
-                val targetPage = (pendingExpandPrevCount / subPageSize) + 1
-                if ((replyPageMap[parentCid] ?: 1) != targetPage) {
-                    replyPageMap = replyPageMap + (parentCid to targetPage)
-                    return@LaunchedEffect
-                }
-                val pageStart = ((targetPage - 1) * subPageSize).coerceIn(0, (th.replies.size - 1).coerceAtLeast(0))
+            val offsets = if (th.pageOffsets.isNotEmpty()) th.pageOffsets else if (th.replies.isNotEmpty()) listOf(0) else emptyList()
+            val targetP = pendingTargetPage.coerceIn(1, offsets.size.coerceAtLeast(1))
+            if ((replyPageMap[parentCid] ?: 1) != targetP) {
+                replyPageMap = replyPageMap + (parentCid to targetP)
+                return@LaunchedEffect
+            }
+            if (offsets.isNotEmpty() && th.replies.isNotEmpty()) {
+                val pageStart = offsets[(targetP - 1).coerceIn(0, offsets.lastIndex)].coerceIn(0, th.replies.lastIndex)
                 val targetReply = th.replies[pageStart]
                 val rowIdx = flatRows.indexOfFirst { it is PulsoCommentRow.SubReply && it.reply.cid == targetReply.cid }
                 if (rowIdx >= 0) {
@@ -219,7 +222,7 @@ fun PulsoCommentDrawer(
                     }
                     return@onPreviewKeyEvent true
                 }
-                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (code == KeyEvent.KEYCODE_BACK) {
                     onDismiss()
                     return@onPreviewKeyEvent true
                 }
@@ -229,6 +232,13 @@ fun PulsoCommentDrawer(
                     lastNavKeyMs = now
                 }
                 false
+            }
+            .onKeyEvent { ev ->
+                // Only dismiss on DPAD_LEFT if no child (e.g. horizontal reply pagination bar) consumed it!
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && readingComment == null && previewImageUrl == null) {
+                    onDismiss()
+                    true
+                } else false
             }
     ) {
         Column(
@@ -265,12 +275,16 @@ fun PulsoCommentDrawer(
 
             LaunchedEffect(pendingFocusCid, flatRows.size) {
                 val targetCid = pendingFocusCid ?: return@LaunchedEffect
-                val targetIdx = flatRows.indexOfFirst { it is PulsoCommentRow.Root && it.comment.cid == targetCid }
+                val targetIdx = flatRows.indexOfFirst {
+                    (it is PulsoCommentRow.Root && it.comment.cid == targetCid) ||
+                        (it is PulsoCommentRow.SubReply && it.reply.cid == targetCid)
+                }
                 if (targetIdx >= 0) {
                     val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
                     if (!visible) runCatching { listState.scrollToItem(targetIdx) }
                     kotlinx.coroutines.delay(50L)
-                    val ok = runCatching { rootFocusMap[targetCid]?.requestFocus(); true }.getOrDefault(false)
+                    val req = rootFocusMap[targetCid] ?: subReplyFocusMap[targetCid]
+                    val ok = req != null && runCatching { req.requestFocus(); true }.getOrDefault(false)
                     if (!ok) runCatching { firstFocus.requestFocus() }
                 } else {
                     runCatching { firstFocus.requestFocus() }
@@ -352,10 +366,12 @@ fun PulsoCommentDrawer(
                                         modifier = rootMod,
                                         onToggleReplies = {
                                             if (row.thread?.expanded == true) {
+                                                replyPageMap = replyPageMap - row.comment.cid
                                                 pendingFocusCid = row.comment.cid
                                             } else {
+                                                replyPageMap = replyPageMap + (row.comment.cid to 1)
                                                 pendingExpandParentCid = row.comment.cid
-                                                pendingExpandPrevCount = 0
+                                                pendingTargetPage = 1
                                             }
                                             onToggleReplies(row.comment)
                                         },
@@ -378,26 +394,27 @@ fun PulsoCommentDrawer(
                                     )
                                 }
                                 is PulsoCommentRow.ReplyFooter -> {
+                                    val loadedPageCount = row.thread.pageOffsets.size.coerceAtLeast(1)
                                     ReplyFooterRow(
                                         thread = row.thread,
                                         currentPage = row.currentPage,
                                         totalPages = row.totalPages,
+                                        hasNextPage = row.currentPage < loadedPageCount || row.thread.hasMore,
                                         onPrevPage = {
                                             val prevP = (row.currentPage - 1).coerceAtLeast(1)
                                             replyPageMap = replyPageMap + (row.parent.cid to prevP)
                                             pendingExpandParentCid = row.parent.cid
-                                            pendingExpandPrevCount = (prevP - 1) * subPageSize
+                                            pendingTargetPage = prevP
                                         },
                                         onNextPage = {
                                             val nextP = row.currentPage + 1
-                                            val neededStart = (nextP - 1) * subPageSize
-                                            if (row.thread.replies.size > neededStart) {
+                                            if (nextP <= loadedPageCount) {
                                                 replyPageMap = replyPageMap + (row.parent.cid to nextP)
                                                 pendingExpandParentCid = row.parent.cid
-                                                pendingExpandPrevCount = neededStart
+                                                pendingTargetPage = nextP
                                             } else if (row.thread.hasMore && !row.thread.isLoading) {
                                                 pendingExpandParentCid = row.parent.cid
-                                                pendingExpandPrevCount = row.thread.replies.size
+                                                pendingTargetPage = nextP
                                                 onLoadMoreReplies(row.parent)
                                             }
                                         },
@@ -749,6 +766,7 @@ private fun ReplyFooterRow(
     thread: ReplyThreadState,
     currentPage: Int,
     totalPages: Int,
+    hasNextPage: Boolean,
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
     onCollapse: () -> Unit
@@ -756,13 +774,12 @@ private fun ReplyFooterRow(
     val p = LocalPulsoPalette.current
     val collapseFocus = remember { FocusRequester() }
     var wasLoadingMore by remember { mutableStateOf(false) }
-    val hasNext = currentPage < totalPages || thread.hasMore
-    LaunchedEffect(thread.isLoading, hasNext) {
+    LaunchedEffect(thread.isLoading, hasNextPage) {
         if (thread.isLoading) {
             wasLoadingMore = true
         } else if (wasLoadingMore) {
             wasLoadingMore = false
-            if (!hasNext) {
+            if (!hasNextPage) {
                 delay(40)
                 runCatching { collapseFocus.requestFocus() }
             }
@@ -779,15 +796,7 @@ private fun ReplyFooterRow(
             if (currentPage > 1) {
                 ReplyActionChip("‹ 上页", onClick = onPrevPage)
             }
-            if (totalPages > 1) {
-                Text(
-                    "第 $currentPage/$totalPages 页",
-                    color = p.textMuted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
-            }
-            if (hasNext) {
+            if (hasNextPage) {
                 ReplyActionChip("下页 ›", onClick = onNextPage)
             }
             ReplyActionChip(
@@ -795,6 +804,14 @@ private fun ReplyFooterRow(
                 modifier = Modifier.focusRequester(collapseFocus),
                 onClick = onCollapse
             )
+            if (totalPages > 1) {
+                Text(
+                    "$currentPage/$totalPages 页",
+                    color = p.textMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 2.dp)
+                )
+            }
         }
     }
 }

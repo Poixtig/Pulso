@@ -61,8 +61,11 @@ internal fun FeedMediaLayer(
     val bgCoverUrl = cur?.coverUrl.orEmpty()
     Box(
         Modifier.fillMaxSize()
-            .padding(end = commentRightShift)
-            .graphicsLayer(scaleX = pauseVideoScale, scaleY = pauseVideoScale)
+            .graphicsLayer {
+                translationX = -commentRightShift.toPx()
+                scaleX = pauseVideoScale
+                scaleY = pauseVideoScale
+            }
     ) {
         val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
         else Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)

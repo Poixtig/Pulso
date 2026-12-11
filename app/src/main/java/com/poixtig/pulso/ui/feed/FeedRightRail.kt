@@ -39,16 +39,20 @@ import com.poixtig.pulso.ui.icons.StarVectorIcon
 internal fun FeedRightRail(
     ctx: Context,
     item: ShortVideoItem,
+    isPortraitVideo: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(end = 34.dp, bottom = 86.dp),
+        modifier = modifier.padding(end = if (isPortraitVideo) 56.dp else 42.dp, bottom = 96.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(28.dp)
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.padding(bottom = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Box(
-                Modifier.size(44.dp)
+                Modifier.size(48.dp)
                     .clip(CircleShape)
                     .background(Color(0xCC161823), CircleShape)
                     .border(1.5.dp, Color(0xCCFFFFFF), CircleShape),
@@ -80,21 +84,21 @@ internal fun FeedRightRail(
             HeartVectorIcon(
                 color = if (item.isLiked) Color(0xFFFE2C55) else Color(0xE8FFFFFF),
                 filled = item.isLiked,
-                size = 25.dp
+                size = 26.dp
             )
         }
         FramelessStatItem(label = formatCount(item.commentCount)) {
-            CommentVectorIcon(color = Color(0xE8FFFFFF), filled = false, size = 25.dp)
+            CommentVectorIcon(color = Color(0xE8FFFFFF), filled = false, size = 26.dp)
         }
         FramelessStatItem(label = formatCount(item.collectCount)) {
             StarVectorIcon(
                 color = if (item.isCollected) Color(0xFFFFD046) else Color(0xE8FFFFFF),
                 filled = item.isCollected,
-                size = 25.dp
+                size = 26.dp
             )
         }
         FramelessStatItem(label = formatCount(item.shareCount)) {
-            ShareVectorIcon(color = Color(0xE8FFFFFF), size = 25.dp)
+            ShareVectorIcon(color = Color(0xE8FFFFFF), size = 26.dp)
         }
     }
 }

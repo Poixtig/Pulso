@@ -123,6 +123,7 @@ fun FeedViewModel.toggleCommentReplies(app: com.poixtig.pulso.PulsoApp, comment:
         if (commentTargetAwemeId != awemeId) return@launch
         val updated = com.poixtig.pulso.ui.drawer.ReplyThreadState(
             replies = page.comments,
+            pageOffsets = if (page.comments.isNotEmpty()) listOf(0) else emptyList(),
             expanded = true,
             isLoading = false,
             nextCursor = page.nextCursor,
@@ -142,8 +143,20 @@ fun FeedViewModel.loadMoreCommentReplies(app: com.poixtig.pulso.PulsoApp, commen
         val page = com.poixtig.pulso.data.api.DouyinExploreApi.fetchCommentReplies(app.httpClient, app.webBridge, app.sessionManager, awemeId, comment.cid, curThread.nextCursor, 10)
         if (commentTargetAwemeId != awemeId) return@launch
         val seen = curThread.replies.map { it.cid }.toHashSet()
-        val merged = curThread.replies + page.comments.filter { it.cid !in seen }
-        val updated = curThread.copy(replies = merged, isLoading = false, nextCursor = page.nextCursor, hasMore = page.hasMore && page.comments.isNotEmpty())
+        val added = page.comments.filter { it.cid !in seen }
+        val merged = curThread.replies + added
+        val newOffsets = if (added.isNotEmpty()) {
+            (curThread.pageOffsets.ifEmpty { listOf(0) }) + curThread.replies.size
+        } else {
+            curThread.pageOffsets
+        }
+        val updated = curThread.copy(
+            replies = merged,
+            pageOffsets = newOffsets,
+            isLoading = false,
+            nextCursor = page.nextCursor,
+            hasMore = page.hasMore && added.isNotEmpty()
+        )
         _screenState.value = _screenState.value.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated))
     }
 }

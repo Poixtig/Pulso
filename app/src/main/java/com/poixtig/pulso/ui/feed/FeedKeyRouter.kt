@@ -173,8 +173,8 @@ internal fun handleFeedPreviewKeyEvent(
                     var heldMs = 0L
                     while (true) {
                         viewModel.seekHoldTick(true, heldMs)
-                        delay(100L)
-                        heldMs += 100L
+                        delay(50L)
+                        heldMs += 50L
                     }
                 }
             }
@@ -197,8 +197,8 @@ internal fun handleFeedPreviewKeyEvent(
                     var heldMs = 0L
                     while (true) {
                         viewModel.seekHoldTick(false, heldMs)
-                        delay(100L)
-                        heldMs += 100L
+                        delay(50L)
+                        heldMs += 50L
                     }
                 }
             }
