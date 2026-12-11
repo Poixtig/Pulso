@@ -18,7 +18,7 @@ fun FeedViewModel.dismissExploreDrawer() {
     authorAutoLoadJob = null
     exploreTargetId = ""
     _screenState.value = _screenState.value.copy(
-        exploreTitle = null, exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false, exploreIsRecent = false,
+        exploreTitle = null, exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false,
         exploreItems = emptyList(), isLoadingExplore = false, isLoadingMoreExplore = false,
         isAutoLoadingExplore = false, exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
     )
@@ -75,7 +75,7 @@ fun FeedViewModel.openRecentWatched(app: com.poixtig.pulso.PulsoApp) {
     exploreNextCursor = 0L
     _screenState.value = _screenState.value.copy(
         drawerOpen = false, isUserPaused = false, hudVisible = false, commentDrawerOpen = false,
-        exploreTitle = "最近观看", exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false, exploreIsRecent = true,
+        exploreTitle = "最近观看", exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = true,
         exploreItems = emptyList(), isLoadingExplore = true, isLoadingMoreExplore = false,
         isAutoLoadingExplore = false, exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
     )
@@ -134,7 +134,7 @@ fun FeedViewModel.playFromExplore(app: com.poixtig.pulso.PulsoApp, orderedList: 
     PulsoDiagnostics.log("Player", "Enter subfeed play_context=${ctx.key} size=${list.size} idx=$idx")
     _screenState.value = s.copy(
         items = list, currentIndex = idx, drawerOpen = false,
-        exploreTitle = null, exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false, exploreIsRecent = false,
+        exploreTitle = null, exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false,
         exploreItems = emptyList(), exploreHasMore = false, isLoadingMoreExplore = false,
         isAutoLoadingExplore = false, exploreAutoLoadCapped = false,
         activeSubFeedTitle = label, playContext = ctx, feedError = null
