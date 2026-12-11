@@ -66,6 +66,7 @@ import com.poixtig.pulso.data.api.AuthorProfileInfo
 import com.poixtig.pulso.data.api.ShortVideoItem
 import com.poixtig.pulso.ui.icons.HeartVectorIcon
 import com.poixtig.pulso.ui.theme.PulsoColors
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -181,8 +182,7 @@ fun PulsoExploreDrawer(
         Column(
             modifier = Modifier.fillMaxSize()
                 .padding(horizontal = 44.dp, vertical = 26.dp)
-                .background(PulsoColors.GlassPanel, RoundedCornerShape(24.dp))
-                .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(24.dp))
+                .pulsoTvOsGlass(RoundedCornerShape(24.dp))
                 .padding(top = 18.dp, bottom = 14.dp)
         ) {
             Row(
@@ -472,7 +472,7 @@ private fun ExploreGridCard(
                 when {
                     isMixMode -> MiniBadge("第 $epNum 集", if (isCurrent) Color(0x38FFFFFF) else Color(0xCC121620))
                     item.isTop -> MiniBadge("置顶", Color(0x29FFFFFF))
-                    item.mixId.isNotBlank() -> MiniBadge("合集", Color(0xCC2A4D8F))
+                    item.mixId.isNotBlank() -> MiniBadge("合集", Color(0xCC2A2E38))
                 }
                 if (isCurrent) MiniBadge("播放中", Color(0x33FFFFFF))
             }

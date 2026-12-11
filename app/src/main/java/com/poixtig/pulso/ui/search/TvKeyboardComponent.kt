@@ -186,7 +186,7 @@ internal fun TvKeyboardPanel(
                 SearchPill("清空", modifier = Modifier.weight(0.9f)) { onQueryChange("") }
             }
             if (!errorMsg.isNullOrBlank()) {
-                Text(errorMsg, color = Color(0xFFFF7B8E), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(errorMsg, color = Color(0xFFEBEFF5), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             // Smooth Apple tvOS animated switch between 9-Key and Full Keyboard

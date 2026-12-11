@@ -161,33 +161,67 @@ fun androidx.compose.ui.Modifier.pulsoTvOsGlass(
     focused: Boolean = false
 ): androidx.compose.ui.Modifier {
     val mode = LocalPulsoGlassMode.current
+    val dark = LocalPulsoPalette.current.isDark
     if (mode == com.poixtig.pulso.data.prefs.LiquidGlassMode.SOLID) {
-        val solidRim = if (focused) Color(0xD9FFFFFF) else Color(0x38FFFFFF)
+        val solidBg = if (dark) Color(0xFF161823) else Color(0xFFE4E9F0)
+        val solidRim = when {
+            focused && dark -> Color(0xD9FFFFFF)
+            focused -> Color(0xCC161823)
+            dark -> Color(0x38FFFFFF)
+            else -> Color(0x28161823)
+        }
         return this
             .clip(shape)
-            .background(Color(0xFF161823), shape)
+            .background(solidBg, shape)
             .border(if (focused) 1.5.dp else 1.dp, solidRim, shape)
     }
-    val bg = androidx.compose.ui.graphics.Brush.verticalGradient(
-        listOf(
-            androidx.compose.ui.graphics.Color(0xFF141927).copy(alpha = mode.alphaTop),
-            androidx.compose.ui.graphics.Color(0xFF0A0D16).copy(alpha = mode.alphaBottom)
-        )
-    )
-    val rim = if (focused) {
-        androidx.compose.ui.graphics.Brush.linearGradient(
-            colors = listOf(
-                androidx.compose.ui.graphics.Color(0xF2FFFFFF),
-                androidx.compose.ui.graphics.Color(0x55FFFFFF),
-                androidx.compose.ui.graphics.Color(0xB8FFFFFF)
+    val bg = if (dark) {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(
+                androidx.compose.ui.graphics.Color(0xFF141927).copy(alpha = mode.alphaTop),
+                androidx.compose.ui.graphics.Color(0xFF0A0D16).copy(alpha = mode.alphaBottom)
             )
         )
     } else {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(
+                androidx.compose.ui.graphics.Color(0xFFE6EBF1).copy(alpha = mode.alphaTop),
+                androidx.compose.ui.graphics.Color(0xFFD5DCE5).copy(alpha = mode.alphaBottom)
+            )
+        )
+    }
+    val rim = if (focused) {
+        if (dark) {
+            androidx.compose.ui.graphics.Brush.linearGradient(
+                colors = listOf(
+                    androidx.compose.ui.graphics.Color(0xF2FFFFFF),
+                    androidx.compose.ui.graphics.Color(0x55FFFFFF),
+                    androidx.compose.ui.graphics.Color(0xB8FFFFFF)
+                )
+            )
+        } else {
+            androidx.compose.ui.graphics.Brush.linearGradient(
+                colors = listOf(
+                    androidx.compose.ui.graphics.Color(0xCC161823),
+                    androidx.compose.ui.graphics.Color(0x44161823),
+                    androidx.compose.ui.graphics.Color(0x99161823)
+                )
+            )
+        }
+    } else if (dark) {
         androidx.compose.ui.graphics.Brush.linearGradient(
             colors = listOf(
                 androidx.compose.ui.graphics.Color.White.copy(alpha = mode.rimAlpha),
                 androidx.compose.ui.graphics.Color(0x16FFFFFF),
                 androidx.compose.ui.graphics.Color.White.copy(alpha = mode.rimAlpha * 0.52f)
+            )
+        )
+    } else {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = listOf(
+                androidx.compose.ui.graphics.Color(0x48FFFFFF),
+                androidx.compose.ui.graphics.Color(0x18161823),
+                androidx.compose.ui.graphics.Color(0x28161823)
             )
         )
     }

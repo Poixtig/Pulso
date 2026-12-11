@@ -49,6 +49,7 @@ import com.poixtig.pulso.ui.feed.FeedScreenState
 import com.poixtig.pulso.ui.feed.FeedViewModel
 import com.poixtig.pulso.ui.feed.triggerLogUploadOrQr
 import com.poixtig.pulso.ui.theme.LocalPulsoPalette
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 import kotlinx.coroutines.delay
 
 /**
@@ -193,8 +194,7 @@ internal fun PulsoDiagnosticsDialog(
                 ) {
                     Column(
                         Modifier.width(480.dp)
-                            .background(p.panelBg, RoundedCornerShape(22.dp))
-                            .border(1.dp, p.border, RoundedCornerShape(22.dp))
+                            .pulsoTvOsGlass(RoundedCornerShape(22.dp))
                             .padding(26.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp)

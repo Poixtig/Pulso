@@ -339,7 +339,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     Text("/ ${formatMs(totalD)}", color = Color(0x99FFFFFF), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
                 Box(Modifier.width(220.dp).height(4.dp).clip(RoundedCornerShape(999.dp)).background(Color(0x38FFFFFF))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(ratio).background(Color(0xFF7CE8FF), RoundedCornerShape(999.dp)))
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(ratio).background(Color(0xFFF2F4F8), RoundedCornerShape(999.dp)))
                 }
             }
         }
@@ -502,7 +502,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(Modifier.size(7.dp).background(Color(0xFF34D399), CircleShape))
+                Box(Modifier.size(7.dp).background(Color(0xFFEAECEF), CircleShape))
                 Text("原生投屏中 · ${screenState.dlnaCastTitle.take(24)} · 按返回退出", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
@@ -720,7 +720,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
         if (screenState.jingxuanOpen) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
-            Box(Modifier.fillMaxSize().pulsoLiquidGlassBackdrop(active = screenState.searchScreenOpen || screenState.drawerOpen)) {
+            Box(Modifier.fillMaxSize().pulsoLiquidGlassBackdrop(active = screenState.searchScreenOpen || screenState.drawerOpen || screenState.commentDrawerOpen || screenState.exploreTitle != null || screenState.showExitDialog || screenState.availableUpdate != null)) {
             PulsoJingxuanScreen(
                 app = app,
                 state = jingxuanState,
@@ -793,7 +793,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Text(statsLine, color = Color(0xDD7CE8FF), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(statsLine, color = Color(0xD8F0F1F5), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

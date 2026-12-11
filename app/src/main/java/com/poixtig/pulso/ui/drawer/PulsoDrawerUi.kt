@@ -60,6 +60,7 @@ import com.poixtig.pulso.ui.feed.FeedViewModel
 import com.poixtig.pulso.ui.feed.*
 import com.poixtig.pulso.ui.icons.SearchVectorIcon
 import com.poixtig.pulso.ui.theme.LocalPulsoPalette
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 
 private var lastDrawerCategory: DrawerCategory = DrawerCategory.PLAYBACK
 
@@ -94,14 +95,12 @@ fun PulsoSettingsDrawer(
             modifier = Modifier
                 .fillMaxWidth(0.88f)
                 .fillMaxHeight(0.88f)
-                .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xF512141A), RoundedCornerShape(26.dp))
-                .border(0.75.dp, Color(0x1EFFFFFF), RoundedCornerShape(26.dp))
+                .pulsoTvOsGlass(RoundedCornerShape(26.dp))
         ) {
             // Left Sidebar: Pinned non-scrolling header + scrollable bounded category list
             Column(
                 modifier = Modifier.weight(0.32f).fillMaxHeight()
-                    .background(Color(0xFF0E1015))
+                    .background(if (pal.isDark) Color(0x520B0D14) else Color(0x48CED6E2))
                     .padding(horizontal = 20.dp, vertical = 22.dp)
             ) {
                 Row(

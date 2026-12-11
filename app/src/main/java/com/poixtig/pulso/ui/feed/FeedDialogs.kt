@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.poixtig.pulso.ui.theme.LocalPulsoPalette
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -55,8 +56,7 @@ internal fun ExitConfirmDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
     ) {
         Column(
             Modifier.width(400.dp)
-                .background(p.panelBg, RoundedCornerShape(22.dp))
-                .border(1.dp, p.border, RoundedCornerShape(22.dp))
+                .pulsoTvOsGlass(RoundedCornerShape(22.dp))
                 .padding(26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -83,7 +83,7 @@ internal fun DialogBtn(label: String, accent: Boolean, modifier: Modifier, onCli
         else -> p.chipBg
     }
     val fg = when {
-        f && accent -> Color(0xFF10131A)
+        f && accent -> if (p.isDark) Color(0xFF10131A) else Color(0xFFF2F4F8)
         f -> p.focusText
         else -> p.textPrimary
     }
@@ -116,8 +116,7 @@ internal fun InfoResultDialog(title: String, body: String, onDismiss: () -> Unit
     ) {
         Column(
             Modifier.width(460.dp)
-                .background(p.panelBg, RoundedCornerShape(22.dp))
-                .border(1.dp, p.border, RoundedCornerShape(22.dp))
+                .pulsoTvOsGlass(RoundedCornerShape(22.dp))
                 .padding(26.dp)
         ) {
             Text(title, color = p.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)

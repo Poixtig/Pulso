@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.poixtig.pulso.ui.theme.LocalPulsoPalette
+import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 import com.poixtig.pulso.update.UpdateReleaseInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,8 +76,7 @@ fun UpdateDialog(
     ) {
         Column(
             modifier = Modifier.width(540.dp)
-                .background(p.panelBg, RoundedCornerShape(22.dp))
-                .border(1.dp, p.border, RoundedCornerShape(22.dp))
+                .pulsoTvOsGlass(RoundedCornerShape(22.dp))
                 .padding(26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
