@@ -412,9 +412,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 }
                 val portraitInfoWidth = if (ratio > 0.72f) 260.dp else 304.dp
                 val leftInfoMod = if (isPortraitVideo) {
-                    Modifier.align(Alignment.BottomStart).width(portraitInfoWidth).padding(start = 24.dp, bottom = 40.dp)
+                    Modifier.align(Alignment.BottomStart).width(portraitInfoWidth).padding(start = 24.dp, bottom = 58.dp)
                 } else {
-                    Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 140.dp)
+                    Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 58.dp, end = 140.dp)
                 }
                 Column(leftInfoMod) {
                     if (isPausedQuickBar && screenState.activeSubFeedTitle != null) {
@@ -481,7 +481,10 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
 
         val rawDur = if (playerState.durationMs > 0L) playerState.durationMs else (cur?.durationMs ?: 0L)
-        val showBottomProgress = !isPausedQuickBar && !screenState.commentDrawerOpen && !screenState.seekCapsuleVisible && (screenState.hudVisible || isSceneBPlayingBuffer)
+        val allowIntroProgress = showIntroHud && settings.detailDisplayMode != com.poixtig.pulso.data.prefs.DetailDisplayMode.CLEAN
+        val showBottomProgress = !cleanScreenMode && !isPausedQuickBar && !screenState.commentDrawerOpen && !screenState.dlnaCastActive && !screenState.seekCapsuleVisible && (
+            allowIntroProgress || screenState.hudVisible || screenState.seekBarActive || isSceneBPlayingBuffer
+        )
         if (cur != null) {
             ScopedBottomProgressBar(
                 visible = showBottomProgress,

@@ -315,7 +315,8 @@ class SinglePlayerHost(
             }
             return@onMain
         }
-        val ranked = PulsoCdnHealthTracker.rankUrls(listOf(item.videoUrl) + item.backupUrls)
+        val rankedRaw = PulsoCdnHealthTracker.rankUrls(listOf(item.videoUrl) + item.backupUrls)
+        val ranked = rankedRaw.filterNot { prebufferManager.isExpired403(it) }.ifEmpty { rankedRaw }
         val primaryUrl = ranked.firstOrNull() ?: item.videoUrl
         activeRankedUrls = ranked
         currentItem = item; backupUrlIndex = if (ranked.size > 1) 1 else 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancel()

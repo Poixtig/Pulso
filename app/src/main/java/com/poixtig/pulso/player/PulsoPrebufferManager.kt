@@ -54,6 +54,7 @@ class FeedPrebufferManager(
     private val expired403Keys = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
     private val inFlightKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     fun isCached(url: String?): Boolean = !url.isNullOrBlank() && cachedKeys.contains(cacheKeyFor(url))
+    fun isExpired403(url: String?): Boolean = !url.isNullOrBlank() && expired403Keys.contains(cacheKeyFor(url))
     fun clearExpiredKey(url: String?) { if (!url.isNullOrBlank()) expired403Keys.remove(cacheKeyFor(url)) }
     fun prebufferNext(videoUrl: String?) { prebufferQueue(listOfNotNull(videoUrl)) }
     fun prebufferQueue(urls: List<String>) {

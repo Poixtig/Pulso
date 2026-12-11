@@ -21,8 +21,9 @@ fun FeedViewModel.scheduleSmartPrefetch(app: com.poixtig.pulso.PulsoApp, item: S
     val awemeId = item.awemeId
     if (com.poixtig.pulso.data.api.PulsoExploreCache.getCommentsPage0(awemeId) != null) return
     smartPrefetchJob = scope.launch(Dispatchers.IO) {
-        delay(1200L)
+        delay(2600L)
         if (_screenState.value.currentItem?.awemeId != awemeId) return@launch
+        if (!playerHost.uiState.value.firstFrameRendered && !item.isImagePost) return@launch
         if (com.poixtig.pulso.data.api.PulsoExploreCache.getCommentsPage0(awemeId) != null) return@launch
         val page = runCatching {
             com.poixtig.pulso.data.api.DouyinExploreApi.fetchRichComments(

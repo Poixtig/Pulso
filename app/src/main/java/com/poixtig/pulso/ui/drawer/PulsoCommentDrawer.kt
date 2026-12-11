@@ -163,6 +163,11 @@ fun PulsoCommentDrawer(
         val th = replyThreads[parentCid] ?: return@LaunchedEffect
         if (th.expanded && !th.isLoading) {
             val offsets = if (th.pageOffsets.isNotEmpty()) th.pageOffsets else if (th.replies.isNotEmpty()) listOf(0) else emptyList()
+            if (pendingTargetPage > offsets.size && offsets.isNotEmpty()) {
+                // Requested next page yielded no new items; let ReplyFooterRow focus collapse chip instead of jumping to page 1 top
+                pendingExpandParentCid = null
+                return@LaunchedEffect
+            }
             val targetP = pendingTargetPage.coerceIn(1, offsets.size.coerceAtLeast(1))
             if ((replyPageMap[parentCid] ?: 1) != targetP) {
                 replyPageMap = replyPageMap + (parentCid to targetP)

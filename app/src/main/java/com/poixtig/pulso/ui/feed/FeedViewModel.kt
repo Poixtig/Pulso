@@ -360,15 +360,13 @@ class FeedViewModel(
             if (System.currentTimeMillis() - lastSeekKeyMs >= 200L) {
                 pendingSeekTargetMs = -1L
                 _screenState.value = _screenState.value.copy(seekCapsuleVisible = false, seekPreviewMs = -1L)
+                delay(900L)
+                if (System.currentTimeMillis() - lastSeekKeyMs >= 900L && !_screenState.value.seekCapsuleVisible) {
+                    _screenState.value = _screenState.value.copy(seekBarActive = false, seekPreviewMs = -1L)
+                }
             }
         }
         seekJob?.cancel()
-        seekJob = scope.launch {
-            delay(1_800L)
-            if (System.currentTimeMillis() - lastSeekKeyMs >= 1_600L && !_screenState.value.seekCapsuleVisible) {
-                _screenState.value = _screenState.value.copy(seekBarActive = false, seekPreviewMs = -1L)
-            }
-        }
     }
 
     fun cancelUpcomingAutoplay() {

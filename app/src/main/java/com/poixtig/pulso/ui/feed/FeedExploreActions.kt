@@ -105,8 +105,8 @@ internal fun FeedViewModel.startAuthorAutoFullLoad(app: com.poixtig.pulso.PulsoA
     authorAutoLoadJob = scope.launch(Dispatchers.IO) {
         val s = preferences.settings.value
         var pages = 0
-        val maxItems = 400
-        while (pages < 20 && exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
+        val maxItems = 36
+        while (pages < 1 && exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
             val stNow = _screenState.value
             if (!stNow.exploreHasMore || stNow.exploreItems.size >= maxItems) break
             delay(320L)
@@ -165,7 +165,7 @@ fun FeedViewModel.openCurrentAuthorVideos(app: com.poixtig.pulso.PulsoApp) {
         exploreTitle = "@${cur.authorName} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false,
         exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
         isLoadingMoreExplore = false, isAutoLoadingExplore = false,
-        exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 240),
+        exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 36),
         exploreHasMore = cachedList?.hasMore ?: false, exploreError = null
     )
     val targetId = cur.authorId
@@ -183,7 +183,7 @@ fun FeedViewModel.openCurrentAuthorVideos(app: com.poixtig.pulso.PulsoApp) {
         }
     }
     if (cachedList != null) {
-        if (!cachedList.isFullyLoaded && cachedList.items.size < 240) {
+        if (!cachedList.isFullyLoaded && cachedList.items.size < 36) {
             startAuthorAutoFullLoad(app, targetId)
         }
         return
@@ -298,7 +298,7 @@ fun FeedViewModel.openAuthorById(app: com.poixtig.pulso.PulsoApp, secUid: String
         exploreTitle = "@${nickname.ifBlank { "作者" }} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false,
         exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
         isLoadingMoreExplore = false, isAutoLoadingExplore = false,
-        exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 240),
+        exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 36),
         exploreHasMore = cachedList?.hasMore ?: false, exploreError = null
     )
     val s = preferences.settings.value
@@ -314,7 +314,7 @@ fun FeedViewModel.openAuthorById(app: com.poixtig.pulso.PulsoApp, secUid: String
         }
     }
     if (cachedList != null) {
-        if (!cachedList.isFullyLoaded && cachedList.items.size < 240) startAuthorAutoFullLoad(app, secUid)
+        if (!cachedList.isFullyLoaded && cachedList.items.size < 36) startAuthorAutoFullLoad(app, secUid)
         return
     }
     scope.launch(Dispatchers.IO) {

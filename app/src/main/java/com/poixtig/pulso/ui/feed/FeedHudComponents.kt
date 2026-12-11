@@ -224,7 +224,7 @@ internal fun ScopedBottomProgressBar(
     seekBarActive: Boolean,
     modifier: Modifier = Modifier
 ) {
-    AnimatedVisibility(visible = visible, enter = fadeIn(tween(120)), exit = fadeOut(tween(180)), modifier = modifier) {
+    AnimatedVisibility(visible = visible, enter = fadeIn(tween(260)), exit = fadeOut(tween(340)), modifier = modifier) {
         val posMs by positionFlow.collectAsState()
         val livePosMs = if (seekPreviewMs >= 0L) seekPreviewMs else posMs
         val frac = (livePosMs.toFloat() / rawDur.coerceAtLeast(1L)).coerceIn(0f, 1f)
