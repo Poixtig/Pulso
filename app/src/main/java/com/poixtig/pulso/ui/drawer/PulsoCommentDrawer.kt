@@ -772,7 +772,10 @@ private fun ReplyFooterRow(
     onCollapse: () -> Unit
 ) {
     val p = LocalPulsoPalette.current
+    val prevFocus = remember { FocusRequester() }
+    val nextFocus = remember { FocusRequester() }
     val collapseFocus = remember { FocusRequester() }
+    val hasPrev = currentPage > 1
     var wasLoadingMore by remember { mutableStateOf(false) }
     LaunchedEffect(thread.isLoading, hasNextPage) {
         if (thread.isLoading) {
@@ -793,15 +796,33 @@ private fun ReplyFooterRow(
         if (thread.isLoading) {
             Text("正在翻页加载...", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         } else {
-            if (currentPage > 1) {
-                ReplyActionChip("‹ 上页", onClick = onPrevPage)
+            if (hasPrev) {
+                ReplyActionChip(
+                    label = "‹ 上页",
+                    modifier = Modifier.focusRequester(prevFocus),
+                    leftTarget = null,
+                    rightTarget = if (hasNextPage) nextFocus else collapseFocus,
+                    onClick = onPrevPage
+                )
             }
             if (hasNextPage) {
-                ReplyActionChip("下页 ›", onClick = onNextPage)
+                ReplyActionChip(
+                    label = "下页 ›",
+                    modifier = Modifier.focusRequester(nextFocus),
+                    leftTarget = if (hasPrev) prevFocus else null,
+                    rightTarget = collapseFocus,
+                    onClick = onNextPage
+                )
             }
             ReplyActionChip(
                 label = "收起 ▲",
                 modifier = Modifier.focusRequester(collapseFocus),
+                leftTarget = when {
+                    hasNextPage -> nextFocus
+                    hasPrev -> prevFocus
+                    else -> null
+                },
+                rightTarget = null,
                 onClick = onCollapse
             )
             if (totalPages > 1) {
@@ -826,7 +847,13 @@ private fun CommentBadge(text: String, bg: Color, textColor: Color = Color.White
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun ReplyActionChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ReplyActionChip(
+    label: String,
+    modifier: Modifier = Modifier,
+    leftTarget: FocusRequester? = null,
+    rightTarget: FocusRequester? = null,
+    onClick: () -> Unit
+) {
     val p = LocalPulsoPalette.current
     var f by remember { mutableStateOf(false) }
     Box(
@@ -834,9 +861,26 @@ private fun ReplyActionChip(label: String, modifier: Modifier = Modifier, onClic
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
-                } else false
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        if (ev.nativeKeyEvent.repeatCount == 0) onClick()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (leftTarget != null) {
+                            runCatching { leftTarget.requestFocus() }
+                            true
+                        } else false
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (rightTarget != null) {
+                            runCatching { rightTarget.requestFocus() }
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
             }
             .background(if (f) p.focusFill else p.chipBg, RoundedCornerShape(999.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp)

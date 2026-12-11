@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -203,7 +204,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val isPortraitVideo = ratio < 1.15f
         val commentEase = remember { CubicBezierEasing(0.16f, 1f, 0.3f, 1f) }
         val rawCommentShift by animateDpAsState(
-            targetValue = if (screenState.commentDrawerOpen) 190.dp else 0.dp,
+            targetValue = if (screenState.commentDrawerOpen && isPortraitVideo) 195.dp else 0.dp,
             animationSpec = tween(durationMillis = if (screenState.commentDrawerOpen) 300 else 220, easing = commentEase),
             label = "tvos_comment_shift"
         )
@@ -255,31 +256,43 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             hasModalOverlay = hasModalOverlay,
             focusReq = focusReq,
             ratio = ratio,
+            isPortraitVideo = isPortraitVideo,
+            commentDrawerOpen = screenState.commentDrawerOpen,
             commentRightShift = commentRightShift,
             pauseVideoScale = pauseVideoScale,
             imageSlideIndex = imageSlideIndex,
             imageSlideManualPaused = imageSlideManualPaused
         )
 
-        // Danmaku layer strictly above Video SurfaceView, shifting in lockstep with commentRightShift!
-        Box(Modifier.fillMaxSize().padding(end = commentRightShift)) {
-        cur?.let { item ->
-            PulsoDanmakuOverlay(
-                awemeId = item.awemeId,
-                durationMs = if (playerState.durationMs > 0L) playerState.durationMs else item.durationMs,
-                firstFrameRendered = playerState.firstFrameRendered,
-                exoPlayer = playerHost.exoPlayer,
-                enabled = settings.danmakuEnabled && !cleanScreenMode && !screenState.dlnaCastActive,
-                isPlaying = playerState.isPlaying,
-                opacity = settings.danmakuOpacity,
-                areaRatio = settings.danmakuAreaRatio,
-                fontSizeSp = settings.danmakuFontSizeSp,
-                speedLevel = settings.danmakuSpeedLevel,
-                dedupEnabled = settings.danmakuDedupEnabled,
-                mergeCount = settings.danmakuMergeCount,
-                offsetMs = settings.danmakuOffsetMs
-            )
-        }
+        // Danmaku layer strictly synced with Video display area (never overflows into comment drawer or top letterbox)
+        val danmakuEndPad = if (screenState.commentDrawerOpen) 412.dp else 0.dp
+        val danmakuFitByWidth = (screenState.commentDrawerOpen && !isPortraitVideo) || ratio >= 16f / 9f
+        Box(Modifier.fillMaxSize().padding(end = danmakuEndPad)) {
+            val danmakuInnerMod = if (!isPortraitVideo) {
+                if (danmakuFitByWidth) Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
+                else Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
+            } else {
+                Modifier.fillMaxSize()
+            }
+            Box(danmakuInnerMod) {
+                cur?.let { item ->
+                    PulsoDanmakuOverlay(
+                        awemeId = item.awemeId,
+                        durationMs = if (playerState.durationMs > 0L) playerState.durationMs else item.durationMs,
+                        firstFrameRendered = playerState.firstFrameRendered,
+                        exoPlayer = playerHost.exoPlayer,
+                        enabled = settings.danmakuEnabled && !cleanScreenMode && !screenState.dlnaCastActive,
+                        isPlaying = playerState.isPlaying,
+                        opacity = settings.danmakuOpacity,
+                        areaRatio = settings.danmakuAreaRatio,
+                        fontSizeSp = settings.danmakuFontSizeSp,
+                        speedLevel = settings.danmakuSpeedLevel,
+                        dedupEnabled = settings.danmakuDedupEnabled,
+                        mergeCount = settings.danmakuMergeCount,
+                        offsetMs = settings.danmakuOffsetMs
+                    )
+                }
+            }
         LaunchedEffect(cur?.awemeId) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
             viewModel.scheduleSmartPrefetch(app, cur)
@@ -397,8 +410,9 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         if (screenState.sleepRemainingMinutes > 0) ObsidianCapsule("定时 ${screenState.sleepRemainingMinutes}m")
                     }
                 }
+                val portraitInfoWidth = if (ratio > 0.72f) 260.dp else 304.dp
                 val leftInfoMod = if (isPortraitVideo) {
-                    Modifier.align(Alignment.BottomStart).width(292.dp).padding(start = 32.dp, bottom = 44.dp)
+                    Modifier.align(Alignment.BottomStart).width(portraitInfoWidth).padding(start = 24.dp, bottom = 40.dp)
                 } else {
                     Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 44.dp, end = 140.dp)
                 }
@@ -413,9 +427,18 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                         if (pub.isNotBlank()) Text("· $pub", color = PulsoColors.TextMuted, fontSize = 12.sp)
                     }
                     if (v.desc.isNotBlank()) {
+                        var descOverflowed by remember(v.awemeId, isPortraitVideo) { mutableStateOf(false) }
                         Spacer(Modifier.height(5.dp))
-                        Text(v.desc, color = PulsoColors.TextSecondary, fontSize = if (isPortraitVideo) 14.sp else 16.sp, lineHeight = if (isPortraitVideo) 19.sp else 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (v.desc.length > 48) {
+                        Text(
+                            text = v.desc,
+                            color = PulsoColors.TextSecondary,
+                            fontSize = if (isPortraitVideo) 14.sp else 16.sp,
+                            lineHeight = if (isPortraitVideo) 19.sp else 22.sp,
+                            maxLines = if (isPortraitVideo) 12 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { descOverflowed = it.hasVisualOverflow }
+                        )
+                        if (descOverflowed) {
                             Text("按确认键查看完整简介", color = Color(0x88FFFFFF), fontSize = 12.sp)
                         }
                     }

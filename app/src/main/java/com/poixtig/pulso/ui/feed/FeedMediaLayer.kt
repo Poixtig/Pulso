@@ -53,22 +53,29 @@ internal fun FeedMediaLayer(
     hasModalOverlay: Boolean,
     focusReq: FocusRequester,
     ratio: Float,
+    isPortraitVideo: Boolean,
+    commentDrawerOpen: Boolean,
     commentRightShift: Dp,
     pauseVideoScale: Float,
     imageSlideIndex: Int,
     imageSlideManualPaused: Boolean
 ) {
     val bgCoverUrl = cur?.coverUrl.orEmpty()
+    val landscapeEndPad = if (!isPortraitVideo && commentDrawerOpen) 412.dp else 0.dp
+    val portraitShift = if (isPortraitVideo) commentRightShift else 0.dp
+    val effectiveScale = if (!isPortraitVideo && commentDrawerOpen) 1.0f else pauseVideoScale
     Box(
         Modifier.fillMaxSize()
+            .padding(end = landscapeEndPad)
             .graphicsLayer {
-                translationX = -commentRightShift.toPx()
-                scaleX = pauseVideoScale
-                scaleY = pauseVideoScale
+                translationX = -portraitShift.toPx()
+                scaleX = effectiveScale
+                scaleY = effectiveScale
             }
     ) {
-        val surfaceMod = if (ratio < 16f / 9f) Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
-        else Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
+        val fitByWidth = (commentDrawerOpen && !isPortraitVideo) || ratio >= 16f / 9f
+        val surfaceMod = if (fitByWidth) Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(ratio)
+        else Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(ratio)
 
         Box(surfaceMod.focusRequester(focusReq).focusable(enabled = !hasModalOverlay)) {
             if (useTextureViewFallback) {
