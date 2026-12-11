@@ -227,6 +227,7 @@ internal fun DiagnosticsSettingsPanel(
     firstFocus: FocusRequester
 ) {
     val curSettings by viewModel.settings.collectAsState()
+    var showDiagnosticsCenter by remember { mutableStateOf(false) }
     DrawerRow(
         "更新通道",
         "${curSettings.updateChannel.label} ›",
@@ -238,30 +239,17 @@ internal fun DiagnosticsSettingsPanel(
         if (screenState.isCheckingUpdate) "检查中..." else "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     ) { val app = context.applicationContext as PulsoApp; viewModel.checkForUpdates(app.httpClient, manual = true) }
     DrawerRow(
-        "导出诊断日志",
-        if (screenState.showLogsQr) "已展开" else "点击获取",
+        "诊断日志（查找与导出）",
+        "查看 / 扫码导出",
         modifier = Modifier.focusProperties { down = FocusRequester.Cancel }
-    ) { val app = context.applicationContext as PulsoApp; viewModel.triggerLogUploadOrQr(context, app.httpClient) }
-    if (screenState.showLogsQr) {
-        Row(
-            Modifier.fillMaxWidth()
-                .background(LocalPulsoPalette.current.chipBg, RoundedCornerShape(14.dp))
-                .border(1.dp, LocalPulsoPalette.current.border, RoundedCornerShape(14.dp))
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val lUrl = screenState.logsUrl
-            if (lUrl != null) {
-                QrCodeCanvas(lUrl, 92.dp); Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("手机扫码获取运行日志：", color = LocalPulsoPalette.current.textSecondary, fontSize = 14.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(lUrl, color = LocalPulsoPalette.current.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                Text("未检测到有效局域网 IPv4", color = LocalPulsoPalette.current.textSecondary, fontSize = 14.sp)
-            }
-        }
+    ) { showDiagnosticsCenter = true }
+    if (showDiagnosticsCenter) {
+        PulsoDiagnosticsDialog(
+            context = context,
+            viewModel = viewModel,
+            screenState = screenState,
+            onDismiss = { showDiagnosticsCenter = false }
+        )
     }
     SubSectionTitle("关于 Pulso")
     Text(

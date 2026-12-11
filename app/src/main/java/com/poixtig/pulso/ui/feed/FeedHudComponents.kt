@@ -176,7 +176,7 @@ internal fun ChannelSquareTab(label: String, selected: Boolean, modifier: Modifi
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (selected && !f) {
-            Box(Modifier.size(5.dp).background(Color(0xFFFE2C55), CircleShape))
+            Box(Modifier.size(5.dp).background(Color(0xFF25F4EE), CircleShape))
         }
         Text(label, color = fg, fontSize = 15.sp, fontWeight = if (f || selected) FontWeight.SemiBold else FontWeight.Medium)
     }

@@ -35,18 +35,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
-import com.poixtig.pulso.ui.theme.PulsoColors
+import com.poixtig.pulso.ui.theme.LocalPulsoPalette
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 internal fun ExitConfirmDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val p = LocalPulsoPalette.current
     val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { cancelFocus.requestFocus() }
-    Box(Modifier.fillMaxSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(340.dp).background(Color(0xF514171E), RoundedCornerShape(12.dp)).border(1.dp, PulsoColors.BorderHairline, RoundedCornerShape(12.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("确认退出 Pulso？", color = PulsoColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LaunchedEffect(Unit) { delay(40); runCatching { cancelFocus.requestFocus() } }
+    Box(
+        Modifier.fillMaxSize().background(Color(0xB805060A))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK) {
+                    onCancel(); true
+                } else false
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.width(400.dp)
+                .background(p.panelBg, RoundedCornerShape(22.dp))
+                .border(1.dp, p.border, RoundedCornerShape(22.dp))
+                .padding(26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("确认退出 Pulso？", color = p.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("按「取消」返回继续观看，或确认退出应用", color = p.textSecondary, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DialogBtn("取消", false, Modifier.weight(1f).focusRequester(cancelFocus), onCancel)
                 DialogBtn("确认退出", true, Modifier.weight(1f), onConfirm)
             }
@@ -56,35 +74,57 @@ internal fun ExitConfirmDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-internal fun DialogBtn(label: String, danger: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun DialogBtn(label: String, accent: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPulsoPalette.current
     var f by remember { mutableStateOf(false) }
+    val bg = when {
+        f && accent -> p.douyinCyan
+        f -> p.focusFill
+        else -> p.chipBg
+    }
+    val fg = when {
+        f && accent -> Color(0xFF10131A)
+        f -> p.focusText
+        else -> p.textPrimary
+    }
     Box(
-        modifier.background(if (f) PulsoColors.ItemFocused else PulsoColors.SurfaceElevated, RoundedCornerShape(8.dp))
-            .border(1.dp, if (f) PulsoColors.BorderFocused else PulsoColors.BorderHairline, RoundedCornerShape(8.dp))
+        modifier.background(bg, RoundedCornerShape(12.dp))
+            .border(1.dp, if (f) p.focusBorder else p.border, RoundedCornerShape(12.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onClick(); true } else false
-            }.padding(vertical = 10.dp),
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    onClick(); true
+                } else false
+            }.padding(vertical = 11.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = PulsoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+    ) { Text(label, color = fg, fontSize = 14.sp, fontWeight = if (f) FontWeight.Bold else FontWeight.Medium) }
 }
-
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 internal fun InfoResultDialog(title: String, body: String, onDismiss: () -> Unit) {
+    val p = LocalPulsoPalette.current
     val okFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { okFocus.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Color(0xCC06080B)).onPreviewKeyEvent { ev ->
-        if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) { onDismiss(); true } else false
-    }, contentAlignment = Alignment.Center) {
-        Column(Modifier.width(460.dp).background(Color(0xF513161D), RoundedCornerShape(999.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(999.dp)).padding(26.dp)) {
-            Text(title, color = PulsoColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+    LaunchedEffect(Unit) { delay(40); runCatching { okFocus.requestFocus() } }
+    Box(
+        Modifier.fillMaxSize().background(Color(0xB805060A)).onPreviewKeyEvent { ev ->
+            if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                onDismiss(); true
+            } else false
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.width(460.dp)
+                .background(p.panelBg, RoundedCornerShape(22.dp))
+                .border(1.dp, p.border, RoundedCornerShape(22.dp))
+                .padding(26.dp)
+        ) {
+            Text(title, color = p.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
-            Text(body, color = PulsoColors.TextSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+            Text(body, color = p.textSecondary, fontSize = 13.sp, lineHeight = 20.sp)
             Spacer(Modifier.height(20.dp))
-            DialogBtn("知道了", false, Modifier.fillMaxWidth().focusRequester(okFocus), onDismiss)
+            DialogBtn("知道了", true, Modifier.fillMaxWidth().focusRequester(okFocus), onDismiss)
         }
     }
 }
-

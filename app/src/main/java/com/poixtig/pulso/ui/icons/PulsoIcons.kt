@@ -33,7 +33,7 @@ fun PlayVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier
             close()
         }
         drawPath(path, color = color, style = Stroke(width = sw, join = StrokeJoin.Round, cap = StrokeCap.Round))
-        drawCircle(Color(0xCCFF3B30), radius = sw * 0.65f, center = Offset(w * 0.78f, h * 0.50f))
+        drawCircle(Color(0xCC25F4EE), radius = sw * 0.65f, center = Offset(w * 0.78f, h * 0.50f))
     }
 }
 
@@ -44,7 +44,7 @@ fun PauseVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifie
         val sw = (w * 0.095f).coerceAtLeast(2.2f)
         drawLine(color, Offset(w * 0.34f, h * 0.24f), Offset(w * 0.34f, h * 0.76f), strokeWidth = sw, cap = StrokeCap.Round)
         drawLine(color, Offset(w * 0.66f, h * 0.24f), Offset(w * 0.66f, h * 0.76f), strokeWidth = sw, cap = StrokeCap.Round)
-        drawCircle(Color(0xCCFF3B30), radius = sw * 0.60f, center = Offset(w * 0.66f, h * 0.76f))
+        drawCircle(Color(0xCC25F4EE), radius = sw * 0.60f, center = Offset(w * 0.66f, h * 0.76f))
     }
 }
 
@@ -65,7 +65,7 @@ fun SeekDirectionVectorIcon(forward: Boolean, color: Color = Color(0xE6F5F7FA), 
             drawPath(p, color.copy(alpha = alpha), style = st)
         }
         val dotX = if (forward) w * 0.74f else w * 0.26f
-        drawCircle(Color(0xCCFF3B30), radius = sw * 0.58f, center = Offset(dotX, h * 0.50f))
+        drawCircle(Color(0xCC25F4EE), radius = sw * 0.58f, center = Offset(dotX, h * 0.50f))
     }
 }
 

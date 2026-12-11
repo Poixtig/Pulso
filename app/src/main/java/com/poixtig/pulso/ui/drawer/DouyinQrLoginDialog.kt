@@ -368,7 +368,7 @@ fun DouyinQrLoginDialog(
                         modifier = Modifier.focusRequester(retryFocus)
                             .onFocusChanged { retryFocused = it.isFocused }
                             .focusable()
-                            .background(if (retryFocused) PulsoColors.CinemaRed else Color(0xFF232834), RoundedCornerShape(10.dp))
+                            .background(if (retryFocused) PulsoColors.DouyinCyan else Color(0xFF232834), RoundedCornerShape(10.dp))
                             .border(1.2.dp, if (retryFocused) Color.White else Color(0x28FFFFFF), RoundedCornerShape(10.dp))
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {

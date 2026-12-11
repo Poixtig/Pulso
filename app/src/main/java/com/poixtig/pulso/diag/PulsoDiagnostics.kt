@@ -74,6 +74,8 @@ object PulsoDiagnostics {
             .replace(Regex("ghp_[A-Za-z0-9_]+"), "ghp_***")
     }
 
+    fun recentLines(): List<String> = synchronized(buffer) { buffer.toList() }
+
     fun computeQoeSummary(lines: List<String>): String {
         if (lines.isEmpty()) return "samples=0"
         val ffRegex = Regex("firstFrame=(\\d+)ms preloaded=(true|false)")
