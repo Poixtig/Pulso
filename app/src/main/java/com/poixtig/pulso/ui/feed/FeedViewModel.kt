@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 
 class FeedViewModel(
     internal val dedupEngine: ThreeLayerDedupEngine,
+    internal val recentWatchedDao: com.poixtig.pulso.data.db.RecentWatchedDao,
     internal val playerHost: SinglePlayerHost,
     internal val preferences: PulsoPreferences,
     internal val lanCookieServer: LanCookieServer,
@@ -44,6 +45,8 @@ class FeedViewModel(
     internal var toastJob: Job? = null
     internal var symJob: Job? = null
     internal var sleepJob: Job? = null
+    internal var recentRecordJob: Job? = null
+    internal val recentWatchedAtMap = HashMap<String, Long>()
     internal var lastBackMs = 0L
     internal var pendingAdvanceAfterLoad = false
     internal var autoHealTriggered = false
@@ -60,6 +63,7 @@ class FeedViewModel(
             onFirstFrame = { item ->
                 autoHealTriggered = false
                 scope.launch(Dispatchers.IO) { dedupEngine.markWatched(item.awemeId, preferences.settings.value.activeChannel) }
+                scheduleRecentRecord(item)
                 val st = preferences.settings.value
                 if (st.preloadEnabled) {
                     scope.launch {
@@ -166,23 +170,48 @@ class FeedViewModel(
         if (p in s.items.indices) playAt(p, s.items[p]) else showToast("已经是第一条视频")
     }
 
-    private val videoPosMemory = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
+    internal val videoPosMemory = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 30
+    }
+
+    internal fun scheduleRecentRecord(item: ShortVideoItem) {
+        recentRecordJob?.cancel()
+        if (item.awemeId.isBlank()) return
+        recentRecordJob = scope.launch(Dispatchers.IO) {
+            delay(1_500L)
+            if (_screenState.value.currentItem?.awemeId != item.awemeId) return@launch
+            val now = System.currentTimeMillis()
+            val posMs = videoPosMemory[item.awemeId] ?: 0L
+            runCatching {
+                recentWatchedDao.upsert(com.poixtig.pulso.data.db.RecentWatchedEntity.fromDomain(item, now, posMs))
+                recentWatchedDao.trimToLimit(100)
+                recentWatchedAtMap[item.awemeId] = now
+            }
+        }
     }
 
     internal fun saveOutgoingPosition() {
         val outgoing = _screenState.value.currentItem ?: return
         val pos = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
         val dur = playerHost.exoPlayer.duration.coerceAtLeast(0L)
-        if (pos > 1_500L && (dur <= 0L || pos < dur - 3_000L)) {
+        val persistPos = if (pos > 1_500L && (dur <= 0L || pos < dur - 3_000L)) {
             videoPosMemory[outgoing.awemeId] = pos
-        } else if (dur > 0L && pos >= dur - 3_000L) {
-            videoPosMemory.remove(outgoing.awemeId)
+            pos
+        } else {
+            if (dur > 0L && pos >= dur - 3_000L) videoPosMemory.remove(outgoing.awemeId)
+            0L
+        }
+        if (pos > 1_500L) {
+            val now = System.currentTimeMillis()
+            scope.launch(Dispatchers.IO) {
+                runCatching { recentWatchedDao.updatePlayPosition(outgoing.awemeId, persistPos, now) }
+            }
         }
     }
 
     internal fun playAt(index: Int, item: ShortVideoItem) {
         if (_screenState.value.currentItem?.awemeId != item.awemeId) saveOutgoingPosition()
+        recentRecordJob?.cancel()
         hudJob?.cancel()
         pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel(); playerHost.setScrubbingMode(false)
         val stNow = _screenState.value
@@ -191,6 +220,7 @@ class FeedViewModel(
         _screenState.value = stNow.copy(items = trimmedItems, currentIndex = trimmedIdx, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false, autoplayCancelledForCurrent = false)
         val resumeMs = videoPosMemory[item.awemeId] ?: 0L
         playerHost.playItem(item, startPositionMs = resumeMs)
+        if (item.isImagePost) scheduleRecentRecord(item)
         if (resumeMs > 1_500L) showToast("已从 ${formatMs(resumeMs)} 续播")
         if (preferences.settings.value.preloadEnabled) {
             val list = _screenState.value.items
@@ -265,8 +295,9 @@ class FeedViewModel(
         val tapSec = when {
             durSec <= 60f -> 3f
             durSec <= 300f -> 5f
-            durSec <= 1200f -> 10f
-            else -> 15f
+            durSec <= 900f -> 10f
+            durSec <= 2400f -> 15f
+            else -> 30f
         }
         val tapMs = (tapSec * 1000f).toLong()
         val maxTargetMs = (rawDurMs - 1_000L).coerceAtLeast(0L)
@@ -293,14 +324,14 @@ class FeedViewModel(
         val durSec = (rawDurMs / 1000f).coerceAtLeast(5f)
         val maxTargetMs = (rawDurMs - 1_000L).coerceAtLeast(0L)
         val (minRate, maxRate) = when {
-            durSec <= 30f -> 3.0f to 6.0f
-            durSec <= 120f -> 4.0f to 12.0f
-            durSec <= 600f -> 5.0f to 24.0f
-            durSec <= 1800f -> 8.0f to 45.0f
-            else -> 10.0f to 75.0f
+            durSec <= 60f -> 4.0f to 12.0f
+            durSec <= 180f -> 6.0f to 22.0f
+            durSec <= 600f -> 10.0f to (durSec / 8f).coerceIn(30.0f, 75.0f)
+            durSec <= 1800f -> 15.0f to (durSec / 9f).coerceIn(75.0f, 200.0f)
+            else -> 25.0f to (durSec / 10f).coerceIn(200.0f, 480.0f)
         }
-        val ramp = (heldMs / 3000f).coerceIn(0f, 1f)
-        val eased = ramp * ramp
+        val ramp = (heldMs / 2200f).coerceIn(0f, 1f)
+        val eased = Math.pow(ramp.toDouble(), 1.6).toFloat()
         val rateSecPerSec = minRate + (maxRate - minRate) * eased
         // Tick interval is 50ms
         val stepMs = (rateSecPerSec * 50f).toLong().coerceAtLeast(100L)

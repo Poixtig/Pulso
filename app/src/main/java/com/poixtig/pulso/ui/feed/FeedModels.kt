@@ -15,7 +15,7 @@ object AmbientColorExtractor {
     fun sideTintFor(key: String): Color = if (key.isBlank()) tints[0] else tints[abs(key.hashCode()) % tints.size]
 }
 
-enum class PlayContext(val key: String) { FEED("feed"), AUTHOR("author"), MIX("mix"), SEARCH("search"), JINGXUAN("jingxuan") }
+enum class PlayContext(val key: String) { FEED("feed"), AUTHOR("author"), MIX("mix"), SEARCH("search"), JINGXUAN("jingxuan"), RECENT("recent") }
 
 data class FeedScreenState(
     val items: List<ShortVideoItem> = emptyList(),
@@ -59,6 +59,7 @@ data class FeedScreenState(
     val exploreTitle: String? = null,
     val exploreAuthorProfile: com.poixtig.pulso.data.api.AuthorProfileInfo? = null,
     val exploreIsMix: Boolean = false,
+    val exploreIsRecent: Boolean = false,
     val exploreItems: List<ShortVideoItem> = emptyList(),
     val isLoadingExplore: Boolean = false,
     val isLoadingMoreExplore: Boolean = false,

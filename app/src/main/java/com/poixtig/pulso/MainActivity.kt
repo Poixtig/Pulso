@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
                 override fun getSnapshot(): DlnaPlaybackSnapshot = vm.getDlnaSnapshot()
             }
         )
-        vm = FeedViewModel(app.dedupEngine, app.singlePlayerHost, app.preferences, lanServer, dlnaReceiver, lifecycleScope) { finish() }
+        vm = FeedViewModel(app.dedupEngine, app.recentWatchedDao, app.singlePlayerHost, app.preferences, lanServer, dlnaReceiver, lifecycleScope) { finish() }
         feedViewModel = vm
         setContent {
             val appSettings by app.preferences.settings.collectAsState()

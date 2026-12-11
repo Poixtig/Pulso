@@ -148,6 +148,8 @@ internal object DouyinDanmakuAndCommentParser {
         var imgThumb = ""
         var imgFull = ""
         var stickerUrl = ""
+        var replyToUserName = ""
+        var replyToReplyId = ""
         r.beginObject()
         while (r.hasNext()) {
             when (r.nextName()) {
@@ -156,6 +158,8 @@ internal object DouyinDanmakuAndCommentParser {
                 "digg_count" -> digg = nextLongSafe(r, 0L)
                 "create_time" -> createTime = nextLongSafe(r, 0L)
                 "ip_label" -> ipLabel = nextStringSafe(r).trim()
+                "reply_to_username" -> replyToUserName = nextStringSafe(r).trim()
+                "reply_to_reply_id" -> replyToReplyId = nextStringSafe(r).trim()
                 "is_author_digged" -> isAuthorDigged = nextBoolOrIntSafe(r)
                 "stick_position" -> if (nextIntSafe(r, 0) > 0) isTop = true
                 "reply_comment_total" -> replyTotal = nextIntSafe(r, 0)
@@ -217,7 +221,8 @@ internal object DouyinDanmakuAndCommentParser {
         if (imgThumb.isBlank() && imgFull.isNotBlank()) imgThumb = imgFull
         if (imgFull.isBlank() && imgThumb.isNotBlank()) imgFull = imgThumb
         if (cid.isBlank() && text.isBlank() && imgThumb.isBlank() && stickerUrl.isBlank()) return null
-        return CommentItem(cid, text, nick, avatar, digg, createTime, ipLabel, isAuthor, isAuthorDigged, isTop, replyTotal, imgThumb, imgFull, stickerUrl)
+        val effectiveReplyTo = if (replyToUserName.isNotBlank() && (replyToReplyId.isBlank() || replyToReplyId != "0")) replyToUserName else ""
+        return CommentItem(cid, text, nick, avatar, digg, createTime, ipLabel, isAuthor, isAuthorDigged, isTop, replyTotal, imgThumb, imgFull, stickerUrl, effectiveReplyTo)
     }
 
 

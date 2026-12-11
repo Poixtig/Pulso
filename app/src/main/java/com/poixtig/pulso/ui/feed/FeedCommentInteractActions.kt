@@ -125,6 +125,7 @@ fun FeedViewModel.toggleCommentReplies(app: com.poixtig.pulso.PulsoApp, comment:
         val updated = com.poixtig.pulso.ui.drawer.ReplyThreadState(
             replies = page.comments,
             pageOffsets = if (page.comments.isNotEmpty()) listOf(0) else emptyList(),
+            pageCache = if (page.comments.isNotEmpty()) mapOf(1 to page.comments) else emptyMap(),
             expanded = true,
             isLoading = false,
             nextCursor = page.nextCursor,
@@ -151,12 +152,53 @@ fun FeedViewModel.loadMoreCommentReplies(app: com.poixtig.pulso.PulsoApp, commen
         } else {
             curThread.pageOffsets
         }
+        val nextPageNum = (curThread.pageCache.keys.maxOrNull() ?: 1) + 1
+        val newCache = if (added.isNotEmpty()) curThread.pageCache + (nextPageNum to added) else curThread.pageCache
         val updated = curThread.copy(
             replies = merged,
             pageOffsets = newOffsets,
+            pageCache = newCache,
             isLoading = false,
             nextCursor = page.nextCursor,
             hasMore = page.hasMore && added.isNotEmpty()
+        )
+        _screenState.value = _screenState.value.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated))
+    }
+}
+
+fun FeedViewModel.loadCommentReplyPage(
+    app: com.poixtig.pulso.PulsoApp,
+    comment: com.poixtig.pulso.data.api.CommentItem,
+    targetPage: Int
+) {
+    val safePage = targetPage.coerceAtLeast(1)
+    val st = _screenState.value
+    val curThread = st.commentReplyThreads[comment.cid] ?: return
+    if (curThread.isLoading) return
+    if (curThread.pageCache.containsKey(safePage)) return
+    val awemeId = commentTargetAwemeId
+    if (awemeId.isBlank()) return
+    val maxLoaded = curThread.pageCache.keys.maxOrNull() ?: 1
+    val reqCursor = if (safePage == maxLoaded + 1 && curThread.nextCursor > 0) {
+        curThread.nextCursor
+    } else {
+        (safePage - 1) * 10
+    }
+    _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to curThread.copy(isLoading = true)))
+    scope.launch(Dispatchers.IO) {
+        val page = com.poixtig.pulso.data.api.DouyinExploreApi.fetchCommentReplies(
+            app.httpClient, app.webBridge, app.sessionManager, awemeId, comment.cid, reqCursor, 10
+        )
+        if (commentTargetAwemeId != awemeId) return@launch
+        val freshList = page.comments
+        val newCache = if (freshList.isNotEmpty()) curThread.pageCache + (safePage to freshList) else curThread.pageCache
+        val newNextCursor = if (safePage >= maxLoaded && page.nextCursor > 0) page.nextCursor else curThread.nextCursor
+        val newHasMore = if (safePage >= maxLoaded) (page.hasMore && freshList.isNotEmpty()) else curThread.hasMore
+        val updated = curThread.copy(
+            pageCache = newCache,
+            isLoading = false,
+            nextCursor = newNextCursor,
+            hasMore = newHasMore
         )
         _screenState.value = _screenState.value.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated))
     }

@@ -224,8 +224,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             if (!playerState.firstFrameRendered && cur?.isImagePost != true) return@LaunchedEffect
             val descLen = cur?.desc?.trim()?.length ?: 0
             val durMs = playerState.durationMs.takeIf { it > 0L } ?: (cur?.durationMs ?: 30_000L)
-            val readMs = (2400L + descLen * 35L).coerceIn(2500L, 3800L)
-            val capMs = (durMs * 35L / 100L).coerceAtLeast(2500L)
+            val readMs = (1250L + descLen * 15L).coerceIn(1300L, 2000L)
+            val capMs = (durMs * 25L / 100L).coerceAtLeast(1200L)
             delay(minOf(readMs, capMs))
             showIntroHud = false
         }
@@ -605,6 +605,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 ChannelSquareTab("精选", selected = (settings.activeChannel == FeedChannel.FEATURED || screenState.jingxuanOpen), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FEATURED) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; jingxuanState.activeChannel = FeedChannel.FEATURED; viewModel.openJingxuanScreen() }
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0x33FFFFFF)))
                 ChannelSquareTab("搜索", selected = false, modifier = downToBarMod.focusRequester(searchBtnFocus)) { menuQuickBarVisible = false; viewModel.openSearchScreen() }
+                ChannelSquareTab("最近", selected = screenState.exploreIsRecent, modifier = downToBarMod) { menuQuickBarVisible = false; viewModel.openRecentWatched(ctx.applicationContext as com.poixtig.pulso.PulsoApp) }
             }
         }
         // Apple tvOS Frameless Bottom Scrim Control Bar
@@ -739,6 +740,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onRetry = { viewModel.openCommentDrawer(app) },
                 onToggleReplies = { c -> viewModel.toggleCommentReplies(app, c) },
                 onLoadMoreReplies = { c -> viewModel.loadMoreCommentReplies(app, c) },
+                onLoadReplyPage = { c, pg -> viewModel.loadCommentReplyPage(app, c, pg) },
                 onDismiss = { viewModel.closeCommentDrawer() }
             )
         }
@@ -808,7 +810,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             modifier = Modifier.fillMaxSize()
         ) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
-            com.poixtig.pulso.ui.drawer.PulsoExploreDrawer(title = screenState.exploreTitle ?: cachedExploreTitle, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, autoplayModeLabel = settings.autoplayMode.label, autoplayActive = settings.autoplayMode != com.poixtig.pulso.data.prefs.AutoplayMode.OFF, onCycleAutoplayMode = { viewModel.stepAutoplayMode(1) }, onSelect = { list, i -> viewModel.playFromExplore(list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { if (screenState.exploreIsMix) viewModel.openCurrentMixVideos(app) else viewModel.openCurrentAuthorVideos(app) }, onDismiss = { viewModel.dismissExploreDrawer() })
+            com.poixtig.pulso.ui.drawer.PulsoExploreDrawer(title = screenState.exploreTitle ?: cachedExploreTitle, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, isRecentMode = screenState.exploreIsRecent, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, autoplayModeLabel = settings.autoplayMode.label, autoplayActive = settings.autoplayMode != com.poixtig.pulso.data.prefs.AutoplayMode.OFF, onCycleAutoplayMode = { viewModel.stepAutoplayMode(1) }, onSelect = { list, i -> viewModel.playFromExplore(app, list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { when { screenState.exploreIsRecent -> viewModel.openRecentWatched(app); screenState.exploreIsMix -> viewModel.openCurrentMixVideos(app); else -> viewModel.openCurrentAuthorVideos(app) } }, onClearRecent = { viewModel.clearRecentWatched() }, onDismiss = { viewModel.dismissExploreDrawer() })
         }
         if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
         // SmartTube-style compact Stats-for-Nerds HUD (zero overhead when disabled)

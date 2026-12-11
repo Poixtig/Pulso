@@ -37,7 +37,8 @@ data class CommentItem(
     val replyTotal: Int = 0,
     val imageThumbUrl: String = "",
     val imageFullUrl: String = "",
-    val stickerUrl: String = ""
+    val stickerUrl: String = "",
+    val replyToUserName: String = ""
 )
 
 data class StreamRichCommentsPage(

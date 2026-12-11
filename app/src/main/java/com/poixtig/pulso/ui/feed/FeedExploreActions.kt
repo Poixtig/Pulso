@@ -18,9 +18,9 @@ fun FeedViewModel.dismissExploreDrawer() {
     authorAutoLoadJob = null
     exploreTargetId = ""
     _screenState.value = _screenState.value.copy(
-        exploreTitle = null, exploreAuthorProfile = null, exploreItems = emptyList(),
-        isLoadingExplore = false, isLoadingMoreExplore = false, isAutoLoadingExplore = false,
-        exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
+        exploreTitle = null, exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false, exploreIsRecent = false,
+        exploreItems = emptyList(), isLoadingExplore = false, isLoadingMoreExplore = false,
+        isAutoLoadingExplore = false, exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
     )
 }
 private var needSyncMainPlayerAfterSearch = false
@@ -68,7 +68,47 @@ fun FeedViewModel.exitSubFeedIfActive(): Boolean {
     showToast("已返回推荐流")
     return true
 }
-fun FeedViewModel.playFromExplore(orderedList: List<ShortVideoItem>, idx: Int) {
+fun FeedViewModel.openRecentWatched(app: com.poixtig.pulso.PulsoApp) {
+    authorAutoLoadJob?.cancel()
+    smartPrefetchJob?.cancel()
+    exploreTargetId = "__recent__"
+    exploreNextCursor = 0L
+    _screenState.value = _screenState.value.copy(
+        drawerOpen = false, isUserPaused = false, hudVisible = false, commentDrawerOpen = false,
+        exploreTitle = "最近观看", exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false, exploreIsRecent = true,
+        exploreItems = emptyList(), isLoadingExplore = true, isLoadingMoreExplore = false,
+        isAutoLoadingExplore = false, exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
+    )
+    scope.launch(Dispatchers.IO) {
+        val rows = runCatching { recentWatchedDao.getRecent(100) }.getOrDefault(emptyList())
+        rows.forEach { r ->
+            recentWatchedAtMap[r.awemeId] = r.watchedAt
+            if (r.playMs > 1_500L && !videoPosMemory.containsKey(r.awemeId)) {
+                videoPosMemory[r.awemeId] = r.playMs
+            }
+        }
+        val items = rows.map { it.toDomain() }
+        if (exploreTargetId == "__recent__" && _screenState.value.exploreTitle != null) {
+            _screenState.value = _screenState.value.copy(
+                exploreItems = items, isLoadingExplore = false, exploreHasMore = false, exploreError = null
+            )
+            PulsoDiagnostics.log("Explore", "RecentOpen count=${items.size}")
+        }
+    }
+}
+
+fun FeedViewModel.clearRecentWatched() {
+    scope.launch(Dispatchers.IO) {
+        runCatching { recentWatchedDao.clearAll() }
+        recentWatchedAtMap.clear()
+        if (_screenState.value.exploreIsRecent) {
+            _screenState.value = _screenState.value.copy(exploreItems = emptyList())
+        }
+        showToast("已清空最近观看记录")
+    }
+}
+
+fun FeedViewModel.playFromExplore(app: com.poixtig.pulso.PulsoApp, orderedList: List<ShortVideoItem>, idx: Int) {
     authorAutoLoadJob?.cancel()
     authorAutoLoadJob = null
     val s = _screenState.value
@@ -86,15 +126,50 @@ fun FeedViewModel.playFromExplore(orderedList: List<ShortVideoItem>, idx: Int) {
         savedMainIndex = s.currentIndex
     }
     val label = s.exploreTitle
-    val ctx = if (s.exploreIsMix) PlayContext.MIX else PlayContext.AUTHOR
+    val ctx = when {
+        s.exploreIsRecent -> PlayContext.RECENT
+        s.exploreIsMix -> PlayContext.MIX
+        else -> PlayContext.AUTHOR
+    }
     PulsoDiagnostics.log("Player", "Enter subfeed play_context=${ctx.key} size=${list.size} idx=$idx")
     _screenState.value = s.copy(
         items = list, currentIndex = idx, drawerOpen = false,
-        exploreTitle = null, exploreAuthorProfile = null, exploreItems = emptyList(),
-        exploreHasMore = false, isLoadingMoreExplore = false, isAutoLoadingExplore = false,
-        exploreAutoLoadCapped = false, activeSubFeedTitle = label, playContext = ctx, feedError = null
+        exploreTitle = null, exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false, exploreIsRecent = false,
+        exploreItems = emptyList(), exploreHasMore = false, isLoadingMoreExplore = false,
+        isAutoLoadingExplore = false, exploreAutoLoadCapped = false,
+        activeSubFeedTitle = label, playContext = ctx, feedError = null
     )
-    playAt(idx, target)
+    val watchedAt = recentWatchedAtMap[target.awemeId] ?: 0L
+    val needFreshUrl = (ctx == PlayContext.RECENT) && (
+        target.videoUrl.isBlank() || (watchedAt > 0L && (System.currentTimeMillis() - watchedAt) > 30L * 60_000L)
+    )
+    if (needFreshUrl) {
+        showToast("正在刷新播放地址...")
+        scope.launch(Dispatchers.IO) {
+            val pref = preferences.settings.value
+            val fresh = runCatching {
+                com.poixtig.pulso.data.api.DouyinExploreApi.fetchSingleVideoDetail(
+                    app.httpClient, app.webBridge, app.sessionManager, target.awemeId, pref.qualityPref, pref.codecPref
+                )
+            }.getOrNull()
+            val curSt = _screenState.value
+            if (curSt.playContext != PlayContext.RECENT || curSt.items.getOrNull(curSt.currentIndex)?.awemeId != target.awemeId) return@launch
+            if (fresh != null && fresh.videoUrl.isNotBlank()) {
+                val now = System.currentTimeMillis()
+                val updatedList = curSt.items.toMutableList().also { if (curSt.currentIndex in it.indices) it[curSt.currentIndex] = fresh }
+                _screenState.value = curSt.copy(items = updatedList)
+                recentWatchedAtMap[fresh.awemeId] = now
+                runCatching {
+                    recentWatchedDao.upsert(com.poixtig.pulso.data.db.RecentWatchedEntity.fromDomain(fresh, now, videoPosMemory[fresh.awemeId] ?: 0L))
+                }
+                launch(Dispatchers.Main.immediate) { playAt(curSt.currentIndex, fresh) }
+            } else {
+                launch(Dispatchers.Main.immediate) { playAt(curSt.currentIndex, target) }
+            }
+        }
+    } else {
+        playAt(idx, target)
+    }
 }
 
 internal fun FeedViewModel.startAuthorAutoFullLoad(app: com.poixtig.pulso.PulsoApp, targetId: String) {
@@ -162,7 +237,7 @@ fun FeedViewModel.openCurrentAuthorVideos(app: com.poixtig.pulso.PulsoApp) {
     if (cachedList != null) exploreNextCursor = cachedList.nextCursor
     _screenState.value = _screenState.value.copy(
         drawerOpen = false, isUserPaused = false, hudVisible = false,
-        exploreTitle = "@${cur.authorName} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false,
+        exploreTitle = "@${cur.authorName} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false, exploreIsRecent = false,
         exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
         isLoadingMoreExplore = false, isAutoLoadingExplore = false,
         exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 36),
@@ -220,7 +295,7 @@ fun FeedViewModel.openCurrentMixVideos(app: com.poixtig.pulso.PulsoApp) {
     if (cachedList != null) exploreNextCursor = cachedList.nextCursor
     _screenState.value = _screenState.value.copy(
         drawerOpen = false, isUserPaused = false, hudVisible = false,
-        exploreTitle = "合集：${cur.mixName.ifBlank { "剧集列表" }}", exploreAuthorProfile = null, exploreIsMix = true,
+        exploreTitle = "合集：${cur.mixName.ifBlank { "剧集列表" }}", exploreAuthorProfile = null, exploreIsMix = true, exploreIsRecent = false,
         exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
         isLoadingMoreExplore = false, isAutoLoadingExplore = false, exploreAutoLoadCapped = false,
         exploreHasMore = cachedList?.hasMore ?: false, exploreError = null
@@ -295,7 +370,7 @@ fun FeedViewModel.openAuthorById(app: com.poixtig.pulso.PulsoApp, secUid: String
     if (cachedList != null) exploreNextCursor = cachedList.nextCursor
     _screenState.value = _screenState.value.copy(
         drawerOpen = false, isUserPaused = false, hudVisible = false, commentDrawerOpen = false,
-        exploreTitle = "@${nickname.ifBlank { "作者" }} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false,
+        exploreTitle = "@${nickname.ifBlank { "作者" }} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false, exploreIsRecent = false,
         exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
         isLoadingMoreExplore = false, isAutoLoadingExplore = false,
         exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 36),

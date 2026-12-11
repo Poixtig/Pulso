@@ -104,6 +104,7 @@ fun PulsoExploreDrawer(
     title: String,
     authorProfile: AuthorProfileInfo? = null,
     isMixMode: Boolean = false,
+    isRecentMode: Boolean = false,
     currentAwemeId: String = "",
     items: List<ShortVideoItem>,
     isLoading: Boolean,
@@ -118,6 +119,7 @@ fun PulsoExploreDrawer(
     onSelect: (List<ShortVideoItem>, Int) -> Unit,
     onLoadMore: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onClearRecent: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(enabled = true) { onDismiss() }
@@ -125,12 +127,14 @@ fun PulsoExploreDrawer(
     var mixAscending by remember(title, isMixMode) { mutableStateOf(true) }
     var authorSort by remember(title, isMixMode) { mutableStateOf(AuthorSortMode.LATEST) }
 
-    val displayItems = remember(items, isMixMode, mixAscending, authorSort) {
-        if (isMixMode) {
-            val sorted = items.sortedBy { if (it.mixCurrentEpisode > 0) it.mixCurrentEpisode else Int.MAX_VALUE }
-            if (mixAscending) sorted else sorted.reversed()
-        } else {
-            when (authorSort) {
+    val displayItems = remember(items, isMixMode, isRecentMode, mixAscending, authorSort) {
+        when {
+            isRecentMode -> items
+            isMixMode -> {
+                val sorted = items.sortedBy { if (it.mixCurrentEpisode > 0) it.mixCurrentEpisode else Int.MAX_VALUE }
+                if (mixAscending) sorted else sorted.reversed()
+            }
+            else -> when (authorSort) {
                 AuthorSortMode.LATEST -> items
                 AuthorSortMode.HOTTEST -> items.sortedByDescending { it.likeCount }
                 AuthorSortMode.OLDEST -> items.reversed()
@@ -195,7 +199,7 @@ fun PulsoExploreDrawer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (!isMixMode) {
+                    if (!isMixMode && !isRecentMode) {
                         Box(
                             modifier = Modifier.size(52.dp).clip(CircleShape)
                                 .background(Color(0xFF202532))
@@ -222,7 +226,13 @@ fun PulsoExploreDrawer(
                     Column(Modifier.weight(1f)) {
                         Text(title, color = PulsoColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(4.dp))
-                        if (!isMixMode) {
+                        if (isRecentMode) {
+                            Text(
+                                if (displayItems.isNotEmpty()) "共 ${displayItems.size} 条 · 最多保留最近 100 条 · 点击即可续播" else "停留观看 1.5 秒以上自动记录",
+                                color = PulsoColors.TextSecondary,
+                                fontSize = 13.sp
+                            )
+                        } else if (!isMixMode) {
                             val totalCnt = authorProfile?.awemeCount ?: 0
                             val loadStatus = when {
                                 isAutoLoading && totalCnt > 0 -> "共 $totalCnt 个作品 · 已加载 ${items.size}/$totalCnt..."
@@ -250,7 +260,18 @@ fun PulsoExploreDrawer(
                     }
                 }
 
-                if (isMixMode && displayItems.isNotEmpty()) {
+                if (isRecentMode && displayItems.isNotEmpty()) {
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        HeaderActionPill(
+                            label = "清空记录",
+                            selected = false,
+                            modifier = Modifier.focusRequester(sortFocusRequester)
+                        ) {
+                            onClearRecent()
+                        }
+                        Text("按菜单键跳转清空", color = PulsoColors.TextMuted, fontSize = 12.sp)
+                    }
+                } else if (isMixMode && displayItems.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         HeaderActionPill("从第 1 集开始播", selected = true) {
                             val asc = items.sortedBy { if (it.mixCurrentEpisode > 0) it.mixCurrentEpisode else Int.MAX_VALUE }
@@ -328,7 +349,15 @@ fun PulsoExploreDrawer(
                 }
             } else if (displayItems.isEmpty()) {
                 Box(Modifier.fillMaxSize().focusRequester(emptyFocus).focusable(), contentAlignment = Alignment.Center) {
-                    Text("暂无可播放视频", color = PulsoColors.TextSecondary, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (isRecentMode) "暂无最近观看记录" else "暂无可播放视频",
+                            color = PulsoColors.TextSecondary, fontSize = 17.sp, fontWeight = FontWeight.Medium
+                        )
+                        if (isRecentMode) {
+                            Text("完整观看视频 1.5 秒以上将自动保存在这里", color = PulsoColors.TextMuted, fontSize = 13.sp)
+                        }
+                    }
                 }
             } else {
                 LazyVerticalGrid(
@@ -344,7 +373,7 @@ fun PulsoExploreDrawer(
                             item = item,
                             index = idx,
                             isMixMode = isMixMode,
-                            highlightLikes = !isMixMode && authorSort == AuthorSortMode.HOTTEST,
+                            highlightLikes = !isMixMode && !isRecentMode && authorSort == AuthorSortMode.HOTTEST,
                             isCurrent = item.awemeId == currentAwemeId,
                             focusRequester = cardFocusMap.getOrPut(idx) { FocusRequester() },
                             onFocused = {

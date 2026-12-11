@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 data class ReplyThreadState(
     val replies: List<CommentItem> = emptyList(),
     val pageOffsets: List<Int> = emptyList(),
+    val pageCache: Map<Int, List<CommentItem>> = emptyMap(),
     val expanded: Boolean = false,
     val isLoading: Boolean = false,
     val nextCursor: Int = 0,
@@ -94,6 +95,7 @@ fun PulsoCommentDrawer(
     onRetry: () -> Unit,
     onToggleReplies: (CommentItem) -> Unit,
     onLoadMoreReplies: (CommentItem) -> Unit,
+    onLoadReplyPage: (CommentItem, Int) -> Unit = { c, _ -> onLoadMoreReplies(c) },
     onDismiss: () -> Unit
 ) {
     val p = LocalPulsoPalette.current
@@ -102,9 +104,13 @@ fun PulsoCommentDrawer(
     val listState = rememberLazyListState()
     val rootFocusMap = remember { mutableMapOf<String, FocusRequester>() }
     val subReplyFocusMap = remember { mutableMapOf<String, FocusRequester>() }
+    val pageTriggerFocusMap = remember { mutableMapOf<String, FocusRequester>() }
+    val pagePickerActiveFocus = remember { FocusRequester() }
     var pendingExpandParentCid by remember { mutableStateOf<String?>(null) }
     var pendingTargetPage by remember { mutableStateOf(1) }
     var pendingFocusCid by remember { mutableStateOf<String?>(null) }
+    var pendingPickerReturnCid by remember { mutableStateOf<String?>(null) }
+    var pagePickerParentCid by remember { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var previewSourceCid by remember { mutableStateOf<String?>(null) }
     var readingComment by remember { mutableStateOf<CommentItem?>(null) }
@@ -113,6 +119,11 @@ fun PulsoCommentDrawer(
     var replyPageMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     BackHandler(enabled = true) {
         when {
+            pagePickerParentCid != null -> {
+                val ret = pagePickerParentCid
+                pagePickerParentCid = null
+                pendingPickerReturnCid = ret
+            }
             readingComment != null -> {
                 readingComment = null
                 pendingFocusCid = readingReturnCid
@@ -122,6 +133,14 @@ fun PulsoCommentDrawer(
                 pendingFocusCid = previewSourceCid
             }
             else -> onDismiss()
+        }
+    }
+    LaunchedEffect(pendingPickerReturnCid, pagePickerParentCid) {
+        val cid = pendingPickerReturnCid ?: return@LaunchedEffect
+        if (pagePickerParentCid == null) {
+            delay(50)
+            runCatching { pageTriggerFocusMap[cid]?.requestFocus() }
+            pendingPickerReturnCid = null
         }
     }
 
@@ -139,17 +158,13 @@ fun PulsoCommentDrawer(
                 val th = replyThreads[c.cid]
                 out.add(PulsoCommentRow.Root(c, th, idx))
                 if (c.replyTotal > 0 && th?.expanded == true) {
-                    val offsets = if (th.pageOffsets.isNotEmpty()) th.pageOffsets else if (th.replies.isNotEmpty()) listOf(0) else emptyList()
-                    val loadedPages = offsets.size.coerceAtLeast(1)
+                    val maxCachedPage = th.pageCache.keys.maxOrNull() ?: 1
                     val estTotalPages = ((maxOf(c.replyTotal, th.replies.size) + 9) / 10).coerceAtLeast(1)
-                    val totalPages = if (th.hasMore) maxOf(estTotalPages, loadedPages + 1) else loadedPages
-                    val curPage = (replyPageMap[c.cid] ?: 1).coerceIn(1, loadedPages)
-                    if (offsets.isNotEmpty() && th.replies.isNotEmpty()) {
-                        val start = offsets[(curPage - 1).coerceIn(0, offsets.lastIndex)]
-                        val end = if (curPage < offsets.size) offsets[curPage] else th.replies.size
-                        for (si in start until end.coerceAtMost(th.replies.size)) {
-                            out.add(PulsoCommentRow.SubReply(c, th.replies[si], si))
-                        }
+                    val totalPages = maxOf(estTotalPages, maxCachedPage, if (th.hasMore) maxCachedPage + 1 else maxCachedPage)
+                    val curPage = (replyPageMap[c.cid] ?: 1).coerceIn(1, totalPages)
+                    val pageItems = th.pageCache[curPage] ?: if (curPage == 1) th.replies.take(10) else emptyList()
+                    pageItems.forEachIndexed { idxInPage, rep ->
+                        out.add(PulsoCommentRow.SubReply(c, rep, (curPage - 1) * 10 + idxInPage))
                     }
                     out.add(PulsoCommentRow.ReplyFooter(c, th, curPage, totalPages))
                 }
@@ -162,33 +177,28 @@ fun PulsoCommentDrawer(
         val parentCid = pendingExpandParentCid ?: return@LaunchedEffect
         val th = replyThreads[parentCid] ?: return@LaunchedEffect
         if (th.expanded && !th.isLoading) {
-            val offsets = if (th.pageOffsets.isNotEmpty()) th.pageOffsets else if (th.replies.isNotEmpty()) listOf(0) else emptyList()
-            if (pendingTargetPage > offsets.size && offsets.isNotEmpty()) {
-                // Requested next page yielded no new items; let ReplyFooterRow focus collapse chip instead of jumping to page 1 top
+            val targetP = pendingTargetPage.coerceAtLeast(1)
+            val targetItems = th.pageCache[targetP] ?: if (targetP == 1) th.replies.take(10) else emptyList()
+            if (targetItems.isEmpty()) {
+                if (!th.hasMore && th.pageCache.isEmpty() && th.replies.isEmpty()) pendingFocusCid = parentCid
                 pendingExpandParentCid = null
                 return@LaunchedEffect
             }
-            val targetP = pendingTargetPage.coerceIn(1, offsets.size.coerceAtLeast(1))
             if ((replyPageMap[parentCid] ?: 1) != targetP) {
                 replyPageMap = replyPageMap + (parentCid to targetP)
                 return@LaunchedEffect
             }
-            if (offsets.isNotEmpty() && th.replies.isNotEmpty()) {
-                val pageStart = offsets[(targetP - 1).coerceIn(0, offsets.lastIndex)].coerceIn(0, th.replies.lastIndex)
-                val targetReply = th.replies[pageStart]
-                val rowIdx = flatRows.indexOfFirst { it is PulsoCommentRow.SubReply && it.reply.cid == targetReply.cid }
-                if (rowIdx >= 0) {
-                    val alreadyVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == rowIdx }
-                    if (!alreadyVisible) runCatching { listState.animateScrollToItem((rowIdx - 1).coerceAtLeast(0)) }
-                    delay(50)
-                    val ok = runCatching { subReplyFocusMap[targetReply.cid]?.requestFocus() }.isSuccess && subReplyFocusMap[targetReply.cid] != null
-                    if (!ok) {
-                        delay(70)
-                        runCatching { subReplyFocusMap[targetReply.cid]?.requestFocus() }
-                    }
+            val targetReply = targetItems.first()
+            val rowIdx = flatRows.indexOfFirst { it is PulsoCommentRow.SubReply && it.reply.cid == targetReply.cid }
+            if (rowIdx >= 0) {
+                val alreadyVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == rowIdx }
+                if (!alreadyVisible) runCatching { listState.animateScrollToItem((rowIdx - 1).coerceAtLeast(0)) }
+                delay(50)
+                val ok = runCatching { subReplyFocusMap[targetReply.cid]?.requestFocus() }.isSuccess && subReplyFocusMap[targetReply.cid] != null
+                if (!ok) {
+                    delay(70)
+                    runCatching { subReplyFocusMap[targetReply.cid]?.requestFocus() }
                 }
-            } else if (!th.hasMore) {
-                pendingFocusCid = parentCid
             }
             pendingExpandParentCid = null
         }
@@ -219,6 +229,15 @@ fun PulsoCommentDrawer(
                     }
                     return@onPreviewKeyEvent false
                 }
+                if (pagePickerParentCid != null) {
+                    if (code == KeyEvent.KEYCODE_BACK) {
+                        val ret = pagePickerParentCid
+                        pagePickerParentCid = null
+                        pendingPickerReturnCid = ret
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
                 if (previewImageUrl != null) {
                     if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_MENU) {
                         previewImageUrl = null
@@ -240,7 +259,7 @@ fun PulsoCommentDrawer(
             }
             .onKeyEvent { ev ->
                 // Only dismiss on DPAD_LEFT if no child (e.g. horizontal reply pagination bar) consumed it!
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && readingComment == null && previewImageUrl == null) {
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && pagePickerParentCid == null && readingComment == null && previewImageUrl == null) {
                     onDismiss()
                     true
                 } else false
@@ -395,32 +414,37 @@ fun PulsoCommentDrawer(
                                             fadeOutSpec = tween(140),
                                             placementSpec = spring(stiffness = 460f, dampingRatio = 0.86f)
                                         ).focusRequester(subFocus),
-                                        onReadFull = { readingReturnCid = row.reply.cid; readingComment = row.reply }
+                                        onReadFull = { readingReturnCid = row.reply.cid; readingComment = row.reply },
+                                        onPreviewImage = { u -> previewSourceCid = row.reply.cid; previewImageUrl = u }
                                     )
                                 }
                                 is PulsoCommentRow.ReplyFooter -> {
-                                    val loadedPageCount = row.thread.pageOffsets.size.coerceAtLeast(1)
+                                    val triggerReq = remember(row.parent.cid) { pageTriggerFocusMap.getOrPut(row.parent.cid) { FocusRequester() } }
                                     ReplyFooterRow(
                                         thread = row.thread,
                                         currentPage = row.currentPage,
                                         totalPages = row.totalPages,
-                                        hasNextPage = row.currentPage < loadedPageCount || row.thread.hasMore,
+                                        hasNextPage = row.currentPage < row.totalPages,
+                                        pagePickerFocus = triggerReq,
+                                        onOpenPagePicker = { pagePickerParentCid = row.parent.cid },
                                         onPrevPage = {
                                             val prevP = (row.currentPage - 1).coerceAtLeast(1)
-                                            replyPageMap = replyPageMap + (row.parent.cid to prevP)
                                             pendingExpandParentCid = row.parent.cid
                                             pendingTargetPage = prevP
+                                            if (row.thread.pageCache.containsKey(prevP)) {
+                                                replyPageMap = replyPageMap + (row.parent.cid to prevP)
+                                            } else {
+                                                onLoadReplyPage(row.parent, prevP)
+                                            }
                                         },
                                         onNextPage = {
-                                            val nextP = row.currentPage + 1
-                                            if (nextP <= loadedPageCount) {
+                                            val nextP = (row.currentPage + 1).coerceAtMost(row.totalPages)
+                                            pendingExpandParentCid = row.parent.cid
+                                            pendingTargetPage = nextP
+                                            if (row.thread.pageCache.containsKey(nextP)) {
                                                 replyPageMap = replyPageMap + (row.parent.cid to nextP)
-                                                pendingExpandParentCid = row.parent.cid
-                                                pendingTargetPage = nextP
-                                            } else if (row.thread.hasMore && !row.thread.isLoading) {
-                                                pendingExpandParentCid = row.parent.cid
-                                                pendingTargetPage = nextP
-                                                onLoadMoreReplies(row.parent)
+                                            } else if (!row.thread.isLoading) {
+                                                onLoadReplyPage(row.parent, nextP)
                                             }
                                         },
                                         onCollapse = {
@@ -445,6 +469,86 @@ fun PulsoCommentDrawer(
                             item(key = "end_footer", contentType = "footer") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                                     Text("暂时没有更多了 · 共 ${comments.size} 条", color = p.textMuted, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Onda-style Frosted-Glass Sub-Reply Page Picker Modal
+        pagePickerParentCid?.let { targetCid ->
+            val parentComment = comments.firstOrNull { it.cid == targetCid }
+            val th = replyThreads[targetCid]
+            if (parentComment != null && th != null) {
+                val maxCached = th.pageCache.keys.maxOrNull() ?: 1
+                val estTotal = ((maxOf(parentComment.replyTotal, th.replies.size) + 9) / 10).coerceAtLeast(1)
+                val totalPages = maxOf(estTotal, maxCached, if (th.hasMore) maxCached + 1 else maxCached)
+                val curPage = (replyPageMap[targetCid] ?: 1).coerceIn(1, totalPages)
+                LaunchedEffect(targetCid) {
+                    delay(50)
+                    runCatching { pagePickerActiveFocus.requestFocus() }
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.42f)
+                        .padding(top = 10.dp, bottom = 10.dp, end = 10.dp)
+                        .background(Color(0x78000000), RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth(0.88f)
+                            .heightIn(max = 420.dp)
+                            .pulsoTvOsGlass(RoundedCornerShape(22.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("选择二级评论页码 (共 $totalPages 页)", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("返回取消", color = p.textMuted, fontSize = 12.sp)
+                        }
+                        var windowAnchor by remember(targetCid, curPage) { mutableIntStateOf(curPage) }
+                        val winStart = (windowAnchor - 4).coerceIn(1, (totalPages - 9).coerceAtLeast(1))
+                        val winEnd = (winStart + 9).coerceAtMost(totalPages)
+                        val pageRows = remember(winStart, winEnd) { (winStart..winEnd).chunked(5) }
+                        val jumpTo: (Int) -> Unit = { pg ->
+                            val safeP = pg.coerceIn(1, totalPages)
+                            pagePickerParentCid = null
+                            pendingExpandParentCid = targetCid
+                            pendingTargetPage = safeP
+                            if (th.pageCache.containsKey(safeP)) {
+                                replyPageMap = replyPageMap + (targetCid to safeP)
+                            } else {
+                                onLoadReplyPage(parentComment, safeP)
+                            }
+                        }
+                        if (totalPages > 10) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ReplyActionChip("首页", modifier = Modifier.weight(1f), centerText = true) { jumpTo(1) }
+                                ReplyActionChip("-5页", modifier = Modifier.weight(1f), centerText = true) { windowAnchor = (windowAnchor - 5).coerceAtLeast(1) }
+                                ReplyActionChip("+5页", modifier = Modifier.weight(1f), centerText = true) { windowAnchor = (windowAnchor + 5).coerceAtMost(totalPages) }
+                                ReplyActionChip("末页", modifier = Modifier.weight(1f), centerText = true) { jumpTo(totalPages) }
+                            }
+                        }
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pageRows.forEach { rowPages ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rowPages.forEach { pg ->
+                                        val isCur = (pg == curPage)
+                                        val isFocusTarget = isCur || (curPage !in winStart..winEnd && pg == winStart)
+                                        ReplyActionChip(
+                                            label = "$pg",
+                                            active = isCur,
+                                            centerText = true,
+                                            modifier = Modifier.weight(1f).then(if (isFocusTarget) Modifier.focusRequester(pagePickerActiveFocus) else Modifier),
+                                            onClick = { jumpTo(pg) }
+                                        )
+                                    }
+                                    repeat(5 - rowPages.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
@@ -487,7 +591,25 @@ fun PulsoCommentDrawer(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(rc.userNickname.ifBlank { "用户" }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(rc.userNickname.ifBlank { "用户" }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (rc.replyToUserName.isNotBlank()) {
+                                    Text("▸ ${rc.replyToUserName}", color = Color(0xBBFFFFFF), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            val rcMeta = buildString {
+                                val rt = formatRelativeTime(rc.createTimeSec)
+                                if (rt.isNotBlank()) append(rt)
+                                if (rc.ipLabel.isNotBlank()) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(rc.ipLabel)
+                                }
+                            }
+                            if (rcMeta.isNotBlank()) {
+                                Text(rcMeta, color = Color(0x99FFFFFF), fontSize = 12.sp)
+                            }
+                        }
                         Text("上下键滚动 · 确认/返回关闭", color = Color(0x99FFFFFF), fontSize = 12.sp)
                     }
                     Column(Modifier.weight(1f, fill = false).verticalScroll(readerScroll)) {
@@ -686,7 +808,12 @@ private fun RootCommentRow(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onReadFull: () -> Unit = {}) {
+private fun SubReplyRow(
+    reply: CommentItem,
+    modifier: Modifier = Modifier,
+    onReadFull: () -> Unit = {},
+    onPreviewImage: (String) -> Unit = {}
+) {
     val p = LocalPulsoPalette.current
     val ctx = LocalContext.current
     var focused by remember { mutableStateOf(false) }
@@ -698,6 +825,16 @@ private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onRea
     }
     val subAvatarReq = remember(reply.avatarUrl) {
         if (reply.avatarUrl.isNotBlank()) ImageRequest.Builder(ctx).data(reply.avatarUrl).size(44, 44).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build() else null
+    }
+    val subTimeIp = remember(reply.createTimeSec, reply.ipLabel) {
+        buildString {
+            val rt = formatRelativeTime(reply.createTimeSec)
+            if (rt.isNotBlank()) append(rt)
+            if (reply.ipLabel.isNotBlank()) {
+                if (isNotEmpty()) append(" · ")
+                append(reply.ipLabel)
+            }
+        }
     }
 
     Row(
@@ -716,8 +853,16 @@ private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onRea
                 .onFocusChanged { focused = it.isFocused }
                 .focusable()
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) && repText.length > 68) {
-                        onReadFull(); true
+                    if (ev.type != KeyEventType.KeyDown || ev.nativeKeyEvent.repeatCount != 0) return@onPreviewKeyEvent false
+                    val kc = ev.nativeKeyEvent.keyCode
+                    if (kc == KeyEvent.KEYCODE_MENU && reply.imageFullUrl.isNotBlank()) {
+                        onPreviewImage(reply.imageFullUrl); true
+                    } else if (kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER || kc == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        when {
+                            repText.length > 68 -> { onReadFull(); true }
+                            reply.imageFullUrl.isNotBlank() && kc != KeyEvent.KEYCODE_DPAD_RIGHT -> { onPreviewImage(reply.imageFullUrl); true }
+                            else -> false
+                        }
                     } else false
                 }
                 .graphicsLayer { scaleX = scAnim; scaleY = scAnim }
@@ -736,30 +881,70 @@ private fun SubReplyRow(reply: CommentItem, modifier: Modifier = Modifier, onRea
             } else {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(p.chipBg))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        reply.userNickname.ifBlank { "用户" },
+                        color = p.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (reply.isAuthor) CommentBadge("作者", p.chipBg, textColor = p.textPrimary)
+                    if (reply.replyToUserName.isNotBlank()) {
+                        Text("▸", color = p.textMuted, fontSize = 11.sp)
+                        Text(
+                            reply.replyToUserName,
+                            color = p.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                }
+                if (repText.isNotBlank()) {
+                    Text(repText, color = p.textPrimary, fontSize = 12.5.sp, lineHeight = 17.5.sp)
+                }
+                if (reply.stickerUrl.isNotBlank()) {
+                    val stReq = remember(reply.stickerUrl) {
+                        ImageRequest.Builder(ctx).data(reply.stickerUrl).size(160, 160).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
+                    }
+                    AsyncImage(
+                        model = stReq,
+                        contentDescription = null, contentScale = ContentScale.Fit,
+                        modifier = Modifier.padding(top = 2.dp).size(64.dp).clip(RoundedCornerShape(8.dp)).background(p.chipBg)
+                    )
+                }
+                if (reply.imageThumbUrl.isNotBlank()) {
+                    val imgReq = remember(reply.imageThumbUrl) {
+                        ImageRequest.Builder(ctx).data(reply.imageThumbUrl).size(300, 300).crossfade(false).bitmapConfig(Bitmap.Config.RGB_565).build()
+                    }
+                    AsyncImage(
+                        model = imgReq,
+                        contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.padding(top = 2.dp).size(104.dp).clip(RoundedCornerShape(8.dp))
+                            .background(p.chipBg).border(1.dp, p.border, RoundedCornerShape(8.dp))
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
-                        Text(
-                            reply.userNickname.ifBlank { "用户" },
-                            color = p.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (reply.isAuthor) CommentBadge("作者", p.chipBg, textColor = p.textPrimary)
-                    }
+                    Text(subTimeIp, color = p.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         HeartVectorIcon(color = p.textMuted, filled = false, size = 10.dp)
-                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 12.sp)
+                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 11.sp)
                     }
-
                 }
-                Text(repText, color = p.textPrimary, fontSize = 12.5.sp, lineHeight = 17.5.sp)
             }
         }
     }
@@ -772,6 +957,8 @@ private fun ReplyFooterRow(
     currentPage: Int,
     totalPages: Int,
     hasNextPage: Boolean,
+    pagePickerFocus: FocusRequester,
+    onOpenPagePicker: () -> Unit,
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
     onCollapse: () -> Unit
@@ -781,6 +968,7 @@ private fun ReplyFooterRow(
     val nextFocus = remember { FocusRequester() }
     val collapseFocus = remember { FocusRequester() }
     val hasPrev = currentPage > 1
+    val showPickerChip = totalPages >= 3
     var wasLoadingMore by remember { mutableStateOf(false) }
     LaunchedEffect(thread.isLoading, hasNextPage) {
         if (thread.isLoading) {
@@ -795,7 +983,7 @@ private fun ReplyFooterRow(
     }
     Row(
         Modifier.fillMaxWidth().padding(start = 34.dp, top = 2.dp, bottom = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (thread.isLoading) {
@@ -806,15 +994,40 @@ private fun ReplyFooterRow(
                     label = "‹ 上页",
                     modifier = Modifier.focusRequester(prevFocus),
                     leftTarget = null,
-                    rightTarget = if (hasNextPage) nextFocus else collapseFocus,
+                    rightTarget = when {
+                        showPickerChip -> pagePickerFocus
+                        hasNextPage -> nextFocus
+                        else -> collapseFocus
+                    },
                     onClick = onPrevPage
+                )
+            }
+            if (showPickerChip) {
+                ReplyActionChip(
+                    label = "$currentPage/$totalPages ▾",
+                    active = true,
+                    modifier = Modifier.focusRequester(pagePickerFocus),
+                    leftTarget = if (hasPrev) prevFocus else null,
+                    rightTarget = if (hasNextPage) nextFocus else collapseFocus,
+                    onClick = onOpenPagePicker
+                )
+            } else if (totalPages == 2) {
+                Text(
+                    "第 $currentPage/2 页",
+                    color = p.textMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
             if (hasNextPage) {
                 ReplyActionChip(
                     label = "下页 ›",
                     modifier = Modifier.focusRequester(nextFocus),
-                    leftTarget = if (hasPrev) prevFocus else null,
+                    leftTarget = when {
+                        showPickerChip -> pagePickerFocus
+                        hasPrev -> prevFocus
+                        else -> null
+                    },
                     rightTarget = collapseFocus,
                     onClick = onNextPage
                 )
@@ -824,20 +1037,13 @@ private fun ReplyFooterRow(
                 modifier = Modifier.focusRequester(collapseFocus),
                 leftTarget = when {
                     hasNextPage -> nextFocus
+                    showPickerChip -> pagePickerFocus
                     hasPrev -> prevFocus
                     else -> null
                 },
                 rightTarget = null,
                 onClick = onCollapse
             )
-            if (totalPages > 1) {
-                Text(
-                    "$currentPage/$totalPages 页",
-                    color = p.textMuted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(start = 2.dp)
-                )
-            }
         }
     }
 }
@@ -855,12 +1061,24 @@ private fun CommentBadge(text: String, bg: Color, textColor: Color = Color.White
 private fun ReplyActionChip(
     label: String,
     modifier: Modifier = Modifier,
+    active: Boolean = false,
+    centerText: Boolean = false,
     leftTarget: FocusRequester? = null,
     rightTarget: FocusRequester? = null,
     onClick: () -> Unit
 ) {
     val p = LocalPulsoPalette.current
     var f by remember { mutableStateOf(false) }
+    val bg = when {
+        f -> p.focusFill
+        active -> p.cardFocusedBg
+        else -> p.chipBg
+    }
+    val fg = when {
+        f -> p.focusText
+        active -> p.textPrimary
+        else -> p.textSecondary
+    }
     Box(
         modifier = modifier
             .onFocusChanged { f = it.isFocused }
@@ -887,10 +1105,12 @@ private fun ReplyActionChip(
                     else -> false
                 }
             }
-            .background(if (f) p.focusFill else p.chipBg, RoundedCornerShape(999.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .background(bg, RoundedCornerShape(999.dp))
+            .then(if (active && !f) Modifier.border(1.dp, p.border, RoundedCornerShape(999.dp)) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = if (centerText) Alignment.Center else Alignment.CenterStart
     ) {
-        Text(label, color = if (f) p.focusText else p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = fg, fontSize = 12.sp, fontWeight = if (f || active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
     }
 }
 

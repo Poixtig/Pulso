@@ -28,6 +28,7 @@ class PulsoApp : Application() {
     lateinit var webBridge: DouyinWebBridge private set
     lateinit var feedApi: DouyinFeedApi private set
     lateinit var dedupEngine: ThreeLayerDedupEngine private set
+    lateinit var recentWatchedDao: com.poixtig.pulso.data.db.RecentWatchedDao private set
     lateinit var singlePlayerHost: SinglePlayerHost private set
 
     override fun onCreate() {
@@ -75,6 +76,7 @@ class PulsoApp : Application() {
         webBridge = DouyinWebBridge(this)
         feedApi = DouyinFeedApi(httpClient, sessionManager, webBridge)
         val db = PulsoDatabase.getInstance(this)
+        recentWatchedDao = db.recentWatchedDao()
         dedupEngine = ThreeLayerDedupEngine(feedApi, sessionManager, db.watchedAwemeDao(), db.cachedFeedDao(), preferences)
         val mediaHttpClient = OkHttpClient.Builder()
             .connectionPool(okhttp3.ConnectionPool(6, 3, TimeUnit.MINUTES))

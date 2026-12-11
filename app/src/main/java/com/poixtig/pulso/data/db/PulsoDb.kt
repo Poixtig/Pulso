@@ -99,10 +99,70 @@ interface CachedFeedDao {
     suspend fun clearAll(): Int
 }
 
-@Database(entities = [WatchedAwemeEntity::class, CachedFeedEntity::class], version = 4, exportSchema = false)
+@Entity(tableName = "recent_watched_video", indices = [Index(value = ["watched_at"])])
+data class RecentWatchedEntity(
+    @PrimaryKey @ColumnInfo(name = "aweme_id") val awemeId: String,
+    @ColumnInfo(name = "watched_at") val watchedAt: Long,
+    @ColumnInfo(name = "play_ms") val playMs: Long = 0L,
+    @ColumnInfo(name = "desc") val desc: String,
+    @ColumnInfo(name = "author_name") val authorName: String,
+    @ColumnInfo(name = "author_id") val authorId: String,
+    @ColumnInfo(name = "author_avatar_url") val authorAvatarUrl: String = "",
+    @ColumnInfo(name = "video_url") val videoUrl: String,
+    @ColumnInfo(name = "cover_url") val coverUrl: String,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long,
+    @ColumnInfo(name = "width") val width: Int,
+    @ColumnInfo(name = "height") val height: Int,
+    @ColumnInfo(name = "codec_label") val codecLabel: String,
+    @ColumnInfo(name = "resolution_label") val resolutionLabel: String,
+    @ColumnInfo(name = "like_count") val likeCount: Long,
+    @ColumnInfo(name = "collect_count") val collectCount: Long,
+    @ColumnInfo(name = "comment_count") val commentCount: Long = 0L,
+    @ColumnInfo(name = "share_count") val shareCount: Long = 0L,
+    @ColumnInfo(name = "create_time_sec") val createTimeSec: Long = 0L,
+    @ColumnInfo(name = "live_room_id") val liveRoomId: String = ""
+) {
+    fun toDomain(): ShortVideoItem = ShortVideoItem(
+        awemeId = awemeId, desc = desc, authorName = authorName, authorId = authorId,
+        authorAvatarUrl = authorAvatarUrl, videoUrl = videoUrl, coverUrl = coverUrl,
+        durationMs = durationMs, width = width, height = height, codecLabel = codecLabel,
+        resolutionLabel = resolutionLabel, likeCount = likeCount, commentCount = commentCount,
+        collectCount = collectCount, shareCount = shareCount,
+        createTimeSec = createTimeSec, liveRoomId = liveRoomId
+    )
+    companion object {
+        fun fromDomain(item: ShortVideoItem, watchedAtMs: Long, playMs: Long = 0L) = RecentWatchedEntity(
+            awemeId = item.awemeId, watchedAt = watchedAtMs, playMs = playMs,
+            desc = item.desc, authorName = item.authorName, authorId = item.authorId,
+            authorAvatarUrl = item.authorAvatarUrl, videoUrl = item.videoUrl, coverUrl = item.coverUrl,
+            durationMs = item.durationMs, width = item.width, height = item.height,
+            codecLabel = item.codecLabel, resolutionLabel = item.resolutionLabel,
+            likeCount = item.likeCount, collectCount = item.collectCount,
+            commentCount = item.commentCount, shareCount = item.shareCount,
+            createTimeSec = item.createTimeSec, liveRoomId = item.liveRoomId
+        )
+    }
+}
+
+@Dao
+interface RecentWatchedDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: RecentWatchedEntity)
+    @Query("SELECT * FROM recent_watched_video ORDER BY watched_at DESC LIMIT :limit")
+    suspend fun getRecent(limit: Int = 100): List<RecentWatchedEntity>
+    @Query("DELETE FROM recent_watched_video WHERE aweme_id NOT IN (SELECT aweme_id FROM recent_watched_video ORDER BY watched_at DESC LIMIT :limit)")
+    suspend fun trimToLimit(limit: Int = 100)
+    @Query("UPDATE recent_watched_video SET play_ms = :playMs, watched_at = :watchedAt WHERE aweme_id = :awemeId")
+    suspend fun updatePlayPosition(awemeId: String, playMs: Long, watchedAt: Long)
+    @Query("DELETE FROM recent_watched_video")
+    suspend fun clearAll(): Int
+}
+
+@Database(entities = [WatchedAwemeEntity::class, CachedFeedEntity::class, RecentWatchedEntity::class], version = 5, exportSchema = false)
 abstract class PulsoDatabase : RoomDatabase() {
     abstract fun watchedAwemeDao(): WatchedAwemeDao
     abstract fun cachedFeedDao(): CachedFeedDao
+    abstract fun recentWatchedDao(): RecentWatchedDao
     companion object {
         @Volatile private var instance: PulsoDatabase? = null
 
@@ -128,9 +188,16 @@ abstract class PulsoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `recent_watched_video` (`aweme_id` TEXT NOT NULL, `watched_at` INTEGER NOT NULL, `play_ms` INTEGER NOT NULL DEFAULT 0, `desc` TEXT NOT NULL, `author_name` TEXT NOT NULL, `author_id` TEXT NOT NULL, `author_avatar_url` TEXT NOT NULL DEFAULT '', `video_url` TEXT NOT NULL, `cover_url` TEXT NOT NULL, `duration_ms` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `codec_label` TEXT NOT NULL, `resolution_label` TEXT NOT NULL, `like_count` INTEGER NOT NULL, `collect_count` INTEGER NOT NULL, `comment_count` INTEGER NOT NULL DEFAULT 0, `share_count` INTEGER NOT NULL DEFAULT 0, `create_time_sec` INTEGER NOT NULL DEFAULT 0, `live_room_id` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`aweme_id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recent_watched_video_watched_at` ON `recent_watched_video` (`watched_at`)")
+            }
+        }
+
         fun getInstance(context: Context): PulsoDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, PulsoDatabase::class.java, "pulso_dedup.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { instance = it }
         }
     }
