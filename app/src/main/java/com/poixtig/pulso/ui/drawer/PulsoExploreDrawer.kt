@@ -322,7 +322,7 @@ fun PulsoExploreDrawer(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(error, color = Color(0xFFF59E0B), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                        Text(error, color = Color(0xFFEBEFF5), fontSize = 17.sp, fontWeight = FontWeight.Medium)
                         Text("按确认键立即重试 · 按返回键退出", color = PulsoColors.TextMuted, fontSize = 14.sp)
                     }
                 }

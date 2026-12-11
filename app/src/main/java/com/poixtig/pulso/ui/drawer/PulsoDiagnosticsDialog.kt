@@ -51,10 +51,8 @@ import com.poixtig.pulso.ui.feed.triggerLogUploadOrQr
 import com.poixtig.pulso.ui.theme.LocalPulsoPalette
 import kotlinx.coroutines.delay
 
-private val PulsoAmberWarn = Color(0xFFF59E0B)
-
 /**
- * Unified Pulso Diagnostics Log Search & QR Export Screen (Douyin obsidian/light + electric cyan accent, zero red).
+ * Unified Pulso Diagnostics Log Search & QR Export Screen (Pure monochrome black/white/gray).
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -65,7 +63,7 @@ internal fun PulsoDiagnosticsDialog(
     onDismiss: () -> Unit
 ) {
     val p = LocalPulsoPalette.current
-    var filterMode by remember { mutableIntStateOf(0) } // 0=全部, 1=告警/错误, 2=崩溃记录
+    var filterMode by remember { mutableIntStateOf(0) } // 0=全部, 1=告警/错误, 2=播放与网络, 3=崩溃记录
     var refreshTick by remember { mutableIntStateOf(0) }
     var showExportModal by remember { mutableStateOf(false) }
 
@@ -75,7 +73,10 @@ internal fun PulsoDiagnosticsDialog(
             1 -> allLines.filter {
                 it.contains("err", true) || it.contains("fail", true) || it.contains("403") || it.contains("timeout", true) || it.contains("crash", true)
             }
-            2 -> {
+            2 -> allLines.filter {
+                it.contains("[Player]") || it.contains("[FeedApi]") || it.contains("[Api]") || it.contains("[Explore]") || it.contains("firstFrame=")
+            }
+            3 -> {
                 val c = PulsoDiagnostics.lastCrashSummary
                 if (c.isNotBlank()) listOf(c) else emptyList()
             }
@@ -108,7 +109,7 @@ internal fun PulsoDiagnosticsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Pulso 诊断日志中心", color = p.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("诊断日志中心", color = p.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "共 ${allLines.size} 条运行记录 · ${PulsoDiagnostics.computeQoeSummary(allLines)}",
                             color = p.textSecondary,
@@ -122,6 +123,7 @@ internal fun PulsoDiagnosticsDialog(
                             showExportModal = true
                         }
                         DiagPill("刷新", accent = false) { refreshTick++ }
+                        DiagPill("清空", accent = false) { PulsoDiagnostics.clearLogs(); refreshTick++ }
                         DiagPill("返回", accent = false, onClick = onDismiss)
                     }
                 }
@@ -129,7 +131,8 @@ internal fun PulsoDiagnosticsDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DiagPill("全部 (${allLines.size})", accent = filterMode == 0) { filterMode = 0 }
                     DiagPill("告警与错误", accent = filterMode == 1) { filterMode = 1 }
-                    DiagPill("崩溃记录", accent = filterMode == 2) { filterMode = 2 }
+                    DiagPill("播放与网络", accent = filterMode == 2) { filterMode = 2 }
+                    DiagPill("崩溃记录", accent = filterMode == 3) { filterMode = 3 }
                 }
 
                 Box(
@@ -141,7 +144,7 @@ internal fun PulsoDiagnosticsDialog(
                     if (filteredLines.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                if (filterMode == 2) "当前版本暂无崩溃记录" else "暂无匹配的日志记录",
+                                if (filterMode == 3) "当前版本暂无崩溃记录" else "暂无匹配的日志记录",
                                 color = p.textSecondary,
                                 fontSize = 15.sp
                             )
@@ -156,12 +159,13 @@ internal fun PulsoDiagnosticsDialog(
                                         .onFocusChanged { focused = it.isFocused }
                                         .focusable()
                                         .background(if (focused) p.cardFocusedBg else p.cardBg, RoundedCornerShape(10.dp))
-                                        .border(1.dp, if (focused) p.douyinCyan else Color.Transparent, RoundedCornerShape(10.dp))
+                                        .border(1.dp, if (focused) p.focusBorder else Color.Transparent, RoundedCornerShape(10.dp))
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
                                     Text(
-                                        text = line,
-                                        color = if (isWarn) PulsoAmberWarn else p.textPrimary,
+                                        text = if (isWarn) "[WARN] $line" else line,
+                                        color = if (isWarn) p.textPrimary else p.textSecondary,
+                                        fontWeight = if (isWarn) FontWeight.SemiBold else FontWeight.Normal,
                                         fontSize = 12.sp,
                                         fontFamily = FontFamily.Monospace,
                                         lineHeight = 17.sp,
@@ -199,7 +203,7 @@ internal fun PulsoDiagnosticsDialog(
                         Text("使用同一局域网下的手机扫码即可获取完整诊断报告", color = p.textSecondary, fontSize = 13.sp)
                         Box(
                             Modifier.size(210.dp)
-                                .background(Color.White, RoundedCornerShape(16.dp))
+                                .background(Color(0xFFE8EDF2), RoundedCornerShape(16.dp))
                                 .padding(12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -211,9 +215,9 @@ internal fun PulsoDiagnosticsDialog(
                             }
                         }
                         if (!screenState.logsUrl.isNullOrBlank()) {
-                            Text(screenState.logsUrl!!, color = p.douyinCyan, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                            Text(screenState.logsUrl!!, color = p.textPrimary, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                         } else {
-                            Text("正在生成局域网导出服务或未检测到 IPv4...", color = PulsoAmberWarn, fontSize = 12.sp)
+                            Text("正在生成局域网导出服务或未检测到 IPv4...", color = p.textSecondary, fontSize = 12.sp)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             DiagPill("重新生成", accent = false, modifier = Modifier.weight(1f)) {
@@ -243,10 +247,10 @@ private fun DiagPill(label: String, accent: Boolean, modifier: Modifier = Modifi
         else -> p.chipBg
     }
     val fg = when {
-        f && accent -> Color(0xFF10131A)
+        f && accent -> if (p.isDark) Color(0xFF10131A) else Color(0xFFF2F4F8)
         f -> p.focusText
-        accent -> p.douyinCyan
-        else -> p.textPrimary
+        accent -> p.textPrimary
+        else -> p.textSecondary
     }
     Box(
         modifier.background(bg, RoundedCornerShape(999.dp))

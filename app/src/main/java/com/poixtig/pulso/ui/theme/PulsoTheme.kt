@@ -64,30 +64,30 @@ val PulsoDouyinDarkPalette = PulsoPalette(
     border = Color(0x14FFFFFF),
     divider = Color(0x14FFFFFF),
     douyinRed = Color(0xFFFE2C55),
-    douyinCyan = Color(0xFF25F4EE),
+    douyinCyan = Color(0xFFEAECEF),
     replyBg = Color(0xFF222430)
 )
 
 val PulsoDouyinLightPalette = PulsoPalette(
     isDark = false,
-    background = Color(0xFFF6F7F9),
-    panelBg = Color(0xFAF5F6FA),
-    panelSidebar = Color(0xFFF1F2F6),
-    cardBg = Color(0xFFF4F5F8),
-    cardFocusedBg = Color(0xFFE5E8F0),
-    chipBg = Color(0xFFEBECEF),
-    selectedBg = Color(0xFFE0E3EC),
-    focusFill = Color(0xFFDCDFE9),
+    background = Color(0xFFDDE2E8),
+    panelBg = Color(0xF5E6EAF0),
+    panelSidebar = Color(0xFFD8DEE6),
+    cardBg = Color(0xFFE5E9EF),
+    cardFocusedBg = Color(0xFFD2D8E2),
+    chipBg = Color(0xFFD7DCE4),
+    selectedBg = Color(0xFFCCD2DC),
+    focusFill = Color(0xFF1F242D),
     focusBorder = Color(0xCC161823),
-    focusText = Color(0xFF161823),
+    focusText = Color(0xFFF2F4F8),
     textPrimary = Color(0xFF161823),
-    textSecondary = Color(0xFF4A4E60),
-    textMuted = Color(0xFF595D6E),
-    border = Color(0x22161823),
-    divider = Color(0x16161823),
+    textSecondary = Color(0xFF424756),
+    textMuted = Color(0xFF565B6B),
+    border = Color(0x24161823),
+    divider = Color(0x18161823),
     douyinRed = Color(0xFFFE2C55),
-    douyinCyan = Color(0xFF00B8B0),
-    replyBg = Color(0xFFECEEF3)
+    douyinCyan = Color(0xFF1F242D),
+    replyBg = Color(0xFFDCE1E8)
 )
 
 val LocalPulsoPalette = staticCompositionLocalOf { PulsoDouyinDarkPalette }
@@ -112,7 +112,7 @@ object PulsoColors {
     val ProgressTrack = Color(0x40FFFFFF)
     val ProgressFill = Color(0xFFFFFFFF)
     val CinemaRed = Color(0xFFFE2C55)
-    val DouyinCyan = Color(0xFF25F4EE)
+    val DouyinCyan = Color(0xFFEAECEF)
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)

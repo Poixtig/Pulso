@@ -21,10 +21,12 @@ import java.util.Date
 import java.util.Locale
 
 object PulsoDiagnostics {
-    private const val MAX_LINES = 300
+    private const val MAX_LINES = 500
     private const val CRASH_FILE = "last_crash.log"
     private val buffer = ArrayDeque<String>(MAX_LINES + 10)
     private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private var lastSignature: String = ""
+    private var lastRepeatCount: Int = 0
 
     @Volatile
     var lastCrashSummary: String = ""
@@ -61,17 +63,36 @@ object PulsoDiagnostics {
     }
 
     fun log(tag: String, message: String) {
-        val line = "${timeFmt.format(Date())} [$tag] ${sanitize(message)}"
+        val clean = sanitize(message)
+        val sig = "[$tag] $clean"
         synchronized(buffer) {
-            if (buffer.size >= MAX_LINES) buffer.removeFirst()
-            buffer.addLast(line)
+            val ts = timeFmt.format(Date())
+            if (sig == lastSignature && buffer.isNotEmpty()) {
+                lastRepeatCount++
+                buffer.removeLast()
+                buffer.addLast("$ts $sig (×$lastRepeatCount)")
+            } else {
+                lastSignature = sig
+                lastRepeatCount = 1
+                if (buffer.size >= MAX_LINES) buffer.removeFirst()
+                buffer.addLast("$ts $sig")
+            }
+        }
+    }
+
+    fun clearLogs() {
+        synchronized(buffer) {
+            buffer.clear()
+            lastSignature = ""
+            lastRepeatCount = 0
         }
     }
 
     fun sanitize(raw: String): String {
         return raw
-            .replace(Regex("(sessionid|sessionid_ss|passport_csrf_token|ttwid|odin_tt|cookie)=[^;\\s&\"']+", RegexOption.IGNORE_CASE), "$1=***")
+            .replace(Regex("(sessionid|sessionid_ss|passport_csrf_token|passport_auth_status|ttwid|odin_tt|msToken|s_v_web_id|cookie)=[^;\\s&\"']+", RegexOption.IGNORE_CASE), "$1=***")
             .replace(Regex("ghp_[A-Za-z0-9_]+"), "ghp_***")
+            .replace(Regex("github_pat_[A-Za-z0-9_]+"), "github_pat_***")
     }
 
     fun recentLines(): List<String> = synchronized(buffer) { buffer.toList() }
