@@ -95,18 +95,25 @@ class PulsoApp : Application() {
     fun trimImageCacheDir(imgDir: java.io.File, maxBytes: Long) {
         runCatching {
             if (!imgDir.exists()) return
-            val files = imgDir.walkTopDown()
+            val total = imgDir.walkTopDown()
                 .filter { it.isFile && !it.name.startsWith("journal") }
-                .toMutableList()
-            var total = files.sumOf { it.length() }
-            if (total <= maxBytes) return
-            val target = (maxBytes * 85L) / 100L
-            files.sortBy { it.lastModified() }
-            for (f in files) {
-                if (total <= target) break
-                val len = f.length()
-                if (runCatching { f.delete() }.getOrDefault(false)) total = (total - len).coerceAtLeast(0L)
+                .sumOf { it.length() }
+            if (total > maxBytes) {
+                coil.Coil.imageLoader(this).diskCache?.clear()
+                com.poixtig.pulso.diag.PulsoDiagnostics.log("Cache", "Cleared Coil disk cache (${total / (1024 * 1024)}MB > ${maxBytes / (1024 * 1024)}MB)")
             }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_UI_HIDDEN) {
+            runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+            com.poixtig.pulso.data.api.PulsoExploreCache.clearAll()
+            if (::singlePlayerHost.isInitialized) {
+                singlePlayerHost.prebufferManager.cancel()
+            }
+            com.poixtig.pulso.diag.PulsoDiagnostics.log("Memory", "onTrimMemory level=$level cleared memory caches")
         }
     }
 

@@ -84,6 +84,7 @@ fun PulsoSearchScreen(
     visible: Boolean = true,
     qualityPref: VideoQualityPref,
     codecPref: VideoCodecPref,
+    hoistedState: PulsoSearchState? = null,
     onSelectVideo: (List<ShortVideoItem>, Int, String) -> Unit,
     onSelectAuthor: (String, String) -> Unit,
     onDismiss: () -> Unit
@@ -93,7 +94,11 @@ fun PulsoSearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val app = remember(ctx) { ctx.applicationContext as PulsoApp }
     val scope = rememberCoroutineScope()
-    val state = remember(qualityPref, codecPref) { PulsoSearchState(ctx, app, scope, qualityPref, codecPref) }
+    val state = hoistedState ?: remember(qualityPref, codecPref) { PulsoSearchState(ctx, app, scope, qualityPref, codecPref) }
+    LaunchedEffect(qualityPref, codecPref) {
+        state.qualityPref = qualityPref
+        state.codecPref = codecPref
+    }
 
     val searchBtnFocus = remember { FocusRequester() }
     val inputBoxFocus = remember { FocusRequester() }
@@ -164,7 +169,9 @@ fun PulsoSearchScreen(
         }
     }
     LaunchedEffect(Unit) {
-        state.hotWords = DouyinSearchApi.fetchHotSearch(app.httpClient, app.sessionManager, app.webBridge)
+        if (state.hotWords.isEmpty()) {
+            state.hotWords = DouyinSearchApi.fetchHotSearch(app.httpClient, app.sessionManager, app.webBridge)
+        }
     }
 
     LaunchedEffect(visible) {

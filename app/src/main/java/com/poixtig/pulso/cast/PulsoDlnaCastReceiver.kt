@@ -131,14 +131,21 @@ class PulsoDlnaCastReceiver(
             val ss = serverSocket; serverSocket = null
             val ml = multicastLock; multicastLock = null
             boundPort = 0
-            ioPool.execute {
-                runCatching { sendSsdpNotify("ssdp:byebye") }
-                runCatching { ms?.close() }
-                runCatching { ss?.close() }
-                runCatching { if (ml?.isHeld == true) ml.release() }
-                PulsoDiagnostics.log("DLNA", "Stopped")
+            runCatching {
+                ioPool.execute {
+                    runCatching { sendSsdpNotify("ssdp:byebye") }
+                    runCatching { ms?.close() }
+                    runCatching { ss?.close() }
+                    runCatching { if (ml?.isHeld == true) ml.release() }
+                    PulsoDiagnostics.log("DLNA", "Stopped")
+                }
             }
         }
+    }
+
+    fun shutdown() {
+        stop()
+        runCatching { ioPool.shutdown() }
     }
 
     private fun runAliveAnnouncer() {

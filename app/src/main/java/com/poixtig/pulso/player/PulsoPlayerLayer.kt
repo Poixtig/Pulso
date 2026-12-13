@@ -153,7 +153,7 @@ class SinglePlayerHost(
     }
     private var activeRankedUrls: List<String> = emptyList()
     private var usedH264Fallback = false
-    private var lastLoadedUrl = ""
+    @Volatile private var lastLoadedUrl = ""
     private var onVideoEndedCb: (() -> Unit)? = null
     private var onFirstFrameCb: ((ShortVideoItem) -> Unit)? = null
               private var onHttpExpiredCb: (() -> Unit)? = null
@@ -199,7 +199,7 @@ class SinglePlayerHost(
                     return
                 }
                 val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
-                val resumePos = exoPlayer.currentPosition.coerceAtLeast(_uiState.value.positionMs).coerceAtLeast(0L)
+                val resumePos = exoPlayer.currentPosition.coerceAtLeast(_positionMs.value).coerceAtLeast(0L)
                 if (item != null && isDecodeErr && !usedH264Fallback) {
                     usedH264Fallback = true
                     val vidId = runCatching { android.net.Uri.parse(item.videoUrl).getQueryParameter("video_id") }.getOrNull().orEmpty()
@@ -255,9 +255,14 @@ class SinglePlayerHost(
                 }
             }
         })
+        startTicker()
+    }
+
+    private fun startTicker() {
+        if (ticker?.isActive == true) return
         ticker = scope.launch(Dispatchers.Main) {
             while (isActive) {
-                if (exoPlayer.isPlaying) {
+                if (isAppForeground && exoPlayer.isPlaying) {
                     val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                     _positionMs.value = pos
                     val dur = exoPlayer.duration.coerceAtLeast(0L)
@@ -268,6 +273,11 @@ class SinglePlayerHost(
                 delay(500L)
             }
         }
+    }
+
+    private fun stopTicker() {
+        ticker?.cancel()
+        ticker = null
     }
 
     fun setCallbacks(onVideoEnded: () -> Unit, onFirstFrame: (ShortVideoItem) -> Unit, onHttpExpired: () -> Unit = {}) {
@@ -440,7 +450,7 @@ class SinglePlayerHost(
         }
         val d = exoPlayer.duration.coerceAtLeast(0L); if (d <= 0L) return@onMain
         val t = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, d)
-        exoPlayer.seekTo(t); _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
+        exoPlayer.seekTo(t); _positionMs.value = t; _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
     }
     fun applySpeed(speed: Float) = onMain { exoPlayer.playbackParameters = PlaybackParameters(speed); _uiState.value = _uiState.value.copy(playbackSpeed = speed) }
     fun applyAutoAdvance(auto: Boolean) = onMain { exoPlayer.repeatMode = if (auto) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
@@ -460,6 +470,7 @@ class SinglePlayerHost(
             bgStopTimeMs = System.currentTimeMillis()
         }
         firstFrameWatchdog?.cancel()
+        stopTicker()
         isAppForeground = false
         prebufferManager.cancel()
         exoPlayer.volume = 0f
@@ -468,6 +479,7 @@ class SinglePlayerHost(
     }
     fun resumeForeground(shouldResumePlay: Boolean = true) = onMain {
         isAppForeground = true
+        startTicker()
         exoPlayer.volume = 1f
         val resumePlay = wasPlayingBeforeBg && shouldResumePlay
         wasPlayingBeforeBg = false

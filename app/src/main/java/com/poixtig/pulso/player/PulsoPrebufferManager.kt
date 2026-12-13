@@ -46,8 +46,8 @@ class FeedPrebufferManager(
         }.getOrDefault(url)
     }
     private var activeJob: Job? = null
-    private var activeWriter: CacheWriter? = null
-    private var activeKey: String? = null
+    @Volatile private var activeWriter: CacheWriter? = null
+    @Volatile private var activeKey: String? = null
     private var lastBatchKey: String? = null
     @Volatile private var userCancelled: Boolean = false
     private val cachedKeys = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
@@ -99,8 +99,14 @@ class FeedPrebufferManager(
                 }
                 val dt = System.currentTimeMillis() - t0
                 if (res.isSuccess) {
-                    if (cachedKeys.size > 60) cachedKeys.clear()
-                    cachedKeys.add(k)
+                    synchronized(cachedKeys) {
+                        cachedKeys.remove(k)
+                        cachedKeys.add(k)
+                        if (cachedKeys.size > 60) {
+                            val it = cachedKeys.iterator()
+                            if (it.hasNext()) { it.next(); it.remove() }
+                        }
+                    }
                     PulsoCdnHealthTracker.recordSuccess(u)
                     com.poixtig.pulso.diag.PulsoDiagnostics.log("Preload", "OK ${dt}ms key=${k.take(28)}")
                 } else {
@@ -112,8 +118,14 @@ class FeedPrebufferManager(
                         val is403 = (ex as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode == 403 ||
                             ex?.message?.contains("403") == true
                         if (is403) {
-                            if (expired403Keys.size > 80) expired403Keys.clear()
-                            expired403Keys.add(k)
+                            synchronized(expired403Keys) {
+                                expired403Keys.remove(k)
+                                expired403Keys.add(k)
+                                if (expired403Keys.size > 80) {
+                                    val it = expired403Keys.iterator()
+                                    if (it.hasNext()) { it.next(); it.remove() }
+                                }
+                            }
                         }
                         PulsoCdnHealthTracker.recordFailure(u)
                         com.poixtig.pulso.diag.PulsoDiagnostics.log("Preload", "FAIL ${dt}ms ${ex?.javaClass?.simpleName}: ${ex?.message?.take(80)}")

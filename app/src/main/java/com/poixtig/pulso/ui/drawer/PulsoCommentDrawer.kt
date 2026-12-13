@@ -898,7 +898,7 @@ private fun SubReplyRow(
                     )
                     if (reply.isAuthor) CommentBadge("作者", p.chipBg, textColor = p.textPrimary)
                     if (reply.replyToUserName.isNotBlank()) {
-                        Text("▸", color = p.textMuted, fontSize = 11.sp)
+                        Text("▸", color = p.textMuted, fontSize = 12.sp)
                         Text(
                             reply.replyToUserName,
                             color = p.textSecondary,
@@ -939,10 +939,10 @@ private fun SubReplyRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(subTimeIp, color = p.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subTimeIp, color = p.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         HeartVectorIcon(color = p.textMuted, filled = false, size = 10.dp)
-                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 11.sp)
+                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 12.sp)
                     }
                 }
             }

@@ -161,6 +161,7 @@ class DanmakuOverlayView(
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         textSize = 19f * scaledDensity
     }
+    private val cachedFontMetrics = Paint.FontMetrics().also { textPaint.getFontMetrics(it) }
 
     private var currentAwemeId = ""
     private var currentDurationMs = 60_000L
@@ -228,6 +229,7 @@ class DanmakuOverlayView(
             val px = this.fontSizeSp * scaledDensity
             textPaint.textSize = px
             strokePaint.textSize = px
+            textPaint.getFontMetrics(cachedFontMetrics)
             val a = (this.opacity * 255).toInt().coerceIn(60, 255)
             textPaint.alpha = a
             strokePaint.alpha = (a * 0.78f).toInt().coerceIn(45, 210)
@@ -333,7 +335,7 @@ class DanmakuOverlayView(
         val startMs = segIdx * SEGMENT_MS
         val realDur = exoPlayer.duration.takeIf { it > 0L } ?: currentDurationMs
         if (segIdx > 0 && startMs >= realDur + 2_000L) return
-        val endMs = minOf(startMs + SEGMENT_MS, maxOf(realDur, startMs + SEGMENT_MS))
+        val endMs = if (realDur > startMs) minOf(startMs + SEGMENT_MS, realDur) else startMs + SEGMENT_MS
         loadingSegments.add(segIdx)
         val targetAweme = currentAwemeId
         val job = scope.launch {
@@ -348,13 +350,17 @@ class DanmakuOverlayView(
             }
             if (targetAweme != currentAwemeId) return@launch
             loadingSegments.remove(segIdx)
-            loadedSegments.add(segIdx)
-            PulsoExploreCache.putDanmakuSeg(targetAweme, segIdx, seg)
-            if (seg.items.isNotEmpty()) {
-                rawBySegment[segIdx] = seg.items
-                rebuildTimelineAsync(currentEffectivePosMs())
-            } else if (segIdx == 0) {
-                PulsoDiagnostics.log("Danmaku", "Native seg=0 count=0 (no danmaku) aweme=${targetAweme.takeLast(6)}")
+            if (seg.statusCode == 0) {
+                loadedSegments.add(segIdx)
+                PulsoExploreCache.putDanmakuSeg(targetAweme, segIdx, seg)
+                if (seg.items.isNotEmpty()) {
+                    rawBySegment[segIdx] = seg.items
+                    rebuildTimelineAsync(currentEffectivePosMs())
+                } else if (segIdx == 0) {
+                    PulsoDiagnostics.log("Danmaku", "Native seg=0 count=0 (no danmaku) aweme=${targetAweme.takeLast(6)}")
+                }
+            } else {
+                PulsoDiagnostics.log("Danmaku", "Seg=$segIdx failed status=${seg.statusCode}, will allow retry")
             }
         }
         fetchJobs.add(job)
@@ -463,7 +469,7 @@ class DanmakuOverlayView(
                 cursorIdx = findIndexAtOrAfter(timeline, eff - 200L)
                 val targetSeg = (rawPosMs / SEGMENT_MS).toInt()
                 if (targetSeg !in loadedSegments) {
-                    DouyinExploreApi.cancelDanmakuRequests(app.danmakuHttpClient)
+                    cancelAllFetches()
                     loadingSegments.clear()
                     requestSegment(targetSeg)
                 }
@@ -622,7 +628,7 @@ class DanmakuOverlayView(
                         canvas.drawRenderNode(node)
                         canvas.restore()
                     } else {
-                        val baseline = drawY + (4f * density) - textPaint.fontMetrics.ascent
+                        val baseline = drawY + (4f * density) - cachedFontMetrics.ascent
                         canvas.drawText(d.text, drawX + 6f * density, baseline, strokePaint)
                         canvas.drawText(d.text, drawX + 6f * density, baseline, textPaint)
                     }

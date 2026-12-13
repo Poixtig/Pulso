@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.pulso.data.api.ShortVideoItem
 import com.poixtig.pulso.diag.PulsoDiagnostics
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -17,15 +18,12 @@ fun FeedViewModel.dismissExploreDrawer() {
     authorAutoLoadJob?.cancel()
     authorAutoLoadJob = null
     exploreTargetId = ""
-    _screenState.value = _screenState.value.copy(
+    _screenState.update { it.copy(
         exploreTitle = null, exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false,
         exploreItems = emptyList(), isLoadingExplore = false, isLoadingMoreExplore = false,
         isAutoLoadingExplore = false, exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
-    )
+    ) }
 }
-private var needSyncMainPlayerAfterSearch = false
-
-private var needSyncMainPlayerAfterJingxuan = false
 
 fun FeedViewModel.exitSubFeedIfActive(): Boolean {
     val wasSearch = (_screenState.value.playContext == PlayContext.SEARCH)
@@ -33,10 +31,10 @@ fun FeedViewModel.exitSubFeedIfActive(): Boolean {
     val saved = savedMainItems.takeIf { it.isNotEmpty() } ?: run {
         if (_screenState.value.activeSubFeedTitle == null && _screenState.value.playContext == PlayContext.FEED) return false
         savedMainItems = emptyList()
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             activeSubFeedTitle = null, playContext = PlayContext.FEED,
             searchScreenOpen = wasSearch, jingxuanOpen = wasJingxuan, feedError = null
-        )
+        ) }
         if (!wasSearch && !wasJingxuan) {
             loadMore(resetQueue = true)
             showToast("已返回推荐流")
@@ -48,22 +46,22 @@ fun FeedViewModel.exitSubFeedIfActive(): Boolean {
     if (wasSearch) {
         needSyncMainPlayerAfterSearch = true
         if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             items = saved, currentIndex = idx, activeSubFeedTitle = null,
             playContext = PlayContext.FEED, feedError = null, searchScreenOpen = true
-        )
+        ) }
         return true
     }
     if (wasJingxuan) {
         needSyncMainPlayerAfterJingxuan = true
         if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             items = saved, currentIndex = idx, activeSubFeedTitle = null,
             playContext = PlayContext.FEED, feedError = null, jingxuanOpen = true
-        )
+        ) }
         return true
     }
-    _screenState.value = _screenState.value.copy(items = saved, currentIndex = idx, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null)
+    _screenState.update { it.copy(items = saved, currentIndex = idx, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null) }
     saved.getOrNull(idx)?.let { playAt(idx, it) }
     showToast("已返回推荐流")
     return true
@@ -73,25 +71,23 @@ fun FeedViewModel.openRecentWatched(app: com.poixtig.pulso.PulsoApp) {
     smartPrefetchJob?.cancel()
     exploreTargetId = "__recent__"
     exploreNextCursor = 0L
-    _screenState.value = _screenState.value.copy(
+    _screenState.update { it.copy(
         drawerOpen = false, isUserPaused = false, hudVisible = false, commentDrawerOpen = false,
         exploreTitle = "最近观看", exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = true,
         exploreItems = emptyList(), isLoadingExplore = true, isLoadingMoreExplore = false,
         isAutoLoadingExplore = false, exploreAutoLoadCapped = false, exploreHasMore = false, exploreError = null
-    )
+    ) }
     scope.launch(Dispatchers.IO) {
         val rows = runCatching { recentWatchedDao.getRecent(100) }.getOrDefault(emptyList())
         rows.forEach { r ->
             recentWatchedAtMap[r.awemeId] = r.watchedAt
-            if (r.playMs > 1_500L && !videoPosMemory.containsKey(r.awemeId)) {
-                videoPosMemory[r.awemeId] = r.playMs
-            }
+            if (r.playMs > 1_500L) putVideoPosIfAbsent(r.awemeId, r.playMs)
         }
         val items = rows.map { it.toDomain() }
         if (exploreTargetId == "__recent__" && _screenState.value.exploreTitle != null) {
-            _screenState.value = _screenState.value.copy(
+            _screenState.update { it.copy(
                 exploreItems = items, isLoadingExplore = false, exploreHasMore = false, exploreError = null
-            )
+            ) }
             PulsoDiagnostics.log("Explore", "RecentOpen count=${items.size}")
         }
     }
@@ -102,7 +98,7 @@ fun FeedViewModel.clearRecentWatched() {
         runCatching { recentWatchedDao.clearAll() }
         recentWatchedAtMap.clear()
         if (_screenState.value.exploreIsRecent) {
-            _screenState.value = _screenState.value.copy(exploreItems = emptyList())
+            _screenState.update { it.copy(exploreItems = emptyList()) }
         }
         showToast("已清空最近观看记录")
     }
@@ -160,7 +156,7 @@ fun FeedViewModel.playFromExplore(app: com.poixtig.pulso.PulsoApp, orderedList: 
                 _screenState.value = curSt.copy(items = updatedList)
                 recentWatchedAtMap[fresh.awemeId] = now
                 runCatching {
-                    recentWatchedDao.upsert(com.poixtig.pulso.data.db.RecentWatchedEntity.fromDomain(fresh, now, videoPosMemory[fresh.awemeId] ?: 0L))
+                    recentWatchedDao.upsert(com.poixtig.pulso.data.db.RecentWatchedEntity.fromDomain(fresh, now, getVideoPos(fresh.awemeId)))
                 }
                 launch(Dispatchers.Main.immediate) { playAt(curSt.currentIndex, fresh) }
             } else {
@@ -194,7 +190,7 @@ internal fun FeedViewModel.startAuthorAutoFullLoad(app: com.poixtig.pulso.PulsoA
             if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
             if (page.items.isEmpty()) {
                 com.poixtig.pulso.data.api.PulsoExploreCache.putAuthorList(targetId, _screenState.value.exploreItems, exploreNextCursor, false)
-                _screenState.value = _screenState.value.copy(exploreHasMore = false)
+                _screenState.update { it.copy(exploreHasMore = false) }
                 break
             }
             exploreNextCursor = page.nextCursor
@@ -202,17 +198,17 @@ internal fun FeedViewModel.startAuthorAutoFullLoad(app: com.poixtig.pulso.PulsoA
             val fresh = page.items.filter { it.awemeId !in existingIds }
             if (fresh.isEmpty()) {
                 com.poixtig.pulso.data.api.PulsoExploreCache.putAuthorList(targetId, _screenState.value.exploreItems, exploreNextCursor, false)
-                _screenState.value = _screenState.value.copy(exploreHasMore = false)
+                _screenState.update { it.copy(exploreHasMore = false) }
                 break
             }
             val merged = _screenState.value.exploreItems + fresh
             val capped = page.hasMore && merged.size >= maxItems
             com.poixtig.pulso.data.api.PulsoExploreCache.putAuthorList(targetId, merged, exploreNextCursor, page.hasMore)
-            _screenState.value = _screenState.value.copy(
+            _screenState.update { it.copy(
                 exploreItems = merged,
                 exploreHasMore = page.hasMore,
                 exploreAutoLoadCapped = capped
-            )
+            ) }
             pages++
         }
         if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
@@ -235,14 +231,14 @@ fun FeedViewModel.openCurrentAuthorVideos(app: com.poixtig.pulso.PulsoApp) {
     val cachedList = com.poixtig.pulso.data.api.PulsoExploreCache.getAuthorList(cur.authorId)
     PulsoDiagnostics.log("Explore", "AuthorOpen author_cache_hit=${cachedList != null} full=${cachedList?.isFullyLoaded ?: false} cachedCount=${cachedList?.items?.size ?: 0} profile_hit=${cachedProf != null}")
     if (cachedList != null) exploreNextCursor = cachedList.nextCursor
-    _screenState.value = _screenState.value.copy(
+    _screenState.update { it.copy(
         drawerOpen = false, isUserPaused = false, hudVisible = false,
         exploreTitle = "@${cur.authorName} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false, exploreIsRecent = false,
         exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
         isLoadingMoreExplore = false, isAutoLoadingExplore = false,
         exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 36),
         exploreHasMore = cachedList?.hasMore ?: false, exploreError = null
-    )
+    ) }
     val targetId = cur.authorId
     val s = preferences.settings.value
     // Launch Profile & Page-0 strictly concurrently on Dispatchers.IO
@@ -252,7 +248,7 @@ fun FeedViewModel.openCurrentAuthorVideos(app: com.poixtig.pulso.PulsoApp) {
             if (prof != null) {
                 com.poixtig.pulso.data.api.PulsoExploreCache.putProfile(targetId, prof)
                 if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
-                    _screenState.value = _screenState.value.copy(exploreAuthorProfile = prof)
+                    _screenState.update { it.copy(exploreAuthorProfile = prof) }
                 }
             }
         }
@@ -270,10 +266,10 @@ fun FeedViewModel.openCurrentAuthorVideos(app: com.poixtig.pulso.PulsoApp) {
         }
         if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
             exploreNextCursor = page.nextCursor
-            _screenState.value = _screenState.value.copy(
+            _screenState.update { it.copy(
                 exploreItems = page.items, isLoadingExplore = false,
                 exploreHasMore = page.hasMore, exploreError = page.errorHint
-            )
+            ) }
             if (page.hasMore && page.items.isNotEmpty()) {
                 startAuthorAutoFullLoad(app, targetId)
             } else if (page.items.isNotEmpty()) {
@@ -293,13 +289,13 @@ fun FeedViewModel.openCurrentMixVideos(app: com.poixtig.pulso.PulsoApp) {
     val cachedList = com.poixtig.pulso.data.api.PulsoExploreCache.getMixList(cur.mixId)
     PulsoDiagnostics.log("Explore", "MixOpen mix_cache_hit=${cachedList != null} full=${cachedList?.isFullyLoaded ?: false} cachedCount=${cachedList?.items?.size ?: 0}")
     if (cachedList != null) exploreNextCursor = cachedList.nextCursor
-    _screenState.value = _screenState.value.copy(
+    _screenState.update { it.copy(
         drawerOpen = false, isUserPaused = false, hudVisible = false,
         exploreTitle = "合集：${cur.mixName.ifBlank { "剧集列表" }}", exploreAuthorProfile = null, exploreIsMix = true, exploreIsRecent = false,
         exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
         isLoadingMoreExplore = false, isAutoLoadingExplore = false, exploreAutoLoadCapped = false,
         exploreHasMore = cachedList?.hasMore ?: false, exploreError = null
-    )
+    ) }
     val targetId = cur.mixId
     if (cachedList != null) {
         if (!cachedList.isFullyLoaded && cachedList.items.size < 160) startMixAutoFullLoad(app, targetId)
@@ -313,10 +309,10 @@ fun FeedViewModel.openCurrentMixVideos(app: com.poixtig.pulso.PulsoApp) {
         }
         if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
             exploreNextCursor = page.nextCursor
-            _screenState.value = _screenState.value.copy(
+            _screenState.update { it.copy(
                 exploreItems = page.items, isLoadingExplore = false,
                 exploreHasMore = page.hasMore, exploreError = page.errorHint
-            )
+            ) }
             if (page.hasMore && page.items.isNotEmpty()) startMixAutoFullLoad(app, targetId)
         }
     }
@@ -341,18 +337,18 @@ internal fun FeedViewModel.startMixAutoFullLoad(app: com.poixtig.pulso.PulsoApp,
             if (exploreTargetId != targetId || _screenState.value.exploreTitle == null) break
             if (page.items.isEmpty()) {
                 com.poixtig.pulso.data.api.PulsoExploreCache.putMixList(targetId, _screenState.value.exploreItems, exploreNextCursor, false)
-                _screenState.value = _screenState.value.copy(exploreHasMore = false)
+                _screenState.update { it.copy(exploreHasMore = false) }
                 break
             }
             exploreNextCursor = page.nextCursor
             val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()
             val merged = _screenState.value.exploreItems + page.items.filter { it.awemeId !in existingIds }
             com.poixtig.pulso.data.api.PulsoExploreCache.putMixList(targetId, merged, exploreNextCursor, page.hasMore)
-            _screenState.value = _screenState.value.copy(exploreItems = merged, exploreHasMore = page.hasMore)
+            _screenState.update { it.copy(exploreItems = merged, exploreHasMore = page.hasMore) }
             pages++
         }
         if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
-            _screenState.value = _screenState.value.copy(isAutoLoadingExplore = false)
+            _screenState.update { it.copy(isAutoLoadingExplore = false) }
             PulsoDiagnostics.log("Explore", "MixAutoLoad done pages=$pages total=${_screenState.value.exploreItems.size}")
         }
     }
@@ -360,7 +356,7 @@ internal fun FeedViewModel.startMixAutoFullLoad(app: com.poixtig.pulso.PulsoApp,
 
 fun FeedViewModel.openAuthorById(app: com.poixtig.pulso.PulsoApp, secUid: String, nickname: String) {
     if (secUid.isBlank()) return
-    _screenState.value = _screenState.value.copy(searchScreenOpen = false)
+    _screenState.update { it.copy(searchScreenOpen = false) }
     authorAutoLoadJob?.cancel()
     smartPrefetchJob?.cancel()
     exploreTargetId = secUid
@@ -368,14 +364,14 @@ fun FeedViewModel.openAuthorById(app: com.poixtig.pulso.PulsoApp, secUid: String
     val cachedProf = com.poixtig.pulso.data.api.PulsoExploreCache.getProfile(secUid)
     val cachedList = com.poixtig.pulso.data.api.PulsoExploreCache.getAuthorList(secUid)
     if (cachedList != null) exploreNextCursor = cachedList.nextCursor
-    _screenState.value = _screenState.value.copy(
+    _screenState.update { it.copy(
         drawerOpen = false, isUserPaused = false, hudVisible = false, commentDrawerOpen = false,
         exploreTitle = "@${nickname.ifBlank { "作者" }} 的主页", exploreAuthorProfile = cachedProf, exploreIsMix = false, exploreIsRecent = false,
         exploreItems = cachedList?.items ?: emptyList(), isLoadingExplore = cachedList == null,
         isLoadingMoreExplore = false, isAutoLoadingExplore = false,
         exploreAutoLoadCapped = (cachedList != null && cachedList.hasMore && cachedList.items.size >= 36),
         exploreHasMore = cachedList?.hasMore ?: false, exploreError = null
-    )
+    ) }
     val s = preferences.settings.value
     if (cachedProf == null) {
         scope.launch(Dispatchers.IO) {
@@ -383,7 +379,7 @@ fun FeedViewModel.openAuthorById(app: com.poixtig.pulso.PulsoApp, secUid: String
             if (prof != null) {
                 com.poixtig.pulso.data.api.PulsoExploreCache.putProfile(secUid, prof)
                 if (exploreTargetId == secUid && _screenState.value.exploreTitle != null) {
-                    _screenState.value = _screenState.value.copy(exploreAuthorProfile = prof)
+                    _screenState.update { it.copy(exploreAuthorProfile = prof) }
                 }
             }
         }
@@ -397,7 +393,7 @@ fun FeedViewModel.openAuthorById(app: com.poixtig.pulso.PulsoApp, secUid: String
         if (page.items.isNotEmpty()) com.poixtig.pulso.data.api.PulsoExploreCache.putAuthorList(secUid, page.items, page.nextCursor, page.hasMore)
         if (exploreTargetId == secUid && _screenState.value.exploreTitle != null) {
             exploreNextCursor = page.nextCursor
-            _screenState.value = _screenState.value.copy(exploreItems = page.items, isLoadingExplore = false, exploreHasMore = page.hasMore, exploreError = page.errorHint)
+            _screenState.update { it.copy(exploreItems = page.items, isLoadingExplore = false, exploreHasMore = page.hasMore, exploreError = page.errorHint) }
             if (page.hasMore && page.items.isNotEmpty()) startAuthorAutoFullLoad(app, secUid)
         }
     }
@@ -406,7 +402,7 @@ fun FeedViewModel.openAuthorById(app: com.poixtig.pulso.PulsoApp, secUid: String
 
 fun FeedViewModel.openJingxuanScreen() {
     if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
-    _screenState.value = _screenState.value.copy(isUserPaused = false, hudVisible = false, drawerOpen = false, commentDrawerOpen = false, searchScreenOpen = false, jingxuanOpen = true)
+    _screenState.update { it.copy(isUserPaused = false, hudVisible = false, drawerOpen = false, commentDrawerOpen = false, searchScreenOpen = false, jingxuanOpen = true) }
 }
 
 fun FeedViewModel.closeJingxuanScreen() {
@@ -439,7 +435,7 @@ fun FeedViewModel.playFromJingxuan(list: List<ShortVideoItem>, index: Int, title
 
 fun FeedViewModel.openSearchScreen() {
     if (playerHost.uiState.value.isPlaying) playerHost.togglePlayPause()
-    _screenState.value = _screenState.value.copy(isUserPaused = false, hudVisible = false, drawerOpen = false, commentDrawerOpen = false, jingxuanOpen = false, searchScreenOpen = true)
+    _screenState.update { it.copy(isUserPaused = false, hudVisible = false, drawerOpen = false, commentDrawerOpen = false, jingxuanOpen = false, searchScreenOpen = true) }
 }
 
 fun FeedViewModel.closeSearchScreen() {
@@ -492,9 +488,9 @@ fun FeedViewModel.loadMoreExplore(app: com.poixtig.pulso.PulsoApp) {
         } else {
             com.poixtig.pulso.data.api.PulsoExploreCache.putAuthorList(targetId, merged, exploreNextCursor, page.hasMore)
         }
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             exploreItems = merged, isLoadingMoreExplore = false, exploreHasMore = page.hasMore
-        )
+        ) }
         if (page.items.isEmpty() && !page.errorHint.isNullOrBlank()) showToast(page.errorHint)
     }
 }

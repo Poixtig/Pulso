@@ -69,12 +69,12 @@ internal fun applyPinyinCandidate(currentQuery: String, candidate: String): Stri
 }
 
 @Stable
-internal class PulsoSearchState(
+class PulsoSearchState(
     private val ctx: Context,
     private val app: PulsoApp,
     private val scope: CoroutineScope,
-    private val qualityPref: VideoQualityPref,
-    private val codecPref: VideoCodecPref
+    var qualityPref: VideoQualityPref,
+    var codecPref: VideoCodecPref
 ) {
     var query by mutableStateOf("")
     var showResults by mutableStateOf(false)

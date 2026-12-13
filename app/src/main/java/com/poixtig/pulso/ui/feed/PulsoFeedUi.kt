@@ -154,8 +154,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             viewModel.scheduleCloudHistorySync(cur, app.feedApi)
         }
     }
-    val tint = remember(cur?.awemeId) { AmbientColorExtractor.sideTintFor(cur?.awemeId.orEmpty()) }
     val keyScope = rememberCoroutineScope()
+    val appForSearch = remember(ctx) { ctx.applicationContext as com.poixtig.pulso.PulsoApp }
+    val searchState = remember {
+        com.poixtig.pulso.ui.search.PulsoSearchState(
+            ctx.applicationContext, appForSearch, keyScope, settings.qualityPref, settings.codecPref
+        )
+    }
     val searchBtnFocus = remember { FocusRequester() }
     val resumeBtnFocus = remember { FocusRequester() }
     val topChannelFocus = remember { FocusRequester() }
@@ -169,7 +174,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     val keyState = remember { FeedKeyState() }
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.horizontalGradient(listOf(tint, PulsoColors.Obsidian, PulsoColors.Obsidian, tint)))
+            .background(Color(0xFF161823))
             .onPreviewKeyEvent { ev ->
                 handleFeedPreviewKeyEvent(
                     ev = ev,
@@ -230,9 +235,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             showIntroHud = false
         }
 
-        // Pure Douyin Default Dark Backdrop (#161823) — ZERO stretched cover background!
-        val bgCoverUrl = cur?.coverUrl.orEmpty()
-        Box(Modifier.fillMaxSize().background(Color(0xFF161823)))
+
 
         LaunchedEffect(cur?.awemeId, imageSlideIndex, imageSlideNonce, screenState.isUserPaused, hasModalOverlay) {
             val item = cur ?: return@LaunchedEffect
@@ -444,19 +447,10 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     }
                     if (v.mixId.isNotBlank() || v.mixName.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
-                        var mixFocused by remember { mutableStateOf(false) }
                         Row(
                             Modifier
-                                .onFocusChanged { mixFocused = it.isFocused }
-                                .focusable()
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0 && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                                        val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
-                                        viewModel.openCurrentMixVideos(app); true
-                                    } else false
-                                }
-                                .background(if (mixFocused) PulsoColors.ItemFocused else Color(0x18FFFFFF), RoundedCornerShape(8.dp))
-                                .border(1.dp, if (mixFocused) PulsoColors.BorderFocused else PulsoColors.BorderHairline, RoundedCornerShape(8.dp))
+                                .background(Color(0x18FFFFFF), RoundedCornerShape(8.dp))
+                                .border(1.dp, PulsoColors.BorderHairline, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -750,18 +744,17 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 viewModel.recoverExpiredCurrentVideo(app)
             }
         }
-        if (screenState.searchScreenOpen || screenState.playContext == PlayContext.SEARCH) {
+        if (screenState.searchScreenOpen) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
-            Box(if (screenState.searchScreenOpen) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
-                com.poixtig.pulso.ui.search.PulsoSearchScreen(
-                    visible = screenState.searchScreenOpen,
-                    qualityPref = settings.qualityPref,
-                    codecPref = settings.codecPref,
-                    onSelectVideo = { list, idx, title -> viewModel.playFromSearch(list, idx, title) },
-                    onSelectAuthor = { secUid, nick -> viewModel.openAuthorById(app, secUid, nick) },
-                    onDismiss = { viewModel.closeSearchScreen() }
-                )
-            }
+            com.poixtig.pulso.ui.search.PulsoSearchScreen(
+                visible = true,
+                qualityPref = settings.qualityPref,
+                codecPref = settings.codecPref,
+                hoistedState = searchState,
+                onSelectVideo = { list, idx, title -> viewModel.playFromSearch(list, idx, title) },
+                onSelectAuthor = { secUid, nick -> viewModel.openAuthorById(app, secUid, nick) },
+                onDismiss = { viewModel.closeSearchScreen() }
+            )
         }
         if (screenState.jingxuanOpen) {
             val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
@@ -813,34 +806,17 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
             com.poixtig.pulso.ui.drawer.PulsoExploreDrawer(title = screenState.exploreTitle ?: cachedExploreTitle, authorProfile = screenState.exploreAuthorProfile, isMixMode = screenState.exploreIsMix, isRecentMode = screenState.exploreIsRecent, currentAwemeId = cur?.awemeId.orEmpty(), items = screenState.exploreItems, isLoading = screenState.isLoadingExplore, isLoadingMore = screenState.isLoadingMoreExplore, isAutoLoading = screenState.isAutoLoadingExplore, isAutoLoadCapped = screenState.exploreAutoLoadCapped, hasMore = screenState.exploreHasMore, error = screenState.exploreError, autoplayModeLabel = settings.autoplayMode.label, autoplayActive = settings.autoplayMode != com.poixtig.pulso.data.prefs.AutoplayMode.OFF, onCycleAutoplayMode = { viewModel.stepAutoplayMode(1) }, onSelect = { list, i -> viewModel.playFromExplore(app, list, i) }, onLoadMore = { viewModel.loadMoreExplore(app) }, onRetry = { when { screenState.exploreIsRecent -> viewModel.openRecentWatched(app); screenState.exploreIsMix -> viewModel.openCurrentMixVideos(app); else -> viewModel.openCurrentAuthorVideos(app) } }, onClearRecent = { viewModel.clearRecentWatched() }, onDismiss = { viewModel.dismissExploreDrawer() })
         }
         if (screenState.infoDialogTitle != null) InfoResultDialog(screenState.infoDialogTitle!!, screenState.infoDialogBody.orEmpty()) { viewModel.dismissInfoDialog() }
-        // SmartTube-style compact Stats-for-Nerds HUD (zero overhead when disabled)
+        // SmartTube-style compact Stats-for-Nerds HUD (isolated recomposition scope, zero overhead when disabled)
         if (settings.showPlayerStats && !isPausedQuickBar && !hasModalOverlay && cur != null) {
-            var statsLine by remember { mutableStateOf("") }
-            LaunchedEffect(cur.awemeId, settings.showPlayerStats) {
-                while (true) {
-                    val bps = playerHost.sampleRealtimeSpeed()
-                    val spd = when {
-                        bps >= 1_048_576L -> "%.1f MB/s".format(bps / 1_048_576.0)
-                        bps >= 1024L -> "${bps / 1024L} KB/s"
-                        else -> "0 KB/s"
-                    }
-                    val host = playerHost.currentLoadedHost().ifBlank { "-" }
-                    val buf = "%.1fs".format(playerHost.bufferedAheadSec())
-                    statsLine = "${playerState.videoWidth}×${playerState.videoHeight} · ${cur.codecLabel} · ${settings.playbackSpeed}x\nCDN: $host\n网速: $spd · 缓冲: $buf"
-                    delay(1_000L)
-                }
-            }
-            if (statsLine.isNotBlank()) {
-                Box(
-                    Modifier.align(Alignment.TopStart)
-                        .padding(start = 24.dp, top = 74.dp)
-                        .background(Color(0xAA0B0E14), RoundedCornerShape(10.dp))
-                        .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(statsLine, color = Color(0xD8F0F1F5), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
-                }
-            }
+            ScopedPlayerStatsOverlay(
+                awemeId = cur.awemeId,
+                codecLabel = cur.codecLabel,
+                videoWidth = playerState.videoWidth,
+                videoHeight = playerState.videoHeight,
+                playbackSpeed = settings.playbackSpeed,
+                playerHost = playerHost,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 74.dp)
+            )
         }
         screenState.toastMessage?.let { msg ->
             Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color(0xF212151B), RoundedCornerShape(8.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -851,3 +827,40 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     }
 }
 
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ScopedPlayerStatsOverlay(
+    awemeId: String,
+    codecLabel: String,
+    videoWidth: Int,
+    videoHeight: Int,
+    playbackSpeed: Float,
+    playerHost: SinglePlayerHost,
+    modifier: Modifier = Modifier
+) {
+    var statsLine by remember(awemeId) { mutableStateOf("") }
+    LaunchedEffect(awemeId, videoWidth, videoHeight, playbackSpeed) {
+        while (true) {
+            val bps = playerHost.sampleRealtimeSpeed()
+            val spd = when {
+                bps >= 1_048_576L -> "%.1f MB/s".format(bps / 1_048_576.0)
+                bps >= 1024L -> "${bps / 1024L} KB/s"
+                else -> "0 KB/s"
+            }
+            val host = playerHost.currentLoadedHost().ifBlank { "-" }
+            val buf = "%.1fs".format(playerHost.bufferedAheadSec())
+            statsLine = "${videoWidth}×${videoHeight} · $codecLabel · ${playbackSpeed}x\nCDN: $host\n网速: $spd · 缓冲: $buf"
+            delay(1_000L)
+        }
+    }
+    if (statsLine.isNotBlank()) {
+        Box(
+            modifier
+                .background(Color(0xAA0B0E14), RoundedCornerShape(10.dp))
+                .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Text(statsLine, color = Color(0xD8F0F1F5), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}

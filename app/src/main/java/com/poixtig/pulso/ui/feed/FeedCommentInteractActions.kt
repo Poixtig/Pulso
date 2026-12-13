@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.pulso.data.api.ShortVideoItem
 import com.poixtig.pulso.diag.PulsoDiagnostics
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -36,7 +37,6 @@ fun FeedViewModel.scheduleSmartPrefetch(app: com.poixtig.pulso.PulsoApp, item: S
     }
 }
 
-internal var authorAutoLoadJob: Job? = null
 
 
 
@@ -47,7 +47,7 @@ fun FeedViewModel.openCommentDrawer(app: com.poixtig.pulso.PulsoApp) {
     commentJob?.cancel()
     commentTargetAwemeId = cur.awemeId
     commentNextCursor = cached?.nextCursor ?: 0
-    _screenState.value = _screenState.value.copy(
+    _screenState.update { it.copy(
         hudVisible = false, drawerOpen = false,
         commentDrawerOpen = true,
         commentTotalCount = maxOf(cur.commentCount, cached?.total ?: 0L),
@@ -57,7 +57,7 @@ fun FeedViewModel.openCommentDrawer(app: com.poixtig.pulso.PulsoApp) {
         commentHasMore = cached?.hasMore ?: false,
         commentError = null,
         commentReplyThreads = emptyMap()
-    )
+    ) }
     if (cached != null) return
     commentJob = scope.launch(Dispatchers.IO) {
         val page = com.poixtig.pulso.data.api.DouyinExploreApi.fetchRichComments(app.httpClient, app.webBridge, app.sessionManager, cur.awemeId, 0, 20)
@@ -66,13 +66,13 @@ fun FeedViewModel.openCommentDrawer(app: com.poixtig.pulso.PulsoApp) {
         }
         if (commentTargetAwemeId != cur.awemeId || !_screenState.value.commentDrawerOpen) return@launch
         commentNextCursor = page.nextCursor
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             commentTotalCount = maxOf(_screenState.value.commentTotalCount, page.total),
             commentItems = page.comments,
             isLoadingComments = false,
             commentHasMore = page.hasMore && page.comments.isNotEmpty(),
             commentError = if (page.statusCode != 0 && page.comments.isEmpty()) "评论加载失败，请重试" else null
-        )
+        ) }
     }
 }
 
@@ -88,16 +88,14 @@ fun FeedViewModel.loadMoreComments(app: com.poixtig.pulso.PulsoApp) {
         commentNextCursor = page.nextCursor
         val seen = _screenState.value.commentItems.map { it.cid }.toHashSet()
         val merged = _screenState.value.commentItems + page.comments.filter { it.cid !in seen }
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             commentItems = merged,
             isLoadingMoreComments = false,
             commentHasMore = page.hasMore && page.comments.isNotEmpty()
-        )
+        ) }
     }
 }
 
-private var lastReplyToggleMs = 0L
-private var lastReplyToggleCid = ""
 
 fun FeedViewModel.toggleCommentReplies(app: com.poixtig.pulso.PulsoApp, comment: com.poixtig.pulso.data.api.CommentItem) {
     val now = System.currentTimeMillis()
@@ -131,7 +129,7 @@ fun FeedViewModel.toggleCommentReplies(app: com.poixtig.pulso.PulsoApp, comment:
             nextCursor = page.nextCursor,
             hasMore = page.hasMore && page.comments.isNotEmpty()
         )
-        _screenState.value = _screenState.value.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated))
+        _screenState.update { it.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated)) }
     }
 }
 
@@ -162,7 +160,7 @@ fun FeedViewModel.loadMoreCommentReplies(app: com.poixtig.pulso.PulsoApp, commen
             nextCursor = page.nextCursor,
             hasMore = page.hasMore && added.isNotEmpty()
         )
-        _screenState.value = _screenState.value.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated))
+        _screenState.update { it.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated)) }
     }
 }
 
@@ -200,7 +198,7 @@ fun FeedViewModel.loadCommentReplyPage(
             nextCursor = newNextCursor,
             hasMore = newHasMore
         )
-        _screenState.value = _screenState.value.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated))
+        _screenState.update { it.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated)) }
     }
 }
 
@@ -212,7 +210,7 @@ fun FeedViewModel.syncCommentDrawerForCurrent(app: com.poixtig.pulso.PulsoApp) {
 }
 fun FeedViewModel.closeCommentDrawer() {
     commentJob?.cancel()
-    _screenState.value = _screenState.value.copy(commentDrawerOpen = false)
+    _screenState.update { it.copy(commentDrawerOpen = false) }
 }
 
 
@@ -245,7 +243,7 @@ fun FeedViewModel.recoverExpiredCurrentVideo(app: com.poixtig.pulso.PulsoApp) {
                 val newList = _screenState.value.items.toMutableList()
                 if (idx in newList.indices) {
                     newList[idx] = mergedItem
-                    _screenState.value = _screenState.value.copy(items = newList, feedError = null)
+                    _screenState.update { it.copy(items = newList, feedError = null) }
                     playerHost.playItem(mergedItem, startPositionMs = resumePos)
                 }
             }

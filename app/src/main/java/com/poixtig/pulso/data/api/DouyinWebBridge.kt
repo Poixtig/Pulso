@@ -29,14 +29,22 @@ class DouyinWebBridge(private val appContext: Context) {
     fun attachHostContainer(container: android.view.ViewGroup) {
         hostContainer = container
         webView?.let { wv ->
-            if (wv.parent == null) container.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
+            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+            container.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
+        }
+    }
+
+    fun detachHostContainer(container: android.view.ViewGroup? = null) {
+        if (container == null || hostContainer === container) {
+            webView?.let { wv -> (wv.parent as? android.view.ViewGroup)?.removeView(wv) }
+            hostContainer = null
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun ensureWarmedUp(cookieHeader: String): Boolean = withContext(Dispatchers.Main) {
-        if (consecutiveTimeouts >= 2) {
-            com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Rebuilding stalled WebView bridge after $consecutiveTimeouts timeouts")
+        if (consecutiveTimeouts >= 2 || (webView != null && !isWarmedUp && readyDeferred.isCompleted)) {
+            com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Rebuilding stalled WebView bridge (timeouts=$consecutiveTimeouts)")
             destroyInternal()
             consecutiveTimeouts = 0
         }
@@ -45,7 +53,7 @@ class DouyinWebBridge(private val appContext: Context) {
             readyDeferred = CompletableDeferred()
             syncCookies(cookieHeader)
             com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Initializing mounted 1x1 WebView signing bridge")
-            val wv = WebView(hostContainer?.context ?: appContext).apply {
+            val wv = WebView(appContext).apply {
                 alpha = 0f; isFocusable = false; isFocusableInTouchMode = false
                 settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true
                 settings.allowFileAccess = false; settings.allowContentAccess = false
@@ -87,8 +95,12 @@ class DouyinWebBridge(private val appContext: Context) {
             wv.loadUrl(DouyinEndpoints.apiUrl("/").addQueryParameter("recommend", "1").build().toString())
         }
         val ok = withTimeoutOrNull(7_500L) { readyDeferred.await() } ?: false
-        if (ok) kotlinx.coroutines.delay(450L)
-        else com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Warm-up timed out (7.5s)")
+        if (ok) {
+            kotlinx.coroutines.delay(450L)
+        } else {
+            if (!readyDeferred.isCompleted) readyDeferred.complete(false)
+            com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Warm-up timed out (7.5s)")
+        }
         ok
     }
 
@@ -134,9 +146,12 @@ class DouyinWebBridge(private val appContext: Context) {
         pending[id] = def
         val target = "${DouyinEndpoints.baseOrigin()}$path?$encodedQuery"
         val js = "(function(){try{var u=${JSONObject.quote(target)};if(typeof window.use==='function'){var fn=window.use('webSignUrl');if(typeof fn==='function'){var r=fn(u);var out=(r&&r.url)?r.url:(typeof r==='string'?r:'');window.PulsoBridge.onResult($id,out||'');return;}}window.PulsoBridge.onResult($id,'');}catch(e){window.PulsoBridge.onResult($id,'');}})();"
-        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
-        val res = withTimeoutOrNull(3_000L) { def.await() }
-        return res?.takeIf { it.contains("x-secsdk-web-signature=") }
+        return try {
+            withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+            withTimeoutOrNull(3_000L) { def.await() }?.takeIf { it.contains("x-secsdk-web-signature=") }
+        } finally {
+            pending.remove(id)
+        }
     }
 
     /** Signature-only fallback: intercepts XHR open and aborts before network so WebView NEVER transfers JSON bodies. */
@@ -146,9 +161,12 @@ class DouyinWebBridge(private val appContext: Context) {
         val def = CompletableDeferred<String>()
         pending[id] = def
         val js = "(function(){try{var orig=XMLHttpRequest.prototype.open;var cap='';var x=new XMLHttpRequest();x.open=function(m,u){cap=String(u||'');return orig.apply(this,arguments);};x.open('GET',${JSONObject.quote(relativeUrl)},true);var oSend=x.send;try{x.abort();}catch(_){}var m=cap.match(/[?&]a_bogus=([^&]+)/);window.PulsoBridge.onResult($id,m?decodeURIComponent(m[1]):'');}catch(e){window.PulsoBridge.onResult($id,'');}})();"
-        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
-        val res = withTimeoutOrNull(3_000L) { def.await() }
-        return res?.takeIf { it.length >= 24 }
+        return try {
+            withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+            withTimeoutOrNull(3_000L) { def.await() }?.takeIf { it.length >= 24 }
+        } finally {
+            pending.remove(id)
+        }
     }
 
     fun isReady(): Boolean = isWarmedUp && webView != null
@@ -160,8 +178,12 @@ class DouyinWebBridge(private val appContext: Context) {
         val def = CompletableDeferred<String>()
         pending[id] = def
         val js = "(function(){try{fetch(" + JSONObject.quote(relativeUrl) + ",{method:'POST',credentials:'include',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','Accept':'application/json, text/plain, */*'},body:" + JSONObject.quote(formBody) + "}).then(function(r){return r.text().then(function(t){window.PulsoBridge.onResult(" + id + ",r.status+'|'+t.slice(0,240));});}).catch(function(e){window.PulsoBridge.onResult(" + id + ",'0|'+String(e));});}catch(e){window.PulsoBridge.onResult(" + id + ",'0|'+String(e));}})();"
-        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
-        return withTimeoutOrNull(6_000L) { def.await() }
+        return try {
+            withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+            withTimeoutOrNull(6_000L) { def.await() }
+        } finally {
+            pending.remove(id)
+        }
     }
 
     /** Lightweight POST fetch inside mounted 1x1 WebView for write-API (digg) 403 fallback. */
@@ -171,8 +193,12 @@ class DouyinWebBridge(private val appContext: Context) {
         val def = CompletableDeferred<String>()
         pending[id] = def
         val js = "(function(){try{fetch(" + JSONObject.quote(relativeUrl) + ",{method:'POST',credentials:'include',headers:{'Accept':'application/json, text/plain, */*'}}).then(function(r){return r.text().then(function(t){window.PulsoBridge.onResult(" + id + ",r.status+'|'+t.slice(0,240));});}).catch(function(e){window.PulsoBridge.onResult(" + id + ",'0|'+String(e));});}catch(e){window.PulsoBridge.onResult(" + id + ",'0|'+String(e));}})();"
-        withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
-        return withTimeoutOrNull(8_000L) { def.await() }
+        return try {
+            withContext(Dispatchers.Main) { webView?.evaluateJavascript(js, null) }
+            withTimeoutOrNull(8_000L) { def.await() }
+        } finally {
+            pending.remove(id)
+        }
     }
 
     private fun destroyInternal() {
@@ -181,8 +207,13 @@ class DouyinWebBridge(private val appContext: Context) {
         webView = null; isWarmedUp = false
     }
 
-    fun resetBridgeForAccountChange() { destroyInternal(); consecutiveTimeouts = 0 }
-    fun destroy() { destroyInternal(); hostContainer = null }
+    private fun runOnMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block()
+        else android.os.Handler(android.os.Looper.getMainLooper()).post(block)
+    }
+
+    fun resetBridgeForAccountChange() { runOnMain { destroyInternal(); consecutiveTimeouts = 0 } }
+    fun destroy() { runOnMain { destroyInternal(); hostContainer = null } }
 
     inner class JsCallback {
         @JavascriptInterface

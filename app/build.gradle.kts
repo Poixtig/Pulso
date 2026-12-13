@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
-val appVersionName = (findProperty("PULSO_VERSION_NAME") as String?) ?: "1.0.19"
-val appVersionCode = (findProperty("PULSO_VERSION_CODE") as String?)?.toIntOrNull() ?: 93
+val appVersionName = (findProperty("PULSO_VERSION_NAME") as String?) ?: "1.0.20"
+val appVersionCode = (findProperty("PULSO_VERSION_CODE") as String?)?.toIntOrNull() ?: 94
 android {
     namespace = "com.poixtig.pulso"
     compileSdk = 36

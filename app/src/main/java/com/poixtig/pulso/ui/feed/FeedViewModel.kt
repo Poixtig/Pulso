@@ -22,6 +22,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
 
 class FeedViewModel(
@@ -46,7 +48,15 @@ class FeedViewModel(
     internal var symJob: Job? = null
     internal var sleepJob: Job? = null
     internal var recentRecordJob: Job? = null
-    internal val recentWatchedAtMap = HashMap<String, Long>()
+    internal var authorAutoLoadJob: Job? = null
+    internal var needSyncMainPlayerAfterSearch: Boolean = false
+    internal var needSyncMainPlayerAfterJingxuan: Boolean = false
+    internal var lastReplyToggleMs: Long = 0L
+    internal var lastReplyToggleCid: String = ""
+    internal val recover403Attempts = ConcurrentHashMap<String, Int>()
+    @Volatile internal var recover403InFlightId: String? = null
+    internal var savedBaseSpeedBeforeTemp2x: Float = 1.0f
+    internal val recentWatchedAtMap = ConcurrentHashMap<String, Long>()
     internal var lastBackMs = 0L
     internal var pendingAdvanceAfterLoad = false
     internal var autoHealTriggered = false
@@ -70,7 +80,7 @@ class FeedViewModel(
                         delay(800L)
                         if (playerHost.bufferedAheadSec() >= 3.0f && playerHost.uiState.value.isPlaying) {
                             val curI = _screenState.value.currentIndex
-                            val nextUrls = (1..2).mapNotNull { off ->
+                            val nextUrls = (1..st.preloadCount.coerceIn(1, 2)).mapNotNull { off ->
                                 val cand = _screenState.value.items.getOrNull(curI + off)
                                 if (cand != null && !cand.isImagePost) {
                                     com.poixtig.pulso.player.PulsoCdnHealthTracker.rankUrls(listOf(cand.videoUrl) + cand.backupUrls).firstOrNull()
@@ -82,14 +92,13 @@ class FeedViewModel(
                 }
             }
         )
-        scope.launch { playerHost.uiState.collect { ps -> if (_screenState.value.seekBarActive) { if (ps.isBuffering) { seekEnteredBuffering = true } else if (seekEnteredBuffering && ps.isPlaying && (System.currentTimeMillis() - lastSeekKeyMs) >= 350L) { seekEnteredBuffering = false; seekJob?.cancel(); seekJob = scope.launch { delay(300L); val c = playerHost.uiState.value; if (!c.isBuffering && (System.currentTimeMillis() - lastSeekKeyMs) >= 350L) { _screenState.value = _screenState.value.copy(seekBarActive = false, hudVisible = false) } } } } else { seekEnteredBuffering = false } } }
-        scope.launch { dedupEngine.observeWatchedCount().collect { c -> _screenState.value = _screenState.value.copy(watchedRecordCount = c) } }
+        scope.launch { dedupEngine.observeWatchedCount().collect { c -> _screenState.update { it.copy(watchedRecordCount = c) } } }
         scope.launch(Dispatchers.IO) { delay(4_000L); dedupEngine.purgeExpiredHistory(); dedupEngine.refreshCookieHealth() }
         scope.launch {
             val ch = preferences.settings.value.activeChannel
             val cached = dedupEngine.loadColdStartCache(ch)
             if (cached.isNotEmpty()) {
-                _screenState.value = _screenState.value.copy(items = cached, currentIndex = 0)
+                _screenState.update { it.copy(items = cached, currentIndex = 0) }
                 playAt(0, cached.first())
                 delay(2_500L)
                 loadMore(resetQueue = false)
@@ -103,7 +112,7 @@ class FeedViewModel(
         if (advanceOnReady) pendingAdvanceAfterLoad = true
         if (_screenState.value.isLoadingFeed) return
         val ch = preferences.settings.value.activeChannel
-        _screenState.value = _screenState.value.copy(isLoadingFeed = true, feedError = null)
+        _screenState.update { it.copy(isLoadingFeed = true, feedError = null) }
         PulsoDiagnostics.log("Feed", "loadMore reset=$resetQueue advance=$advanceOnReady ch=${ch.key}")
         scope.launch {
             try {
@@ -116,13 +125,13 @@ class FeedViewModel(
                     pendingAdvanceAfterLoad = false
                     val reason = dedupEngine.diagnostic.value.statusMessage.ifBlank { "未拉取到新的未看视频，按确认键重试或按菜单键切换精选/更新 Cookie" }
                     PulsoDiagnostics.log("Feed", "Empty batch: $reason")
-                    _screenState.value = _screenState.value.copy(items = merged, feedError = reason)
+                    _screenState.update { it.copy(items = merged, feedError = reason) }
                 } else {
                     val curIdx = if (resetQueue) 0 else (_screenState.value.currentIndex - trimShift).coerceAtLeast(0)
                     val shouldAdvance = pendingAdvanceAfterLoad && !resetQueue && (curIdx + 1) < merged.size
                     val targetIdx = if (shouldAdvance) curIdx + 1 else curIdx
                     pendingAdvanceAfterLoad = false
-                    _screenState.value = _screenState.value.copy(items = merged, currentIndex = targetIdx, feedError = null)
+                    _screenState.update { it.copy(items = merged, currentIndex = targetIdx, feedError = null) }
                     if (resetQueue || shouldAdvance || prevItems.isEmpty()) {
                         merged.getOrNull(targetIdx)?.let { playAt(targetIdx, it) }
                         if (preferences.settings.value.preloadEnabled) {
@@ -140,13 +149,13 @@ class FeedViewModel(
             } catch (e: FeedApiError) {
                 pendingAdvanceAfterLoad = false
                 PulsoDiagnostics.log("Feed", "FeedApiError: ${e.message}")
-                _screenState.value = _screenState.value.copy(feedError = e.message ?: "接口请求受限，按确认键重试")
+                _screenState.update { it.copy(feedError = e.message ?: "接口请求受限，按确认键重试") }
             } catch (e: Exception) {
                 pendingAdvanceAfterLoad = false
                 PulsoDiagnostics.log("Feed", "Exception: ${e.message}")
-                _screenState.value = _screenState.value.copy(feedError = "加载异常：${e.message ?: "请稍后重试"}")
+                _screenState.update { it.copy(feedError = "加载异常：${e.message ?: "请稍后重试"}") }
             } finally {
-                _screenState.value = _screenState.value.copy(isLoadingFeed = false)
+                _screenState.update { it.copy(isLoadingFeed = false) }
             }
         }
     }
@@ -170,9 +179,13 @@ class FeedViewModel(
         if (p in s.items.indices) playAt(p, s.items[p]) else showToast("已经是第一条视频")
     }
 
-    internal val videoPosMemory = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
+    private val videoPosMemory = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 30
     }
+    internal fun getVideoPos(awemeId: String): Long = synchronized(videoPosMemory) { videoPosMemory[awemeId] ?: 0L }
+    internal fun putVideoPos(awemeId: String, posMs: Long) { synchronized(videoPosMemory) { videoPosMemory[awemeId] = posMs } }
+    internal fun putVideoPosIfAbsent(awemeId: String, posMs: Long) { synchronized(videoPosMemory) { if (!videoPosMemory.containsKey(awemeId)) videoPosMemory[awemeId] = posMs } }
+    internal fun removeVideoPos(awemeId: String) { synchronized(videoPosMemory) { videoPosMemory.remove(awemeId) } }
 
     internal fun scheduleRecentRecord(item: ShortVideoItem) {
         recentRecordJob?.cancel()
@@ -181,7 +194,7 @@ class FeedViewModel(
             delay(1_500L)
             if (_screenState.value.currentItem?.awemeId != item.awemeId) return@launch
             val now = System.currentTimeMillis()
-            val posMs = videoPosMemory[item.awemeId] ?: 0L
+            val posMs = getVideoPos(item.awemeId)
             runCatching {
                 recentWatchedDao.upsert(com.poixtig.pulso.data.db.RecentWatchedEntity.fromDomain(item, now, posMs))
                 recentWatchedDao.trimToLimit(100)
@@ -195,10 +208,10 @@ class FeedViewModel(
         val pos = playerHost.exoPlayer.currentPosition.coerceAtLeast(0L)
         val dur = playerHost.exoPlayer.duration.coerceAtLeast(0L)
         val persistPos = if (pos > 1_500L && (dur <= 0L || pos < dur - 3_000L)) {
-            videoPosMemory[outgoing.awemeId] = pos
+            putVideoPos(outgoing.awemeId, pos)
             pos
         } else {
-            if (dur > 0L && pos >= dur - 3_000L) videoPosMemory.remove(outgoing.awemeId)
+            if (dur > 0L && pos >= dur - 3_000L) removeVideoPos(outgoing.awemeId)
             0L
         }
         if (pos > 1_500L) {
@@ -218,19 +231,10 @@ class FeedViewModel(
         val trimmedItems = if (stNow.playContext == PlayContext.FEED && stNow.items.size > 120 && index > 80) stNow.items.drop(40) else stNow.items
         val trimmedIdx = if (trimmedItems !== stNow.items) (index - 40).coerceAtLeast(0) else index
         _screenState.value = stNow.copy(items = trimmedItems, currentIndex = trimmedIdx, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false, autoplayCancelledForCurrent = false)
-        val resumeMs = videoPosMemory[item.awemeId] ?: 0L
+        val resumeMs = getVideoPos(item.awemeId)
         playerHost.playItem(item, startPositionMs = resumeMs)
         if (item.isImagePost) scheduleRecentRecord(item)
         if (resumeMs > 1_500L) showToast("已从 ${formatMs(resumeMs)} 续播")
-        if (preferences.settings.value.preloadEnabled) {
-            val list = _screenState.value.items
-            val nextUrls = buildList {
-                list.getOrNull(trimmedIdx + 1)?.videoUrl?.let { add(it) }
-                list.getOrNull(trimmedIdx + 2)?.videoUrl?.let { add(it) }
-                list.getOrNull(trimmedIdx - 1)?.let { v -> com.poixtig.pulso.player.PulsoCdnHealthTracker.rankUrls(listOf(v.videoUrl) + v.backupUrls).firstOrNull() }?.let { add(it) }
-            }
-            playerHost.prebufferManager.prebufferQueue(nextUrls)
-        }
         revealHud()
     }
 
@@ -242,7 +246,7 @@ class FeedViewModel(
             }
             playerHost.setScrubbingMode(false)
             val playing = playerHost.togglePlayPause()
-            _screenState.value = _screenState.value.copy(isUserPaused = !playing)
+            _screenState.update { it.copy(isUserPaused = !playing) }
             return
         }
         if (_screenState.value.feedError != null || playerHost.uiState.value.isHttpStatusError) {
@@ -256,11 +260,11 @@ class FeedViewModel(
         pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel()
         hudJob?.cancel()
         if (playing) {
-            _screenState.value = _screenState.value.copy(seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false)
+            _screenState.update { it.copy(seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false) }
             showSym("play")
         } else {
             symJob?.cancel()
-            _screenState.value = _screenState.value.copy(seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = true, isUserPaused = true, centerActionSymbol = null)
+            _screenState.update { it.copy(seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = true, isUserPaused = true, centerActionSymbol = null) }
         }
     }
 
@@ -308,10 +312,10 @@ class FeedViewModel(
         val targetMs = (baseMs + if (forward) tapMs else -tapMs).coerceIn(0L, maxTargetMs)
         pendingSeekTargetMs = targetMs
         hudJob?.cancel()
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             seekBarActive = true, seekCapsuleVisible = true, seekForward = forward,
             seekSpeedLevel = 1, seekStepSec = tapSec, seekPreviewMs = targetMs, hudVisible = false
-        )
+        ) }
         playerHost.setScrubbingMode(false)
         lastSeekCommitMs = now
         playerHost.exoPlayer.seekTo(targetMs)
@@ -350,10 +354,10 @@ class FeedViewModel(
         hudJob?.cancel()
         seekCommitJob?.cancel()
         playerHost.setScrubbingMode(true)
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             seekBarActive = true, seekCapsuleVisible = true, seekForward = forward,
             seekSpeedLevel = lvl, seekStepSec = rateSecPerSec, seekPreviewMs = targetMs, hudVisible = false
-        )
+        ) }
     }
 
     /** Commit final preview position on key release and auto-hide seek HUD cleanly. */
@@ -390,10 +394,10 @@ class FeedViewModel(
             }
             if (System.currentTimeMillis() - lastSeekKeyMs >= 200L) {
                 pendingSeekTargetMs = -1L
-                _screenState.value = _screenState.value.copy(seekCapsuleVisible = false, seekPreviewMs = -1L)
+                _screenState.update { it.copy(seekCapsuleVisible = false, seekPreviewMs = -1L) }
                 delay(900L)
                 if (System.currentTimeMillis() - lastSeekKeyMs >= 900L && !_screenState.value.seekCapsuleVisible) {
-                    _screenState.value = _screenState.value.copy(seekBarActive = false, seekPreviewMs = -1L)
+                    _screenState.update { it.copy(seekBarActive = false, seekPreviewMs = -1L) }
                 }
             }
         }
@@ -401,7 +405,7 @@ class FeedViewModel(
     }
 
     fun cancelUpcomingAutoplay() {
-        _screenState.value = _screenState.value.copy(autoplayCancelledForCurrent = true)
+        _screenState.update { it.copy(autoplayCancelledForCurrent = true) }
         showToast("已取消本条自动连播")
     }
     internal fun handleVideoEnded() {
@@ -421,11 +425,11 @@ class FeedViewModel(
     }
     internal var smartPrefetchJob: Job? = null
     internal fun revealHud() {
-        _screenState.value = _screenState.value.copy(hudVisible = true); hudJob?.cancel()
-        hudJob = scope.launch { delay(3_000L); if (!_screenState.value.drawerOpen && !_screenState.value.seekBarActive) _screenState.value = _screenState.value.copy(hudVisible = false) }
+        _screenState.update { it.copy(hudVisible = true) }; hudJob?.cancel()
+        hudJob = scope.launch { delay(3_000L); if (!_screenState.value.drawerOpen && !_screenState.value.seekBarActive) _screenState.update { it.copy(hudVisible = false) } }
     }
-    fun showToast(m: String) { _screenState.value = _screenState.value.copy(toastMessage = m); toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.value = _screenState.value.copy(toastMessage = null) } }
-    internal fun showSym(s: String) { _screenState.value = _screenState.value.copy(centerActionSymbol = s); symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.value = _screenState.value.copy(centerActionSymbol = null) } }
+    fun showToast(m: String) { _screenState.update { it.copy(toastMessage = m) }; toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.update { it.copy(toastMessage = null) } } }
+    internal fun showSym(s: String) { _screenState.update { it.copy(centerActionSymbol = s) }; symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.update { it.copy(centerActionSymbol = null) } } }
     private var wasPlayingBeforeStop = false
     internal val syncedHistoryIds = java.util.Collections.synchronizedSet(HashSet<String>())
     internal var historySyncConsecutiveErrors = 0
@@ -435,9 +439,9 @@ class FeedViewModel(
     fun onStart() {
         if (preferences.settings.value.dlnaCastEnabled) {
             dlnaReceiver.start()
-            scope.launch { delay(300L); _screenState.value = _screenState.value.copy(dlnaStatusText = dlnaReceiver.statusSummary()) }
+            scope.launch { delay(300L); _screenState.update { it.copy(dlnaStatusText = dlnaReceiver.statusSummary()) } }
         } else {
-            _screenState.value = _screenState.value.copy(dlnaStatusText = "已关闭")
+            _screenState.update { it.copy(dlnaStatusText = "已关闭") }
         }
     }
     fun onResume() {
@@ -460,6 +464,14 @@ class FeedViewModel(
         if (playerHost.uiState.value.isPlaying) wasPlayingBeforeStop = true
         playerHost.setScrubbingMode(false)
         playerHost.pauseForBackground()
+        lanCookieServer.stop()
+        dlnaReceiver.stop()
+    }
+    fun onDestroy() {
+        hudJob?.cancel(); seekJob?.cancel(); seekCommitJob?.cancel(); toastJob?.cancel()
+        symJob?.cancel(); sleepJob?.cancel(); recentRecordJob?.cancel()
+        authorAutoLoadJob?.cancel(); exploreJob?.cancel(); exploreAutoLoadJob?.cancel()
+        commentJob?.cancel(); historySyncJob?.cancel(); smartPrefetchJob?.cancel(); autoplayJob?.cancel()
         lanCookieServer.stop()
         dlnaReceiver.stop()
     }

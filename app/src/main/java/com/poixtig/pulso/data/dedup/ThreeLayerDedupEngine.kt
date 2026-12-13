@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class ThreeLayerDedupEngine(
@@ -26,8 +28,8 @@ class ThreeLayerDedupEngine(
     private val cachedFeedDao: CachedFeedDao,
     private val preferences: PulsoPreferences
 ) {
-    private val sessionSeenIds = LinkedHashSet<String>()
-    private val refreshIndexByChannel = mutableMapOf<FeedChannel, Int>()
+    private val sessionSeenIds = ConcurrentHashMap.newKeySet<String>()
+    private val refreshIndexByChannel = ConcurrentHashMap<FeedChannel, Int>()
     private var followCursor: Long = 0L
     private var followHasMore: Boolean = true
     private val _diagnostic = MutableStateFlow(FeedFetchDiagnostic())
@@ -155,31 +157,9 @@ class ThreeLayerDedupEngine(
             if (channel == FeedChannel.FOLLOW && !page.hasMore) break
         }
 
-        if (channel != FeedChannel.FOLLOW && collected.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            cachedFeedDao.insertAll(collected.map { CachedFeedEntity.fromDomain(it, channel.key, now) })
-        }
+        if (sessionSeenIds.size > 5000) sessionSeenIds.clear()
 
-        val dupRate = if (totalRaw > 0) (((totalRaw - collected.size - landscapeSkipped).coerceAtLeast(0).toFloat() / totalRaw) * 100f).toInt().coerceIn(0, 100) else 0
-        val tag = if (usedBridge) "签名桥" else "直连"
-        val msg = when {
-            channel == FeedChannel.FOLLOW && collected.isEmpty() && !followHasMore ->
-                "关注的博主暂无更多新作品（按菜单键可切换推荐或刷新）"
-            settings.landscapeOnly && collected.isEmpty() && landscapeSkipped > 0 ->
-                "已屏蔽 $landscapeSkipped 条竖屏视频，当前批次未找到横屏内容；按确认键继续加载，或关闭「仅看横屏」"
-            collected.isEmpty() && totalRaw > 0 ->
-                "[$tag] 连续 $attempts 次拉取均命中去重池，按确认重试或刷新推荐池"
-            collected.isEmpty() ->
-                "[$tag] 暂未拉取到新视频（可能是签名桥超时或风控），按确认键重试"
-            else ->
-                "[$tag] 过滤重复 $dupRate%${if (landscapeSkipped > 0) " · 屏蔽竖屏 $landscapeSkipped 条" else ""}，交付 ${collected.size} 条"
-        }
-        _diagnostic.value = FeedFetchDiagnostic(
-            channel, currentIndex, totalRaw, collected.size, dupRate, attempts,
-            if (settings.hasUserCookie) CookieHealth.VALID else CookieHealth.GUEST, msg
-        )
-        PulsoDiagnostics.log("Dedup", "ch=${channel.key} idx=$currentIndex raw=$totalRaw uniq=${collected.size} vSkip=$landscapeSkipped dup=$dupRate% tries=$attempts")
-        if (channel == FeedChannel.RECOMMEND && !settings.landscapeOnly && collected.size > 1) {
+        val delivered: List<ShortVideoItem> = if (channel == FeedChannel.RECOMMEND && !settings.landscapeOnly && collected.size > 1) {
             // Strong vertical-first Douyin experience: prioritize portrait videos & cap landscape to <= 20%
             val vertical = collected.filter { it.height >= it.width }
             val horizontal = collected.filter { it.width > it.height }
@@ -193,22 +173,50 @@ class ThreeLayerDedupEngine(
                     if ((idx + 1) % 4 == 0 && hi < keptHoriz.size) merged.add(keptHoriz[hi++])
                 }
                 while (hi < keptHoriz.size) merged.add(keptHoriz[hi++])
-                return merged
+                merged
+            } else {
+                horizontal
             }
-            return horizontal
+        } else {
+            collected
         }
-        return collected
+
+        if (channel != FeedChannel.FOLLOW && delivered.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            cachedFeedDao.insertAll(delivered.map { CachedFeedEntity.fromDomain(it, channel.key, now) })
+        }
+
+        val dupRate = if (totalRaw > 0) (((totalRaw - collected.size - landscapeSkipped).coerceAtLeast(0).toFloat() / totalRaw) * 100f).toInt().coerceIn(0, 100) else 0
+        val tag = if (usedBridge) "签名桥" else "直连"
+        val msg = when {
+            channel == FeedChannel.FOLLOW && delivered.isEmpty() && !followHasMore ->
+                "关注的博主暂无更多新作品（按菜单键可切换推荐或刷新）"
+            settings.landscapeOnly && delivered.isEmpty() && landscapeSkipped > 0 ->
+                "已屏蔽 $landscapeSkipped 条竖屏视频，当前批次未找到横屏内容；按确认键继续加载，或关闭「仅看横屏」"
+            delivered.isEmpty() && totalRaw > 0 ->
+                "[$tag] 连续 $attempts 次拉取均命中去重池，按确认重试或刷新推荐池"
+            delivered.isEmpty() ->
+                "[$tag] 暂未拉取到新视频（可能是签名桥超时或风控），按确认键重试"
+            else ->
+                "[$tag] 过滤重复 $dupRate%${if (landscapeSkipped > 0) " · 屏蔽竖屏 $landscapeSkipped 条" else ""}，交付 ${delivered.size} 条"
+        }
+        _diagnostic.value = FeedFetchDiagnostic(
+            channel, currentIndex, totalRaw, delivered.size, dupRate, attempts,
+            if (settings.hasUserCookie) CookieHealth.VALID else CookieHealth.GUEST, msg
+        )
+        PulsoDiagnostics.log("Dedup", "ch=${channel.key} idx=$currentIndex raw=$totalRaw uniq=${delivered.size} vSkip=$landscapeSkipped dup=$dupRate% tries=$attempts")
+        return delivered
     }
 
     suspend fun verifyRealAccount(webBridge: com.poixtig.pulso.data.api.DouyinWebBridge?): com.poixtig.pulso.data.api.AccountCheckResult {
         val res = sessionManager.verifyRealAccount(webBridge)
-        _diagnostic.value = _diagnostic.value.copy(cookieHealth = res.health)
+        _diagnostic.update { it.copy(cookieHealth = res.health) }
         return res
     }
     suspend fun ensureGuestTtwid(): String = runCatching { sessionManager.ensureTtwid() }.getOrDefault("")
     suspend fun refreshCookieHealth(): CookieHealth {
         val h = sessionManager.validateCookieHealth()
-        _diagnostic.value = _diagnostic.value.copy(cookieHealth = h)
+        _diagnostic.update { it.copy(cookieHealth = h) }
         return h
     }
 }

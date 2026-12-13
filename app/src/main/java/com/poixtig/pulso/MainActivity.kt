@@ -20,6 +20,9 @@ import com.poixtig.pulso.ui.theme.PulsoTheme
 
 class MainActivity : ComponentActivity() {
     private var feedViewModel: FeedViewModel? = null
+    private var bridgeHostView: android.widget.FrameLayout? = null
+    private var lanServerRef: LanCookieServer? = null
+    private var dlnaReceiverRef: PulsoDlnaCastReceiver? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -30,9 +33,11 @@ class MainActivity : ComponentActivity() {
         val app = application as PulsoApp
         lateinit var vm: FeedViewModel
         val bridgeHost = android.widget.FrameLayout(this)
+        bridgeHostView = bridgeHost
         addContentView(bridgeHost, android.view.ViewGroup.LayoutParams(1, 1))
         app.webBridge.attachHostContainer(bridgeHost)
         val lanServer = LanCookieServer(app.preferences, app.sessionManager, applicationContext) { h -> vm.onCookiePushedFromLan(h) }
+        lanServerRef = lanServer
         val dlnaReceiver = PulsoDlnaCastReceiver(
             context = applicationContext,
             callbacks = object : DlnaCastCallbacks {
@@ -44,6 +49,7 @@ class MainActivity : ComponentActivity() {
                 override fun getSnapshot(): DlnaPlaybackSnapshot = vm.getDlnaSnapshot()
             }
         )
+        dlnaReceiverRef = dlnaReceiver
         vm = FeedViewModel(app.dedupEngine, app.recentWatchedDao, app.singlePlayerHost, app.preferences, lanServer, dlnaReceiver, lifecycleScope) { finish() }
         feedViewModel = vm
         setContent {
@@ -68,5 +74,16 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         feedViewModel?.onStop()
         super.onStop()
+    }
+    override fun onDestroy() {
+        feedViewModel?.onDestroy()
+        lanServerRef?.stop()
+        dlnaReceiverRef?.shutdown()
+        (application as? PulsoApp)?.webBridge?.detachHostContainer(bridgeHostView)
+        bridgeHostView = null
+        lanServerRef = null
+        dlnaReceiverRef = null
+        feedViewModel = null
+        super.onDestroy()
     }
 }

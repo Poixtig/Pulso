@@ -11,15 +11,16 @@ import com.poixtig.pulso.diag.PulsoDiagnostics
 import com.poixtig.pulso.update.PulsoUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
-fun FeedViewModel.openQrLogin() { _screenState.value = _screenState.value.copy(drawerOpen = false, showQrLogin = true) }
-fun FeedViewModel.closeQrLogin() { _screenState.value = _screenState.value.copy(showQrLogin = false) }
+fun FeedViewModel.openQrLogin() { _screenState.update { it.copy(drawerOpen = false, showQrLogin = true) } }
+fun FeedViewModel.closeQrLogin() { _screenState.update { it.copy(showQrLogin = false) } }
 fun FeedViewModel.onQrLoginSuccess(cookie: String, webBridge: com.poixtig.pulso.data.api.DouyinWebBridge) {
     preferences.update { it.copy(cookie = cookie, cachedNickname = "", cachedMaskedUid = "") }
     webBridge.resetBridgeForAccountChange()
-    _screenState.value = _screenState.value.copy(showQrLogin = false)
+    _screenState.update { it.copy(showQrLogin = false) }
     scope.launch {
         dedupEngine.clearUnseenCache()
         verifyRealAccountNow(webBridge)
@@ -50,7 +51,7 @@ fun FeedViewModel.refreshCacheSize(context: Context) {
             if (imgDir.exists()) imgDir.walkTopDown().filter { it.isFile && !it.name.startsWith("journal") }.sumOf { it.length() } else 0L
         }.getOrDefault(0L)
         val totalMb = (videoBytes + imgBytes) / (1024.0 * 1024.0)
-        _screenState.value = _screenState.value.copy(cacheSizeText = String.format("%.1f MB", totalMb))
+        _screenState.update { it.copy(cacheSizeText = String.format("%.1f MB", totalMb)) }
     }
 }
 fun FeedViewModel.stepCacheLimitTier(delta: Int, context: android.content.Context) {
@@ -72,7 +73,7 @@ fun FeedViewModel.enforceCacheQuota(context: Context) {
 }
 fun FeedViewModel.clearAllMediaCache(context: Context) {
     if (_screenState.value.isClearingCache) return
-    _screenState.value = _screenState.value.copy(isClearingCache = true)
+    _screenState.update { it.copy(isClearingCache = true) }
     scope.launch(Dispatchers.IO) {
         val freedVideo = playerHost.clearVideoCache()
         var freedImg = 0L
@@ -87,10 +88,10 @@ fun FeedViewModel.clearAllMediaCache(context: Context) {
         val freedMb = (freedVideo + freedImg) / (1024.0 * 1024.0)
         val remVideo = playerHost.getVideoCacheSizeBytes()
         val remMb = remVideo / (1024.0 * 1024.0)
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             isClearingCache = false,
             cacheSizeText = String.format("%.1f MB", remMb)
-        )
+        ) }
         showToast(String.format("已清理 %.1f MB 缓存", freedMb))
     }
 }
@@ -149,18 +150,18 @@ fun FeedViewModel.toggleDlnaCast() {
     preferences.update { it.copy(dlnaCastEnabled = next) }
     if (next) {
         dlnaReceiver.start()
-        scope.launch { delay(300L); _screenState.value = _screenState.value.copy(dlnaStatusText = dlnaReceiver.statusSummary()) }
+        scope.launch { delay(300L); _screenState.update { it.copy(dlnaStatusText = dlnaReceiver.statusSummary()) } }
         showToast("已开启原生投屏接收（设备名：Pulso）")
     } else {
         dlnaReceiver.stop()
-        _screenState.value = _screenState.value.copy(dlnaStatusText = "已关闭")
+        _screenState.update { it.copy(dlnaStatusText = "已关闭") }
         showToast("已关闭原生投屏接收")
     }
 }
 
 fun FeedViewModel.onDlnaSetMediaUri(url: String, title: String) {
     scope.launch(Dispatchers.Main) {
-        _screenState.value = _screenState.value.copy(
+        _screenState.update { it.copy(
             dlnaCastActive = true,
             dlnaCastTitle = title.ifBlank { "投屏视频" },
             dlnaCastUrl = url,
@@ -171,7 +172,7 @@ fun FeedViewModel.onDlnaSetMediaUri(url: String, title: String) {
             searchScreenOpen = false,
             exploreTitle = null,
             showExitDialog = false
-        )
+        ) }
         playerHost.playExternalUrl(url)
         showToast("原生投屏已连接：${title.take(20).ifBlank { "正在播放" }}")
     }
@@ -181,7 +182,7 @@ fun FeedViewModel.onDlnaPlay() {
     scope.launch(Dispatchers.Main) {
         if (_screenState.value.dlnaCastActive) {
             playerHost.setPlaying(true)
-            _screenState.value = _screenState.value.copy(isUserPaused = false)
+            _screenState.update { it.copy(isUserPaused = false) }
         }
     }
 }
@@ -190,7 +191,7 @@ fun FeedViewModel.onDlnaPause() {
     scope.launch(Dispatchers.Main) {
         if (_screenState.value.dlnaCastActive) {
             playerHost.setPlaying(false)
-            _screenState.value = _screenState.value.copy(isUserPaused = true)
+            _screenState.update { it.copy(isUserPaused = true) }
         }
     }
 }
@@ -229,8 +230,6 @@ fun FeedViewModel.exitDlnaCast() {
     showToast("已退出原生投屏")
 }
 
-internal val recover403Attempts = mutableMapOf<String, Int>()
-internal var recover403InFlightId: String? = null
 
 
 fun FeedViewModel.logoutAndClearAll(webBridge: com.poixtig.pulso.data.api.DouyinWebBridge) {
@@ -247,81 +246,81 @@ fun FeedViewModel.logoutAndClearAll(webBridge: com.poixtig.pulso.data.api.Douyin
         playerHost.refreshGuestCookieHeader(guestTtwid)
         com.poixtig.pulso.diag.PulsoDiagnostics.log("Auth", "Logout done, reinit guest ttwidLen=${guestTtwid.length}")
         dedupEngine.refreshCookieHealth()
-        _screenState.value = _screenState.value.copy(infoDialogTitle = "已退出登录", infoDialogBody = "已彻底清空登录态并自动重建访客环境，现在可以顺畅刷推荐或重新扫码登录。")
+        _screenState.update { it.copy(infoDialogTitle = "已退出登录", infoDialogBody = "已彻底清空登录态并自动重建访客环境，现在可以顺畅刷推荐或重新扫码登录。") }
     }
 }
 
 fun FeedViewModel.openDrawer() {
     val u = lanCookieServer.start(scope)
-    _screenState.value = _screenState.value.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), dlnaStatusText = dlnaReceiver.statusSummary(), hudVisible = true)
+    _screenState.update { it.copy(drawerOpen = true, pairingUrl = u, logsUrl = lanCookieServer.buildLogsUrl(), dlnaStatusText = dlnaReceiver.statusSummary(), hudVisible = true) }
     hudJob?.cancel()
 }
 
 fun FeedViewModel.closeDrawer() {
     lanCookieServer.stop()
-    _screenState.value = _screenState.value.copy(drawerOpen = false)
+    _screenState.update { it.copy(drawerOpen = false) }
     revealHud()
 }
 
 fun FeedViewModel.checkForUpdates(httpClient: OkHttpClient, manual: Boolean = false) {
     if (!manual && !PulsoUpdater.claimAutoCheckOnce()) return
     if (_screenState.value.isCheckingUpdate) return
-    _screenState.value = _screenState.value.copy(isCheckingUpdate = true)
+    _screenState.update { it.copy(isCheckingUpdate = true) }
     if (manual) showToast("正在通过国内加速线路检查更新...")
     scope.launch {
         try {
             val res = PulsoUpdater.checkLatestRelease(httpClient, preferences.settings.value.updateChannel)
             res.onSuccess { outcome ->
                 if (outcome.latest != null) {
-                    _screenState.value = _screenState.value.copy(drawerOpen = false, availableUpdate = outcome.latest)
+                    _screenState.update { it.copy(drawerOpen = false, availableUpdate = outcome.latest) }
                 } else if (manual) {
-                    _screenState.value = _screenState.value.copy(
+                    _screenState.update { it.copy(
                         infoDialogTitle = "已是最新版本",
                         infoDialogBody = "当前版本：v${com.poixtig.pulso.BuildConfig.VERSION_NAME}\n线上最新：v${outcome.remoteVersion}\n检测线路：${outcome.sourceUsed}"
-                    )
+                    ) }
                 }
             }.onFailure { err ->
                 if (manual) {
-                    _screenState.value = _screenState.value.copy(
+                    _screenState.update { it.copy(
                         infoDialogTitle = "检查更新失败",
                         infoDialogBody = "无法获取最新版本信息，请检查电视网络连接：\n${err.message ?: "未知网络异常"}"
-                    )
+                    ) }
                 }
             }
         } finally {
-            _screenState.value = _screenState.value.copy(isCheckingUpdate = false)
+            _screenState.update { it.copy(isCheckingUpdate = false) }
         }
     }
 }
-fun FeedViewModel.dismissInfoDialog() { _screenState.value = _screenState.value.copy(infoDialogTitle = null, infoDialogBody = null) }
+fun FeedViewModel.dismissInfoDialog() { _screenState.update { it.copy(infoDialogTitle = null, infoDialogBody = null) } }
 fun FeedViewModel.verifyRealAccountNow(webBridge: com.poixtig.pulso.data.api.DouyinWebBridge) {
     if (_screenState.value.isCheckingAuth) return
-    _screenState.value = _screenState.value.copy(isCheckingAuth = true)
+    _screenState.update { it.copy(isCheckingAuth = true) }
     showToast("正在向抖音验证真实账号信息...")
     scope.launch {
         try {
             val res = dedupEngine.verifyRealAccount(webBridge)
             val title = if (res.health == CookieHealth.VALID) "登录态有效：@${res.nickname}" else "登录态校验：${res.health.label}"
-            _screenState.value = _screenState.value.copy(infoDialogTitle = title, infoDialogBody = res.detailMessage)
+            _screenState.update { it.copy(infoDialogTitle = title, infoDialogBody = res.detailMessage) }
         } finally {
-            _screenState.value = _screenState.value.copy(isCheckingAuth = false)
+            _screenState.update { it.copy(isCheckingAuth = false) }
         }
     }
 }
-fun FeedViewModel.dismissUpdateDialog() { _screenState.value = _screenState.value.copy(availableUpdate = null, isDownloadingUpdate = false, updateProgress = 0) }
+fun FeedViewModel.dismissUpdateDialog() { _screenState.update { it.copy(availableUpdate = null, isDownloadingUpdate = false, updateProgress = 0) } }
 fun FeedViewModel.startUpdateDownload(ctx: Context, httpClient: OkHttpClient) {
     val info = _screenState.value.availableUpdate ?: return
     if (_screenState.value.isDownloadingUpdate) return
-    _screenState.value = _screenState.value.copy(isDownloadingUpdate = true, updateProgress = 0)
+    _screenState.update { it.copy(isDownloadingUpdate = true, updateProgress = 0) }
     scope.launch {
         val res = PulsoUpdater.downloadApk(ctx, httpClient, info) { pct ->
-            _screenState.value = _screenState.value.copy(updateProgress = pct)
+            _screenState.update { it.copy(updateProgress = pct) }
         }
         res.onSuccess { file ->
-            _screenState.value = _screenState.value.copy(isDownloadingUpdate = false, availableUpdate = null)
+            _screenState.update { it.copy(isDownloadingUpdate = false, availableUpdate = null) }
             PulsoUpdater.launchInstaller(ctx, file)
         }.onFailure { err ->
-            _screenState.value = _screenState.value.copy(isDownloadingUpdate = false)
+            _screenState.update { it.copy(isDownloadingUpdate = false) }
             showToast("下载更新失败：${err.message ?: "请稍后重试"}")
         }
     }
@@ -329,7 +328,7 @@ fun FeedViewModel.startUpdateDownload(ctx: Context, httpClient: OkHttpClient) {
 fun FeedViewModel.triggerLogUploadOrQr(ctx: Context, httpClient: OkHttpClient) {
     val report = PulsoDiagnostics.buildReport(ctx)
     val logsUrl = lanCookieServer.start(scope)?.let { lanCookieServer.buildLogsUrl() }
-    _screenState.value = _screenState.value.copy(logsUrl = logsUrl, showLogsQr = true)
+    _screenState.update { it.copy(logsUrl = logsUrl, showLogsQr = true) }
     scope.launch {
         val res = PulsoDiagnostics.uploadGithubIssue(httpClient, "", report)
         res.onSuccess { showToast("日志已上传：$it") }
@@ -346,15 +345,18 @@ fun FeedViewModel.handleBackPress(): Boolean {
     if (s.drawerOpen) { closeDrawer(); return true }
     if (s.seekBarActive) { _screenState.value = s.copy(seekBarActive = false); return true }
     if (s.activeSubFeedTitle != null) { return exitSubFeedIfActive() }
-    _screenState.value = s.copy(showExitDialog = true)
+    if (preferences.settings.value.confirmOnExit) {
+        _screenState.update { it.copy(showExitDialog = true) }
+    } else {
+        onRequestExitApp()
+    }
     return true
 }
 
-fun FeedViewModel.dismissExitDialog() { _screenState.value = _screenState.value.copy(showExitDialog = false) }
-fun FeedViewModel.confirmExit() { _screenState.value = _screenState.value.copy(showExitDialog = false); onRequestExitApp() }
-fun FeedViewModel.switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; savedMainItems = emptyList(); playerHost.stopForChannelSwitch(); _screenState.value = _screenState.value.copy(items = emptyList(), currentIndex = 0, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null); closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
+fun FeedViewModel.dismissExitDialog() { _screenState.update { it.copy(showExitDialog = false) } }
+fun FeedViewModel.confirmExit() { _screenState.update { it.copy(showExitDialog = false) }; onRequestExitApp() }
+fun FeedViewModel.switchChannel(ch: FeedChannel) { preferences.update { it.copy(activeChannel = ch) }; savedMainItems = emptyList(); playerHost.stopForChannelSwitch(); _screenState.update { it.copy(items = emptyList(), currentIndex = 0, activeSubFeedTitle = null, playContext = PlayContext.FEED, feedError = null) }; closeDrawer(); showToast("已切换至「${ch.label}」"); loadMore(resetQueue = true) }
 fun FeedViewModel.manualRefreshPool() { dedupEngine.resetPoolForManualRefresh(preferences.settings.value.activeChannel); closeDrawer(); showToast("正在刷新推荐池..."); loadMore(resetQueue = true) }
-private var savedBaseSpeedBeforeTemp2x: Float = 1.0f
 
 fun FeedViewModel.toggleTempDoubleSpeed() {
     val st = _screenState.value
@@ -376,7 +378,7 @@ fun FeedViewModel.toggleTempDoubleSpeed() {
 fun FeedViewModel.resetTempDoubleSpeedIfActive() {
     if (_screenState.value.isTempDoubleSpeed) {
         playerHost.applySpeed(savedBaseSpeedBeforeTemp2x)
-        _screenState.value = _screenState.value.copy(isTempDoubleSpeed = false)
+        _screenState.update { it.copy(isTempDoubleSpeed = false) }
     }
 }
 
@@ -412,12 +414,12 @@ fun FeedViewModel.cycleSleepTimer() {
     val opts = listOf(0, 30, 60, 90); val cur = preferences.settings.value.sleepTimerMinutes
     val next = opts[(opts.indexOf(cur).coerceAtLeast(0) + 1) % opts.size]
     preferences.update { it.copy(sleepTimerMinutes = next) }; sleepJob?.cancel()
-    _screenState.value = _screenState.value.copy(sleepRemainingMinutes = next)
+    _screenState.update { it.copy(sleepRemainingMinutes = next) }
     if (next > 0) {
         showToast("定时关闭：$next 分钟")
         sleepJob = scope.launch {
             var rem = next
-            while (rem > 0) { delay(60_000L); rem--; _screenState.value = _screenState.value.copy(sleepRemainingMinutes = rem) }
+            while (rem > 0) { delay(60_000L); rem--; _screenState.update { it.copy(sleepRemainingMinutes = rem) } }
             playerHost.pauseForBackground(); onRequestExitApp()
         }
     } else showToast("已关闭定时休眠")
