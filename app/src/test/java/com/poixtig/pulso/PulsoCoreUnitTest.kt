@@ -68,10 +68,10 @@ class PulsoCoreUnitTest {
     @Test
     fun danmakuCleanerReplacesEmoticonsAndMergesDuplicates() {
         val raw = listOf(
-            com.poixtig.pulso.data.api.TimelineDanmaku(1_000L, "太好笑了[笑哭]!!!"),
-            com.poixtig.pulso.data.api.TimelineDanmaku(2_500L, "太好笑了[笑哭]"),
-            com.poixtig.pulso.data.api.TimelineDanmaku(3_000L, "[未知标签]"),
-            com.poixtig.pulso.data.api.TimelineDanmaku(9_000L, "太好笑了[笑哭]")
+            com.poixtig.pulso.data.api.TimelineDanmaku("1", 1_000L, "太好笑了[笑哭]!!!"),
+            com.poixtig.pulso.data.api.TimelineDanmaku("2", 2_500L, "太好笑了[笑哭]"),
+            com.poixtig.pulso.data.api.TimelineDanmaku("3", 3_000L, "[未知标签]"),
+            com.poixtig.pulso.data.api.TimelineDanmaku("4", 9_000L, "太好笑了[笑哭]")
         )
         val cleaned = com.poixtig.pulso.ui.feed.DanmakuCleaner.cleanTimeline(raw, dedupEnabled = true, mergeCount = true)
         assertEquals(2, cleaned.size)
