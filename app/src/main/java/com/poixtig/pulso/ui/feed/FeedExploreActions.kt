@@ -1,13 +1,7 @@
 package com.poixtig.pulso.ui.feed
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.poixtig.pulso.data.api.ShortVideoItem
 import com.poixtig.pulso.diag.PulsoDiagnostics
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -128,13 +122,13 @@ fun FeedViewModel.playFromExplore(app: com.poixtig.pulso.PulsoApp, orderedList: 
         else -> PlayContext.AUTHOR
     }
     PulsoDiagnostics.log("Player", "Enter subfeed play_context=${ctx.key} size=${list.size} idx=$idx")
-    _screenState.value = s.copy(
+    _screenState.update { it.copy(
         items = list, currentIndex = idx, drawerOpen = false,
         exploreTitle = null, exploreAuthorProfile = null, exploreIsMix = false, exploreIsRecent = false,
         exploreItems = emptyList(), exploreHasMore = false, isLoadingMoreExplore = false,
         isAutoLoadingExplore = false, exploreAutoLoadCapped = false,
         activeSubFeedTitle = label, playContext = ctx, feedError = null
-    )
+    ) }
     val watchedAt = recentWatchedAtMap[target.awemeId] ?: 0L
     val needFreshUrl = (ctx == PlayContext.RECENT) && (
         target.videoUrl.isBlank() || (watchedAt > 0L && (System.currentTimeMillis() - watchedAt) > 30L * 60_000L)
@@ -152,8 +146,10 @@ fun FeedViewModel.playFromExplore(app: com.poixtig.pulso.PulsoApp, orderedList: 
             if (curSt.playContext != PlayContext.RECENT || curSt.items.getOrNull(curSt.currentIndex)?.awemeId != target.awemeId) return@launch
             if (fresh != null && fresh.videoUrl.isNotBlank()) {
                 val now = System.currentTimeMillis()
-                val updatedList = curSt.items.toMutableList().also { if (curSt.currentIndex in it.indices) it[curSt.currentIndex] = fresh }
-                _screenState.value = curSt.copy(items = updatedList)
+                _screenState.update { latest ->
+                    val updatedList = latest.items.toMutableList().also { if (latest.currentIndex in it.indices && it[latest.currentIndex].awemeId == target.awemeId) it[latest.currentIndex] = fresh }
+                    latest.copy(items = updatedList)
+                }
                 recentWatchedAtMap[fresh.awemeId] = now
                 runCatching {
                     recentWatchedDao.upsert(com.poixtig.pulso.data.db.RecentWatchedEntity.fromDomain(fresh, now, getVideoPos(fresh.awemeId)))
@@ -172,7 +168,7 @@ internal fun FeedViewModel.startAuthorAutoFullLoad(app: com.poixtig.pulso.PulsoA
     authorAutoLoadJob?.cancel()
     val curState = _screenState.value
     if (!curState.exploreHasMore || curState.exploreIsMix || exploreTargetId != targetId) return
-    _screenState.value = curState.copy(isAutoLoadingExplore = true)
+    _screenState.update { it.copy(isAutoLoadingExplore = true) }
     authorAutoLoadJob = scope.launch(Dispatchers.IO) {
         val s = preferences.settings.value
         var pages = 0
@@ -214,7 +210,7 @@ internal fun FeedViewModel.startAuthorAutoFullLoad(app: com.poixtig.pulso.PulsoA
         if (exploreTargetId == targetId && _screenState.value.exploreTitle != null) {
             val stEnd = _screenState.value
             val total = stEnd.exploreAuthorProfile?.awemeCount ?: stEnd.exploreItems.size
-            _screenState.value = stEnd.copy(isAutoLoadingExplore = false)
+            _screenState.update { it.copy(isAutoLoadingExplore = false) }
             PulsoDiagnostics.log("Explore", "author_auto_load(${stEnd.exploreItems.size}/$total, capped=${stEnd.exploreAutoLoadCapped}, pages=$pages)")
         }
     }
@@ -322,7 +318,7 @@ internal fun FeedViewModel.startMixAutoFullLoad(app: com.poixtig.pulso.PulsoApp,
     authorAutoLoadJob?.cancel()
     val curState = _screenState.value
     if (!curState.exploreHasMore || !curState.exploreIsMix || exploreTargetId != targetId) return
-    _screenState.value = curState.copy(isAutoLoadingExplore = true)
+    _screenState.update { it.copy(isAutoLoadingExplore = true) }
     authorAutoLoadJob = scope.launch(Dispatchers.IO) {
         val s = preferences.settings.value
         var pages = 0
@@ -407,7 +403,7 @@ fun FeedViewModel.openJingxuanScreen() {
 
 fun FeedViewModel.closeJingxuanScreen() {
     val st = _screenState.value
-    _screenState.value = st.copy(jingxuanOpen = false)
+    _screenState.update { it.copy(jingxuanOpen = false) }
     val cur = st.items.getOrNull(st.currentIndex)
     if (needSyncMainPlayerAfterJingxuan && cur != null) {
         needSyncMainPlayerAfterJingxuan = false
@@ -425,11 +421,11 @@ fun FeedViewModel.playFromJingxuan(list: List<ShortVideoItem>, index: Int, title
         savedMainIndex = st.currentIndex
     }
     val safeIdx = index.coerceIn(0, list.lastIndex)
-    _screenState.value = st.copy(
+    _screenState.update { it.copy(
         jingxuanOpen = false, isUserPaused = false, hudVisible = true,
         items = list, currentIndex = safeIdx,
         activeSubFeedTitle = title, playContext = PlayContext.JINGXUAN
-    )
+    ) }
     playAt(safeIdx, list[safeIdx])
 }
 
@@ -440,7 +436,7 @@ fun FeedViewModel.openSearchScreen() {
 
 fun FeedViewModel.closeSearchScreen() {
     val st = _screenState.value
-    _screenState.value = st.copy(searchScreenOpen = false)
+    _screenState.update { it.copy(searchScreenOpen = false) }
     val cur = st.items.getOrNull(st.currentIndex)
     if (needSyncMainPlayerAfterSearch && cur != null) {
         needSyncMainPlayerAfterSearch = false
@@ -459,18 +455,18 @@ fun FeedViewModel.playFromSearch(list: List<ShortVideoItem>, index: Int, title: 
         savedMainIndex = st.currentIndex
     }
     val safeIdx = index.coerceIn(0, list.lastIndex)
-    _screenState.value = st.copy(
+    _screenState.update { it.copy(
         searchScreenOpen = false, isUserPaused = false, hudVisible = true,
         items = list, currentIndex = safeIdx,
         activeSubFeedTitle = title, playContext = PlayContext.SEARCH
-    )
+    ) }
     playAt(safeIdx, list[safeIdx])
 }
 
 fun FeedViewModel.loadMoreExplore(app: com.poixtig.pulso.PulsoApp) {
     val st = _screenState.value
     if (st.isLoadingMoreExplore || st.isAutoLoadingExplore || !st.exploreHasMore || exploreTargetId.isBlank()) return
-    _screenState.value = st.copy(isLoadingMoreExplore = true)
+    _screenState.update { it.copy(isLoadingMoreExplore = true) }
     val targetId = exploreTargetId
     scope.launch(Dispatchers.IO) {
         val s = preferences.settings.value

@@ -12,6 +12,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -253,6 +255,7 @@ object PulsoUpdater {
         val dlClient = httpClient.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
             .build()
         val fastestWinner = probeFastestApkMirror(httpClient, info.rawApkUrl)
         val errors = mutableListOf<String>()
@@ -274,18 +277,26 @@ object PulsoUpdater {
                     val body = resp.body ?: throw IllegalStateException("Empty body")
                     val total = body.contentLength()
                     var headerChecked = false
+                    val headerBytes = ByteArray(2)
+                    var headerFill = 0
                     body.byteStream().use { input ->
                         FileOutputStream(partFile).use { output ->
                             val buf = ByteArray(64 * 1024)
                             var downloaded = 0L; var lastPct = -1
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val read = input.read(buf)
                                 if (read <= 0) break
-                                if (!headerChecked && read >= 2) {
-                                    if (buf[0] != 0x50.toByte() || buf[1] != 0x4B.toByte()) {
-                                        throw IllegalStateException("APK 文件头校验失败")
+                                if (!headerChecked) {
+                                    val need = minOf(2 - headerFill, read)
+                                    System.arraycopy(buf, 0, headerBytes, headerFill, need)
+                                    headerFill += need
+                                    if (headerFill == 2) {
+                                        if (headerBytes[0] != 0x50.toByte() || headerBytes[1] != 0x4B.toByte()) {
+                                            throw IllegalStateException("APK 文件头校验失败")
+                                        }
+                                        headerChecked = true
                                     }
-                                    headerChecked = true
                                 }
                                 output.write(buf, 0, read); downloaded += read
                                 if (total > 0L) {

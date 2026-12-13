@@ -1,17 +1,10 @@
 package com.poixtig.pulso.ui.feed
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.poixtig.pulso.data.api.ShortVideoItem
 import com.poixtig.pulso.diag.PulsoDiagnostics
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 
@@ -67,7 +60,7 @@ fun FeedViewModel.openCommentDrawer(app: com.poixtig.pulso.PulsoApp) {
         if (commentTargetAwemeId != cur.awemeId || !_screenState.value.commentDrawerOpen) return@launch
         commentNextCursor = page.nextCursor
         _screenState.update { it.copy(
-            commentTotalCount = maxOf(_screenState.value.commentTotalCount, page.total),
+            commentTotalCount = maxOf(it.commentTotalCount, page.total),
             commentItems = page.comments,
             isLoadingComments = false,
             commentHasMore = page.hasMore && page.comments.isNotEmpty(),
@@ -81,18 +74,20 @@ fun FeedViewModel.loadMoreComments(app: com.poixtig.pulso.PulsoApp) {
     if (!st.commentDrawerOpen || st.isLoadingComments || st.isLoadingMoreComments || !st.commentHasMore) return
     val awemeId = commentTargetAwemeId
     if (awemeId.isBlank()) return
-    _screenState.value = st.copy(isLoadingMoreComments = true)
+    _screenState.update { it.copy(isLoadingMoreComments = true) }
     scope.launch(Dispatchers.IO) {
         val page = com.poixtig.pulso.data.api.DouyinExploreApi.fetchRichComments(app.httpClient, app.webBridge, app.sessionManager, awemeId, commentNextCursor, 20)
         if (commentTargetAwemeId != awemeId || !_screenState.value.commentDrawerOpen) return@launch
         commentNextCursor = page.nextCursor
-        val seen = _screenState.value.commentItems.map { it.cid }.toHashSet()
-        val merged = _screenState.value.commentItems + page.comments.filter { it.cid !in seen }
-        _screenState.update { it.copy(
-            commentItems = merged,
-            isLoadingMoreComments = false,
-            commentHasMore = page.hasMore && page.comments.isNotEmpty()
-        ) }
+        _screenState.update { cur ->
+            val seen = cur.commentItems.map { it.cid }.toHashSet()
+            val merged = cur.commentItems + page.comments.filter { it.cid !in seen }
+            cur.copy(
+                commentItems = merged,
+                isLoadingMoreComments = false,
+                commentHasMore = page.hasMore && page.comments.isNotEmpty()
+            )
+        }
     }
 }
 
@@ -106,17 +101,17 @@ fun FeedViewModel.toggleCommentReplies(app: com.poixtig.pulso.PulsoApp, comment:
     lastReplyToggleMs = now
     lastReplyToggleCid = comment.cid
     if (curThread != null && curThread.expanded) {
-        _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to curThread.copy(expanded = false)))
+        _screenState.update { cur -> cur.copy(commentReplyThreads = cur.commentReplyThreads + (comment.cid to curThread.copy(expanded = false))) }
         return
     }
     if (curThread != null && curThread.replies.isNotEmpty()) {
-        _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to curThread.copy(expanded = true)))
+        _screenState.update { cur -> cur.copy(commentReplyThreads = cur.commentReplyThreads + (comment.cid to curThread.copy(expanded = true))) }
         return
     }
     val awemeId = commentTargetAwemeId
     if (awemeId.isBlank()) return
     val loading = com.poixtig.pulso.ui.drawer.ReplyThreadState(expanded = true, isLoading = true)
-    _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to loading))
+    _screenState.update { cur -> cur.copy(commentReplyThreads = cur.commentReplyThreads + (comment.cid to loading)) }
     scope.launch(Dispatchers.IO) {
         val page = com.poixtig.pulso.data.api.DouyinExploreApi.fetchCommentReplies(app.httpClient, app.webBridge, app.sessionManager, awemeId, comment.cid, 0, 10)
         if (commentTargetAwemeId != awemeId) return@launch
@@ -129,7 +124,7 @@ fun FeedViewModel.toggleCommentReplies(app: com.poixtig.pulso.PulsoApp, comment:
             nextCursor = page.nextCursor,
             hasMore = page.hasMore && page.comments.isNotEmpty()
         )
-        _screenState.update { it.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated)) }
+        _screenState.update { cur -> cur.copy(commentReplyThreads = cur.commentReplyThreads + (comment.cid to updated)) }
     }
 }
 
@@ -138,29 +133,32 @@ fun FeedViewModel.loadMoreCommentReplies(app: com.poixtig.pulso.PulsoApp, commen
     val curThread = st.commentReplyThreads[comment.cid] ?: return
     if (curThread.isLoading || !curThread.hasMore) return
     val awemeId = commentTargetAwemeId
-    _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to curThread.copy(isLoading = true)))
+    _screenState.update { cur -> cur.copy(commentReplyThreads = cur.commentReplyThreads + (comment.cid to curThread.copy(isLoading = true))) }
     scope.launch(Dispatchers.IO) {
         val page = com.poixtig.pulso.data.api.DouyinExploreApi.fetchCommentReplies(app.httpClient, app.webBridge, app.sessionManager, awemeId, comment.cid, curThread.nextCursor, 10)
         if (commentTargetAwemeId != awemeId) return@launch
-        val seen = curThread.replies.map { it.cid }.toHashSet()
-        val added = page.comments.filter { it.cid !in seen }
-        val merged = curThread.replies + added
-        val newOffsets = if (added.isNotEmpty()) {
-            (curThread.pageOffsets.ifEmpty { listOf(0) }) + curThread.replies.size
-        } else {
-            curThread.pageOffsets
+        _screenState.update { cur ->
+            val latest = cur.commentReplyThreads[comment.cid] ?: curThread
+            val seen = latest.replies.map { it.cid }.toHashSet()
+            val added = page.comments.filter { it.cid !in seen }
+            val merged = latest.replies + added
+            val newOffsets = if (added.isNotEmpty()) {
+                (latest.pageOffsets.ifEmpty { listOf(0) }) + latest.replies.size
+            } else {
+                latest.pageOffsets
+            }
+            val nextPageNum = (latest.pageCache.keys.maxOrNull() ?: 1) + 1
+            val newCache = if (added.isNotEmpty()) latest.pageCache + (nextPageNum to added) else latest.pageCache
+            val updated = latest.copy(
+                replies = merged,
+                pageOffsets = newOffsets,
+                pageCache = newCache,
+                isLoading = false,
+                nextCursor = page.nextCursor,
+                hasMore = page.hasMore && added.isNotEmpty()
+            )
+            cur.copy(commentReplyThreads = cur.commentReplyThreads + (comment.cid to updated))
         }
-        val nextPageNum = (curThread.pageCache.keys.maxOrNull() ?: 1) + 1
-        val newCache = if (added.isNotEmpty()) curThread.pageCache + (nextPageNum to added) else curThread.pageCache
-        val updated = curThread.copy(
-            replies = merged,
-            pageOffsets = newOffsets,
-            pageCache = newCache,
-            isLoading = false,
-            nextCursor = page.nextCursor,
-            hasMore = page.hasMore && added.isNotEmpty()
-        )
-        _screenState.update { it.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated)) }
     }
 }
 
@@ -182,23 +180,26 @@ fun FeedViewModel.loadCommentReplyPage(
     } else {
         (safePage - 1) * 10
     }
-    _screenState.value = st.copy(commentReplyThreads = st.commentReplyThreads + (comment.cid to curThread.copy(isLoading = true)))
+    _screenState.update { cur -> cur.copy(commentReplyThreads = cur.commentReplyThreads + (comment.cid to curThread.copy(isLoading = true))) }
     scope.launch(Dispatchers.IO) {
         val page = com.poixtig.pulso.data.api.DouyinExploreApi.fetchCommentReplies(
             app.httpClient, app.webBridge, app.sessionManager, awemeId, comment.cid, reqCursor, 10
         )
         if (commentTargetAwemeId != awemeId) return@launch
         val freshList = page.comments
-        val newCache = if (freshList.isNotEmpty()) curThread.pageCache + (safePage to freshList) else curThread.pageCache
-        val newNextCursor = if (safePage >= maxLoaded && page.nextCursor > 0) page.nextCursor else curThread.nextCursor
-        val newHasMore = if (safePage >= maxLoaded) (page.hasMore && freshList.isNotEmpty()) else curThread.hasMore
-        val updated = curThread.copy(
-            pageCache = newCache,
-            isLoading = false,
-            nextCursor = newNextCursor,
-            hasMore = newHasMore
-        )
-        _screenState.update { it.copy(commentReplyThreads = _screenState.value.commentReplyThreads + (comment.cid to updated)) }
+        _screenState.update { cur ->
+            val latest = cur.commentReplyThreads[comment.cid] ?: curThread
+            val newCache = if (freshList.isNotEmpty()) latest.pageCache + (safePage to freshList) else latest.pageCache
+            val newNextCursor = if (safePage >= maxLoaded && page.nextCursor > 0) page.nextCursor else latest.nextCursor
+            val newHasMore = if (safePage >= maxLoaded) (page.hasMore && freshList.isNotEmpty()) else latest.hasMore
+            val updated = latest.copy(
+                pageCache = newCache,
+                isLoading = false,
+                nextCursor = newNextCursor,
+                hasMore = newHasMore
+            )
+            cur.copy(commentReplyThreads = cur.commentReplyThreads + (comment.cid to updated))
+        }
     }
 }
 
@@ -231,7 +232,6 @@ fun FeedViewModel.recoverExpiredCurrentVideo(app: com.poixtig.pulso.PulsoApp) {
                 app.httpClient, app.webBridge, app.sessionManager, cur.awemeId, s.qualityPref, s.codecPref
             )
             if (fresh != null && _screenState.value.currentItem?.awemeId == cur.awemeId) {
-                val idx = _screenState.value.currentIndex
                 val mergedItem = cur.copy(
                     videoUrl = fresh.videoUrl,
                     backupUrls = fresh.backupUrls,
@@ -240,10 +240,16 @@ fun FeedViewModel.recoverExpiredCurrentVideo(app: com.poixtig.pulso.PulsoApp) {
                     commentCount = maxOf(cur.commentCount, fresh.commentCount),
                     shareCount = maxOf(cur.shareCount, fresh.shareCount)
                 )
-                val newList = _screenState.value.items.toMutableList()
-                if (idx in newList.indices) {
-                    newList[idx] = mergedItem
-                    _screenState.update { it.copy(items = newList, feedError = null) }
+                var applied = false
+                _screenState.update { curSt ->
+                    val idx = curSt.currentIndex
+                    if (idx in curSt.items.indices && curSt.items[idx].awemeId == cur.awemeId) {
+                        val newList = curSt.items.toMutableList().also { it[idx] = mergedItem }
+                        applied = true
+                        curSt.copy(items = newList, feedError = null)
+                    } else curSt
+                }
+                if (applied) {
                     playerHost.playItem(mergedItem, startPositionMs = resumePos)
                 }
             }
@@ -254,32 +260,7 @@ fun FeedViewModel.recoverExpiredCurrentVideo(app: com.poixtig.pulso.PulsoApp) {
 }
 
 
-fun FeedViewModel.toggleLikeCurrentVideo(app: com.poixtig.pulso.PulsoApp) {
-    val st = _screenState.value
-    val cur = st.currentItem ?: return
-    val targetLike = !cur.isLiked
-    val newCount = (cur.likeCount + if (targetLike) 1L else -1L).coerceAtLeast(0L)
-    val updatedItems = st.items.map {
-        if (it.awemeId == cur.awemeId) it.copy(isLiked = targetLike, likeCount = newCount) else it
-    }
-    _screenState.value = st.copy(items = updatedItems)
-    showToast(if (targetLike) "已点赞 ♥" else "已取消点赞")
 
-    scope.launch {
-        val res = com.poixtig.pulso.data.api.DouyinExploreApi.commitDigg(
-            app.httpClient, app.webBridge, app.sessionManager, cur.awemeId, targetLike
-        )
-        if (!res.success) {
-            // Rollback optimistic update
-            val nowSt = _screenState.value
-            val rolledBack = nowSt.items.map {
-                if (it.awemeId == cur.awemeId) it.copy(isLiked = cur.isLiked, likeCount = cur.likeCount) else it
-            }
-            _screenState.value = nowSt.copy(items = rolledBack)
-            showToast(res.message.ifBlank { "点赞失败，已恢复原状态" })
-        }
-    }
-}
 
 
 fun FeedViewModel.scheduleCloudHistorySync(item: ShortVideoItem, feedApi: com.poixtig.pulso.data.api.DouyinFeedApi) {

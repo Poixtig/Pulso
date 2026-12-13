@@ -90,48 +90,7 @@ internal fun ObsidianCapsule(text: String, accentDot: Boolean = false) {
 }
 
 
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-internal fun TopLeftSearchCircleButton(modifier: Modifier, onClick: () -> Unit) {
-    var f by remember { mutableStateOf(false) }
-    val s by animateFloatAsState(
-        targetValue = if (f) 1.1f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
-        label = "search_btn_scale"
-    )
-    Box(
-        modifier = modifier
-            .graphicsLayer { scaleX = s; scaleY = s }
-            .size(46.dp)
-            .onFocusChanged { f = it.isFocused }
-            .focusable()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                    onClick(); true
-                } else false
-            }
-            .shadow(if (f) 16.dp else 8.dp, CircleShape)
-            .background(if (f) PulsoColors.ItemFocusedWhite else PulsoColors.GlassSurface, CircleShape)
-            .border(if (f) 2.dp else 1.dp, if (f) Color.White else Color(0x38FFFFFF), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
-            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            val tint = if (f) PulsoColors.TextOnWhite else Color.White
-            val r = size.minDimension * 0.34f
-            val cx = size.width * 0.42f
-            val cy = size.height * 0.42f
-            drawCircle(color = tint, radius = r, center = androidx.compose.ui.geometry.Offset(cx, cy), style = stroke)
-            drawLine(
-                color = tint,
-                start = androidx.compose.ui.geometry.Offset(cx + r * 0.72f, cy + r * 0.72f),
-                end = androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.88f),
-                strokeWidth = 2.4.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
-        }
-    }
-}
+
 
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -271,30 +230,4 @@ internal fun ScopedAutoplayPreviewPill(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-internal fun RightRailActionItem(
-    label: String,
-    onClick: () -> Unit,
-    icon: @Composable () -> Unit
-) {
-    var f by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (f) 1.12f else 1f, spring(0.75f, Spring.StiffnessMediumLow), label = "rr_sc")
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Box(
-            Modifier.size(42.dp)
-                .graphicsLayer { scaleX = sc; scaleY = sc }
-                .background(if (f) PulsoColors.ItemFocused else Color.Transparent, CircleShape)
-                .border(if (f) 1.5.dp else 0.dp, if (f) PulsoColors.BorderFocused else Color.Transparent, CircleShape)
-                .onFocusChanged { f = it.isFocused }
-                .focusable()
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
-                        onClick(); true
-                    } else false
-                },
-            contentAlignment = Alignment.Center
-        ) { icon() }
-        Text(label, color = if (f) Color.White else Color(0xDDFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
+

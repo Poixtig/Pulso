@@ -224,7 +224,7 @@ fun FeedViewModel.getDlnaSnapshot(): com.poixtig.pulso.cast.DlnaPlaybackSnapshot
 fun FeedViewModel.exitDlnaCast() {
     val st = _screenState.value
     if (!st.dlnaCastActive) return
-    _screenState.value = st.copy(dlnaCastActive = false, dlnaCastTitle = "", dlnaCastUrl = "", isUserPaused = false)
+    _screenState.update { it.copy(dlnaCastActive = false, dlnaCastTitle = "", dlnaCastUrl = "", isUserPaused = false) }
     val cur = st.currentItem
     if (cur != null) playAt(st.currentIndex, cur)
     showToast("已退出原生投屏")
@@ -307,12 +307,17 @@ fun FeedViewModel.verifyRealAccountNow(webBridge: com.poixtig.pulso.data.api.Dou
         }
     }
 }
-fun FeedViewModel.dismissUpdateDialog() { _screenState.update { it.copy(availableUpdate = null, isDownloadingUpdate = false, updateProgress = 0) } }
+fun FeedViewModel.dismissUpdateDialog() {
+    updateDownloadJob?.cancel()
+    updateDownloadJob = null
+    _screenState.update { it.copy(availableUpdate = null, isDownloadingUpdate = false, updateProgress = 0) }
+}
 fun FeedViewModel.startUpdateDownload(ctx: Context, httpClient: OkHttpClient) {
     val info = _screenState.value.availableUpdate ?: return
     if (_screenState.value.isDownloadingUpdate) return
     _screenState.update { it.copy(isDownloadingUpdate = true, updateProgress = 0) }
-    scope.launch {
+    updateDownloadJob?.cancel()
+    updateDownloadJob = scope.launch {
         val res = PulsoUpdater.downloadApk(ctx, httpClient, info) { pct ->
             _screenState.update { it.copy(updateProgress = pct) }
         }
@@ -320,6 +325,7 @@ fun FeedViewModel.startUpdateDownload(ctx: Context, httpClient: OkHttpClient) {
             _screenState.update { it.copy(isDownloadingUpdate = false, availableUpdate = null) }
             PulsoUpdater.launchInstaller(ctx, file)
         }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) return@launch
             _screenState.update { it.copy(isDownloadingUpdate = false) }
             showToast("下载更新失败：${err.message ?: "请稍后重试"}")
         }
@@ -340,10 +346,16 @@ fun FeedViewModel.handleBackPress(): Boolean {
     val s = _screenState.value
     if (s.infoDialogTitle != null) { dismissInfoDialog(); return true }
     if (s.availableUpdate != null) { dismissUpdateDialog(); return true }
+    if (s.showLogsQr) { _screenState.update { it.copy(showLogsQr = false) }; return true }
     if (s.showQrLogin) { closeQrLogin(); return true }
-    if (s.showExitDialog) { _screenState.value = s.copy(showExitDialog = false); return true }
+    if (s.showExitDialog) { _screenState.update { it.copy(showExitDialog = false) }; return true }
     if (s.drawerOpen) { closeDrawer(); return true }
-    if (s.seekBarActive) { _screenState.value = s.copy(seekBarActive = false); return true }
+    if (s.dlnaCastActive) { exitDlnaCast(); return true }
+    if (s.seekBarActive) {
+        pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); playerHost.setScrubbingMode(false)
+        _screenState.update { it.copy(seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L) }
+        return true
+    }
     if (s.activeSubFeedTitle != null) { return exitSubFeedIfActive() }
     if (preferences.settings.value.confirmOnExit) {
         _screenState.update { it.copy(showExitDialog = true) }
@@ -363,13 +375,13 @@ fun FeedViewModel.toggleTempDoubleSpeed() {
     if (st.isTempDoubleSpeed) {
         val restore = savedBaseSpeedBeforeTemp2x
         playerHost.applySpeed(restore)
-        _screenState.value = st.copy(isTempDoubleSpeed = false)
+        _screenState.update { it.copy(isTempDoubleSpeed = false) }
         showToast("已恢复 ${if (restore == 1.0f) "1.0x" else "${restore}x"} 播放")
         PulsoDiagnostics.log("Action", "Temp2x OFF restore=$restore")
     } else {
         savedBaseSpeedBeforeTemp2x = preferences.settings.value.playbackSpeed
         playerHost.applySpeed(2.0f)
-        _screenState.value = st.copy(isTempDoubleSpeed = true)
+        _screenState.update { it.copy(isTempDoubleSpeed = true) }
         showToast("已开启 2.0x 倍速（再次双击左键恢复）")
         PulsoDiagnostics.log("Action", "Temp2x ON base=$savedBaseSpeedBeforeTemp2x")
     }

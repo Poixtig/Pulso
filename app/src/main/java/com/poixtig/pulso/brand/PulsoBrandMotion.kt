@@ -55,11 +55,7 @@ private fun easeInOutCubic(t: Float): Float {
     }
 }
 
-/** Kept as no-op fallback if ever referenced; MainActivity launches straight into the feed. */
-@Composable
-fun PulsoSplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
-    LaunchedEffect(Unit) { onFinished() }
-}
+
 
 /**
  * Category 2: Native Douyin 1:1 Dual-Ball Loader (#25F4EE Cyan × #FE2C55 Red)
@@ -71,10 +67,7 @@ fun PulsoMiniLoader(modifier: Modifier = Modifier, size: Dp = 38.dp) {
     DouyinDualBallLoader(modifier = modifier, width = size * 1.42f, height = size * 0.76f)
 }
 
-@Composable
-fun PulsoNetworkBufferLoader(modifier: Modifier = Modifier, size: Dp = 24.dp) {
-    DouyinDualBallLoader(modifier = modifier, width = size * 1.56f, height = size * 0.84f)
-}
+
 
 @Composable
 private fun DouyinDualBallLoader(modifier: Modifier = Modifier, width: Dp, height: Dp) {

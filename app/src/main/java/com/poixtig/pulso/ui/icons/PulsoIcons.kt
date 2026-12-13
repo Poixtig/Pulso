@@ -3,7 +3,6 @@ package com.poixtig.pulso.ui.icons
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -48,26 +47,7 @@ fun PauseVectorIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifie
     }
 }
 
-/** Unified minimalist hairline double-chevron with subtle cinema-red focal dot (matches Play/Pause & film loaders). */
-@Composable
-fun SeekDirectionVectorIcon(forward: Boolean, color: Color = Color(0xE6F5F7FA), size: Dp = 20.dp, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(size)) {
-        val w = this.size.width; val h = this.size.height
-        val sw = (w * 0.085f).coerceAtLeast(1.8f)
-        val st = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val offsets = if (forward) listOf(0.20f, 0.48f) else listOf(0.52f, 0.80f)
-        offsets.forEachIndexed { idx, ox ->
-            val alpha = if (idx == 1) 0.95f else 0.55f
-            val p = Path().apply {
-                if (forward) { moveTo(w * ox, h * 0.25f); lineTo(w * (ox + 0.26f), h * 0.50f); lineTo(w * ox, h * 0.75f) }
-                else { moveTo(w * ox, h * 0.25f); lineTo(w * (ox - 0.26f), h * 0.50f); lineTo(w * ox, h * 0.75f) }
-            }
-            drawPath(p, color.copy(alpha = alpha), style = st)
-        }
-        val dotX = if (forward) w * 0.74f else w * 0.26f
-        drawCircle(color.copy(alpha = 0.85f), radius = sw * 0.58f, center = Offset(dotX, h * 0.50f))
-    }
-}
+
 
 @Composable
 fun HeartVectorIcon(color: Color, filled: Boolean = false, size: Dp = 18.dp, modifier: Modifier = Modifier) {
@@ -86,16 +66,7 @@ fun HeartVectorIcon(color: Color, filled: Boolean = false, size: Dp = 18.dp, mod
     }
 }
 
-@Composable
-fun MenuVectorIcon(color: Color, size: Dp = 16.dp, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(size)) {
-        val w = this.size.width; val h = this.size.height
-        val sw = h * 0.11f
-        listOf(0.26f, 0.50f, 0.74f).forEach { y ->
-            drawLine(color, Offset(w * 0.16f, h * y), Offset(w * 0.84f, h * y), sw, StrokeCap.Round)
-        }
-    }
-}
+
 
 @Composable
 fun ChevronRightVectorIcon(color: Color, size: Dp = 16.dp, modifier: Modifier = Modifier) {

@@ -79,11 +79,13 @@ class FeedPrebufferManager(
                 val t0 = System.currentTimeMillis()
                 var timedOut = false
                 var watchdog: Job? = null
+                var localWriter: CacheWriter? = null
                 val res = try {
                     runCatching {
                         val ds = cacheDataSourceFactory.createDataSourceForDownloading()
                         val spec = DataSpec.Builder().setUri(Uri.parse(u)).setKey(k).setPosition(0L).setLength(960L * 1024L).build()
                         val w = CacheWriter(ds, spec, null, null)
+                        localWriter = w
                         activeWriter = w
                         watchdog = launch {
                             delay(6_000L)
@@ -131,8 +133,8 @@ class FeedPrebufferManager(
                         com.poixtig.pulso.diag.PulsoDiagnostics.log("Preload", "FAIL ${dt}ms ${ex?.javaClass?.simpleName}: ${ex?.message?.take(80)}")
                     }
                 }
-                activeWriter = null
-                activeKey = null
+                if (activeWriter === localWriter) activeWriter = null
+                if (activeKey == k) activeKey = null
             }
         }
     }

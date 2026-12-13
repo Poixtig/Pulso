@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -165,10 +166,11 @@ class SinglePlayerHost(
         exoPlayer.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_BUFFERING) prebufferManager.cancel()
-                _uiState.value = _uiState.value.copy(isBuffering = state == Player.STATE_BUFFERING, durationMs = exoPlayer.duration.coerceAtLeast(0L))
+                val dur = exoPlayer.duration.coerceAtLeast(0L)
+                _uiState.update { it.copy(isBuffering = state == Player.STATE_BUFFERING, durationMs = dur) }
                 if (state == Player.STATE_ENDED) onVideoEndedCb?.invoke()
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { _uiState.value = _uiState.value.copy(isPlaying = isPlaying) }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { _uiState.update { it.copy(isPlaying = isPlaying) } }
             override fun onRenderedFirstFrame() {
                 firstFrameWatchdog?.cancel()
                 stallRecoveryCount = 0
@@ -179,11 +181,11 @@ class SinglePlayerHost(
                     PulsoCdnHealthTracker.recordFirstFrameLatency(lastLoadedUrl, ms)
                     com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "firstFrame=${ms}ms preloaded=${prebufferManager.isCached(currentItem?.videoUrl)}")
                 }
-                _uiState.value = _uiState.value.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null)
+                _uiState.update { it.copy(firstFrameRendered = true, isBuffering = false, errorMessage = null) }
                 currentItem?.let { onFirstFrameCb?.invoke(it) }
             }
             override fun onVideoSizeChanged(sz: VideoSize) {
-                if (sz.width > 0 && sz.height > 0) _uiState.value = _uiState.value.copy(videoWidth = sz.width, videoHeight = sz.height)
+                if (sz.width > 0 && sz.height > 0) _uiState.update { it.copy(videoWidth = sz.width, videoHeight = sz.height) }
             }
             override fun onPlayerError(error: PlaybackException) {
                 firstFrameWatchdog?.cancel()
@@ -195,7 +197,7 @@ class SinglePlayerHost(
                 if (item != null && item.isImagePost) {
                     com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "ImagePost BGM fallback to silent: ${error.errorCodeName}")
                     runCatching { exoPlayer.stop() }
-                    _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false, firstFrameRendered = true, errorMessage = null)
+                    _uiState.update { it.copy(isBuffering = false, isPlaying = false, firstFrameRendered = true, errorMessage = null) }
                     return
                 }
                 val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
@@ -249,8 +251,8 @@ class SinglePlayerHost(
                     val httpCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: -1
                     val isHttpExpired = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
                     com.poixtig.pulso.diag.PulsoDiagnostics.log("Player", "Error ${error.errorCodeName} httpCode=$httpCode httpExpired=$isHttpExpired")
-                    _uiState.value = _uiState.value.copy(isBuffering = false, isPlaying = false, isHttpStatusError = isHttpExpired,
-                        errorMessage = if (isHttpExpired) "视频链接不可用 (HTTP $httpCode)，按确认键刷新内容池" else "视频播放失败 (${error.errorCodeName})，按确认键重试或下键切下一条")
+                    _uiState.update { it.copy(isBuffering = false, isPlaying = false, isHttpStatusError = isHttpExpired,
+                        errorMessage = if (isHttpExpired) "视频链接不可用 (HTTP $httpCode)，按确认键刷新内容池" else "视频播放失败 (${error.errorCodeName})，按确认键重试或下键切下一条") }
                     if (isHttpExpired) onHttpExpiredCb?.invoke()
                 }
             }
@@ -267,7 +269,7 @@ class SinglePlayerHost(
                     _positionMs.value = pos
                     val dur = exoPlayer.duration.coerceAtLeast(0L)
                     if (dur > 0L && _uiState.value.durationMs != dur) {
-                        _uiState.value = _uiState.value.copy(durationMs = dur)
+                        _uiState.update { it.copy(durationMs = dur) }
                     }
                 }
                 delay(500L)
@@ -329,7 +331,7 @@ class SinglePlayerHost(
         val ranked = rankedRaw.filterNot { prebufferManager.isExpired403(it) }.ifEmpty { rankedRaw }
         val primaryUrl = ranked.firstOrNull() ?: item.videoUrl
         activeRankedUrls = ranked
-        currentItem = item; backupUrlIndex = if (ranked.size > 1) 1 else 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancel()
+        currentItem = item; backupUrlIndex = 1; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancel()
         lastSpeedSampleBytes = transferredBytes.get(); lastSpeedSampleMs = android.os.SystemClock.elapsedRealtime(); lastMeasuredBytesPerSec = 0L
         val s = preferences.settings.value
         exoPlayer.repeatMode = if (s.autoAdvanceNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
@@ -340,6 +342,8 @@ class SinglePlayerHost(
     }
     fun retryCurrent() { currentItem?.let { playItem(it) } }
     fun playExternalUrl(url: String, startPositionMs: Long = 0L) = onMain {
+        firstFrameWatchdog?.cancel()
+        stallRecoveryCount = 0
         currentItem = null; backupUrlIndex = 0; usedH264Fallback = false; playStartMs = System.currentTimeMillis(); prebufferManager.cancel()
         exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
         exoPlayer.playbackParameters = PlaybackParameters(1.0f)
@@ -369,7 +373,7 @@ class SinglePlayerHost(
         }
         val d = exoPlayer.duration.coerceAtLeast(0L)
         val t = if (d > 0L) targetMs.coerceIn(0L, d) else targetMs.coerceAtLeast(0L)
-        exoPlayer.seekTo(t); _positionMs.value = t; _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
+        exoPlayer.seekTo(t); _positionMs.value = t; _uiState.update { it.copy(positionMs = t, durationMs = d) }
     }
     private fun loadUrl(url: String, startPositionMs: Long = 0L, autoPlay: Boolean = true) = onMain {
         lastLoadedUrl = url
@@ -450,9 +454,9 @@ class SinglePlayerHost(
         }
         val d = exoPlayer.duration.coerceAtLeast(0L); if (d <= 0L) return@onMain
         val t = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, d)
-        exoPlayer.seekTo(t); _positionMs.value = t; _uiState.value = _uiState.value.copy(positionMs = t, durationMs = d)
+        exoPlayer.seekTo(t); _positionMs.value = t; _uiState.update { it.copy(positionMs = t, durationMs = d) }
     }
-    fun applySpeed(speed: Float) = onMain { exoPlayer.playbackParameters = PlaybackParameters(speed); _uiState.value = _uiState.value.copy(playbackSpeed = speed) }
+    fun applySpeed(speed: Float) = onMain { exoPlayer.playbackParameters = PlaybackParameters(speed); _uiState.update { it.copy(playbackSpeed = speed) } }
     fun applyAutoAdvance(auto: Boolean) = onMain { exoPlayer.repeatMode = if (auto) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
     fun stopForChannelSwitch() = onMain {
         firstFrameWatchdog?.cancel()

@@ -1,19 +1,7 @@
 package com.poixtig.pulso.ui.feed
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.poixtig.pulso.data.api.ShortVideoItem
 import com.poixtig.pulso.update.UpdateReleaseInfo
-import kotlin.math.abs
-
-object AmbientColorExtractor {
-    private val tints = listOf(Color(0xFF141821), Color(0xFF19141B), Color(0xFF121A18), Color(0xFF1C1614), Color(0xFF13161E), Color(0xFF17181C))
-    fun sideTintFor(key: String): Color = if (key.isBlank()) tints[0] else tints[abs(key.hashCode()) % tints.size]
-}
 
 enum class PlayContext(val key: String) { FEED("feed"), AUTHOR("author"), MIX("mix"), SEARCH("search"), JINGXUAN("jingxuan"), RECENT("recent") }
 

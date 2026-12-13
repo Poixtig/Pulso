@@ -1,10 +1,5 @@
 package com.poixtig.pulso.ui.feed
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.poixtig.pulso.data.api.FeedApiError
 import com.poixtig.pulso.data.api.FeedFetchDiagnostic
 import com.poixtig.pulso.data.api.ShortVideoItem
@@ -49,6 +44,7 @@ class FeedViewModel(
     internal var sleepJob: Job? = null
     internal var recentRecordJob: Job? = null
     internal var authorAutoLoadJob: Job? = null
+    internal var updateDownloadJob: Job? = null
     internal var needSyncMainPlayerAfterSearch: Boolean = false
     internal var needSyncMainPlayerAfterJingxuan: Boolean = false
     internal var lastReplyToggleMs: Long = 0L
@@ -57,11 +53,9 @@ class FeedViewModel(
     @Volatile internal var recover403InFlightId: String? = null
     internal var savedBaseSpeedBeforeTemp2x: Float = 1.0f
     internal val recentWatchedAtMap = ConcurrentHashMap<String, Long>()
-    internal var lastBackMs = 0L
     internal var pendingAdvanceAfterLoad = false
     internal var autoHealTriggered = false
     internal var lastSeekKeyMs = 0L
-    internal var seekEnteredBuffering = false
 
     init {
         playerHost.setCallbacks(
@@ -150,6 +144,8 @@ class FeedViewModel(
                 pendingAdvanceAfterLoad = false
                 PulsoDiagnostics.log("Feed", "FeedApiError: ${e.message}")
                 _screenState.update { it.copy(feedError = e.message ?: "接口请求受限，按确认键重试") }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 pendingAdvanceAfterLoad = false
                 PulsoDiagnostics.log("Feed", "Exception: ${e.message}")
@@ -227,10 +223,11 @@ class FeedViewModel(
         recentRecordJob?.cancel()
         hudJob?.cancel()
         pendingSeekTargetMs = -1L; seekCommitJob?.cancel(); seekJob?.cancel(); playerHost.setScrubbingMode(false)
-        val stNow = _screenState.value
-        val trimmedItems = if (stNow.playContext == PlayContext.FEED && stNow.items.size > 120 && index > 80) stNow.items.drop(40) else stNow.items
-        val trimmedIdx = if (trimmedItems !== stNow.items) (index - 40).coerceAtLeast(0) else index
-        _screenState.value = stNow.copy(items = trimmedItems, currentIndex = trimmedIdx, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false, autoplayCancelledForCurrent = false)
+        _screenState.update { stNow ->
+            val trimmedItems = if (stNow.playContext == PlayContext.FEED && stNow.items.size > 120 && index > 80) stNow.items.drop(40) else stNow.items
+            val trimmedIdx = if (trimmedItems !== stNow.items) (index - 40).coerceAtLeast(0) else index
+            stNow.copy(items = trimmedItems, currentIndex = trimmedIdx, seekBarActive = false, seekCapsuleVisible = false, seekPreviewMs = -1L, hudVisible = false, isUserPaused = false, autoplayCancelledForCurrent = false)
+        }
         val resumeMs = getVideoPos(item.awemeId)
         playerHost.playItem(item, startPositionMs = resumeMs)
         if (item.isImagePost) scheduleRecentRecord(item)
@@ -273,24 +270,15 @@ class FeedViewModel(
     internal var seekCommitJob: Job? = null
 
     internal var lastSeekDirection: Boolean? = null
-    internal var exploreJob: Job? = null
-    internal var exploreAutoLoadJob: Job? = null
     internal var exploreNextCursor: Long = 0L
     internal var exploreHasMore: Boolean = false
-    internal var exploreMode: String = ""
     internal var exploreTargetId: String = ""
     internal var savedMainItems: List<ShortVideoItem> = emptyList()
     internal var savedMainIndex: Int = 0
-    internal var savedMainPositionMs: Long = 0L
     internal var commentJob: Job? = null
     internal var commentTargetAwemeId: String = ""
     internal var commentNextCursor: Int = 0
     internal var historySyncJob: Job? = null
-    internal var prefetchJob: Job? = null
-    internal var tempDoubleSpeedActive: Boolean = false
-    internal var speedBeforeTempDouble: Float = 1.0f
-    internal var autoplayJob: Job? = null
-    internal var recoveringAwemeId: String = ""
 
     /** Instant 1-second precision tap (never triggers acceleration multiplier). */
     fun seekTap(forward: Boolean) {
@@ -430,7 +418,7 @@ class FeedViewModel(
     }
     fun showToast(m: String) { _screenState.update { it.copy(toastMessage = m) }; toastJob?.cancel(); toastJob = scope.launch { delay(2_600L); _screenState.update { it.copy(toastMessage = null) } } }
     internal fun showSym(s: String) { _screenState.update { it.copy(centerActionSymbol = s) }; symJob?.cancel(); symJob = scope.launch { delay(550L); _screenState.update { it.copy(centerActionSymbol = null) } } }
-    private var wasPlayingBeforeStop = false
+
     internal val syncedHistoryIds = java.util.Collections.synchronizedSet(HashSet<String>())
     internal var historySyncConsecutiveErrors = 0
     internal var lastSyncedAwemeId = ""
@@ -447,7 +435,6 @@ class FeedViewModel(
     fun onResume() {
         val st = _screenState.value
         val shouldPlay = !st.isUserPaused && !st.drawerOpen && !st.searchScreenOpen && !st.showQrLogin
-        wasPlayingBeforeStop = false
         scope.launch {
             delay(80L)
             playerHost.resumeForeground(shouldResumePlay = shouldPlay)
@@ -455,13 +442,11 @@ class FeedViewModel(
     }
     fun onPause() {
         historySyncJob?.cancel()
-        if (playerHost.uiState.value.isPlaying) wasPlayingBeforeStop = true
         playerHost.setScrubbingMode(false)
         playerHost.pauseForBackground()
     }
     fun onStop() {
         historySyncJob?.cancel()
-        if (playerHost.uiState.value.isPlaying) wasPlayingBeforeStop = true
         playerHost.setScrubbingMode(false)
         playerHost.pauseForBackground()
         lanCookieServer.stop()
@@ -470,8 +455,8 @@ class FeedViewModel(
     fun onDestroy() {
         hudJob?.cancel(); seekJob?.cancel(); seekCommitJob?.cancel(); toastJob?.cancel()
         symJob?.cancel(); sleepJob?.cancel(); recentRecordJob?.cancel()
-        authorAutoLoadJob?.cancel(); exploreJob?.cancel(); exploreAutoLoadJob?.cancel()
-        commentJob?.cancel(); historySyncJob?.cancel(); smartPrefetchJob?.cancel(); autoplayJob?.cancel()
+        authorAutoLoadJob?.cancel(); updateDownloadJob?.cancel()
+        commentJob?.cancel(); historySyncJob?.cancel(); smartPrefetchJob?.cancel()
         lanCookieServer.stop()
         dlnaReceiver.stop()
     }
