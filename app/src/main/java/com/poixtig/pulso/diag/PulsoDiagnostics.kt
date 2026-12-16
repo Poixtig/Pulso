@@ -112,8 +112,7 @@ object PulsoDiagnostics {
                             pf.delete()
                             sf.renameTo(pf)
                         }
-                        sf.appendText(lineToPersist + "
-", Charsets.UTF_8)
+                        sf.appendText(lineToPersist + "\n", Charsets.UTF_8)
                     }
                 }
             }
