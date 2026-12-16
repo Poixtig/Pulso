@@ -443,7 +443,13 @@ class DanmakuOverlayView(
             postDelayed(idleWakeRunnable, 220L)
             return
         }
-        val refreshHz = (display?.refreshRate ?: 60f).coerceIn(24f, 120f)
+        // Cap Mali-G52 danmaku canvas redraws to ~60fps even on 120Hz/144Hz Mini LED panels
+        val minFrameIntervalNs = 15_500_000L
+        if (lastFrameNanos != 0L && (frameTimeNanos - lastFrameNanos) < minFrameIntervalNs) {
+            Choreographer.getInstance().postFrameCallback(this)
+            return
+        }
+        val refreshHz = (display?.refreshRate ?: 60f).coerceIn(24f, 60f)
         val expectedFrameNs = (1_000_000_000f / refreshHz).toLong()
         val dropThresholdNs = maxOf((expectedFrameNs * 1.65).toLong(), 36_000_000L)
         val dtNs = if (lastFrameNanos == 0L) expectedFrameNs else (frameTimeNanos - lastFrameNanos)

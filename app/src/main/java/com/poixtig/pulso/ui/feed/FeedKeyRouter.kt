@@ -133,7 +133,7 @@ internal fun handleFeedPreviewKeyEvent(
             }
             true
         }
-        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> {
             if (screenState.dlnaCastActive) return true
             val rep = ev.nativeKeyEvent.repeatCount
             val now = System.currentTimeMillis()
@@ -144,7 +144,7 @@ internal fun handleFeedPreviewKeyEvent(
             }
             true
         }
-        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
             if (screenState.dlnaCastActive) return true
             val rep = ev.nativeKeyEvent.repeatCount
             val now = System.currentTimeMillis()

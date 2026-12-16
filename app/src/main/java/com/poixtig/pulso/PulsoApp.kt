@@ -90,6 +90,15 @@ class PulsoApp : Application() {
             singlePlayerHost.enforceVideoCacheQuota((cap * 75L) / 100L)
             trimImageCacheDir(java.io.File(cacheDir, IMG_CACHE_DIR), (cap * 25L) / 100L)
         }
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            while (true) {
+                kotlinx.coroutines.delay(15L * 60_000L)
+                val rt = Runtime.getRuntime()
+                val javaMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+                val nativeMb = android.os.Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)
+                com.poixtig.pulso.diag.PulsoDiagnostics.log("Memory", "watermark java=${javaMb}MB native=${nativeMb}MB")
+            }
+        }
     }
 
     fun trimImageCacheDir(imgDir: java.io.File, maxBytes: Long) {

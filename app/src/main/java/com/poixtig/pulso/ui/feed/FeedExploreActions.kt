@@ -189,6 +189,8 @@ internal fun FeedViewModel.startAuthorAutoFullLoad(app: com.poixtig.pulso.PulsoA
                 _screenState.update { it.copy(exploreHasMore = false) }
                 break
             }
+            val prevCursor = exploreNextCursor
+            val cursorAdvanced = page.nextCursor > 0L && page.nextCursor != prevCursor
             exploreNextCursor = page.nextCursor
             val existingIds = _screenState.value.exploreItems.map { it.awemeId }.toHashSet()
             val fresh = page.items.filter { it.awemeId !in existingIds }
@@ -197,12 +199,14 @@ internal fun FeedViewModel.startAuthorAutoFullLoad(app: com.poixtig.pulso.PulsoA
                 _screenState.update { it.copy(exploreHasMore = false) }
                 break
             }
-            val merged = _screenState.value.exploreItems + fresh
-            val capped = page.hasMore && merged.size >= maxItems
-            com.poixtig.pulso.data.api.PulsoExploreCache.putAuthorList(targetId, merged, exploreNextCursor, page.hasMore)
+            val rawMerged = _screenState.value.exploreItems + fresh
+            val merged = if (rawMerged.size > 180) rawMerged.take(180) else rawMerged
+            val realHasMore = page.hasMore && cursorAdvanced && merged.size < 180
+            val capped = realHasMore && merged.size >= maxItems
+            com.poixtig.pulso.data.api.PulsoExploreCache.putAuthorList(targetId, merged, exploreNextCursor, realHasMore)
             _screenState.update { it.copy(
                 exploreItems = merged,
-                exploreHasMore = page.hasMore,
+                exploreHasMore = realHasMore,
                 exploreAutoLoadCapped = capped
             ) }
             pages++

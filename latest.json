@@ -1,10 +1,10 @@
 {
-  "version": "1.0.22",
-  "versionName": "1.0.22",
-  "versionCode": 96,
-  "tag": "v1.0.22",
+  "version": "1.0.23",
+  "versionName": "1.0.23",
+  "versionCode": 97,
+  "tag": "v1.0.23",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.22/Pulso-v1.0.22-armeabi-v7a-release.apk",
-  "releaseNotes": "v1.0.22 深度硬件与系统治理（针对小米 S Pro Mini LED / MT9653 / Mali-G52 MC1 / 澎湃 OS 3）：\n- 移除 4K 逐帧 RenderEffect/AGSL 全屏模糊与 14 处高开销焦点投影，大幅降低 Mali-G52 GPU 负载\n- 适配 Android 14 未知来源安装权限守卫与分批可取消 OTA 镜像竞速\n- 新增 MainActivity 轻量播放现场持久化与 uiMode 防重建配置，抵御澎湃 OS 3 后台回收\n- 报错浮层升级为显式可获焦「立即重试 / 打开诊断」双按钮，消除焦点盲区\n- 精选页增加加载防重入锁、单频道 120 条 / 3 频道 LRU 上限并接入 onTrimMemory\n- 通过 MediaCodecList 探测自动解锁 10-bit HEVC HDR10 硬解\n- 精简暂停底栏并修正左右空间近邻焦点流转，优化 Mini LED 暗光防光晕色板（扫码底板与焦点胶囊去刺眼纯白）\n- 全仓替换 SimpleDateFormat 为零分配 DateTimeFormatter，新增持久化滚动诊断日志与堆/Native 内存水位",
-  "notes": "v1.0.22 深度硬件与系统治理（针对小米 S Pro Mini LED / MT9653 / Mali-G52 MC1 / 澎湃 OS 3）：\n- 移除 4K 逐帧 RenderEffect/AGSL 全屏模糊与 14 处高开销焦点投影，大幅降低 Mali-G52 GPU 负载\n- 适配 Android 14 未知来源安装权限守卫与分批可取消 OTA 镜像竞速\n- 新增 MainActivity 轻量播放现场持久化与 uiMode 防重建配置，抵御澎湃 OS 3 后台回收\n- 报错浮层升级为显式可获焦「立即重试 / 打开诊断」双按钮，消除焦点盲区\n- 精选页增加加载防重入锁、单频道 120 条 / 3 频道 LRU 上限并接入 onTrimMemory\n- 通过 MediaCodecList 探测自动解锁 10-bit HEVC HDR10 硬解\n- 精简暂停底栏并修正左右空间近邻焦点流转，优化 Mini LED 暗光防光晕色板（扫码底板与焦点胶囊去刺眼纯白）\n- 全仓替换 SimpleDateFormat 为零分配 DateTimeFormatter，新增持久化滚动诊断日志与堆/Native 内存水位"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.23/Pulso-v1.0.23-armeabi-v7a-release.apk",
+  "releaseNotes": "v1.0.23 144Hz 弹幕节流与长时运行稳定性加固：\n- 弹幕 Choreographer 帧率上限钳位至 60fps，避免 120Hz/144Hz Mini LED 屏幕下 Mali-G52 MC1 无效重绘\n- 作者作品探索页增加游标停滞防死循环校验与 180 条硬上限内存保护\n- 遥控器按键路由新增标准 KEYCODE_MEDIA_NEXT / KEYCODE_MEDIA_PREVIOUS 切集支持\n- 新增每 15 分钟一次的 Java/Native 堆内存水位采样并持久化至 diag_session.log",
+  "notes": "v1.0.23 144Hz 弹幕节流与长时运行稳定性加固：\n- 弹幕 Choreographer 帧率上限钳位至 60fps，避免 120Hz/144Hz Mini LED 屏幕下 Mali-G52 MC1 无效重绘\n- 作者作品探索页增加游标停滞防死循环校验与 180 条硬上限内存保护\n- 遥控器按键路由新增标准 KEYCODE_MEDIA_NEXT / KEYCODE_MEDIA_PREVIOUS 切集支持\n- 新增每 15 分钟一次的 Java/Native 堆内存水位采样并持久化至 diag_session.log"
 }
