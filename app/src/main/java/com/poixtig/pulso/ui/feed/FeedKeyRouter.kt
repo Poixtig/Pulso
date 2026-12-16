@@ -99,7 +99,7 @@ internal fun handleFeedPreviewKeyEvent(
         return viewModel.handleBackPress()
     }
 
-    if (code == KeyEvent.KEYCODE_MENU) {
+    if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_SETTINGS || code == KeyEvent.KEYCODE_INFO) {
         if (screenState.exploreTitle != null || screenState.commentDrawerOpen || screenState.searchScreenOpen || screenState.jingxuanOpen || screenState.dlnaCastActive) return false
         if (screenState.drawerOpen) {
             viewModel.closeDrawer()

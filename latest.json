@@ -1,10 +1,10 @@
 {
-  "version": "1.0.25",
-  "versionName": "1.0.25",
-  "versionCode": 99,
-  "tag": "v1.0.25",
+  "version": "1.0.26",
+  "versionName": "1.0.26",
+  "versionCode": 100,
+  "tag": "v1.0.26",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.25/Pulso-v1.0.25-armeabi-v7a-release.apk",
-  "releaseNotes": "v1.0.25 HDR10/编码格式异常自动回退兜底：\n- 将 ERROR_CODE_DECODING_FORMAT_UNSUPPORTED 纳入 H.264/720p 自动回退链路，确保 10-bit/HDR10 异常流无缝降级续播\n- 备用 CDN 重试跳过当前已失败 URL，避免无效重复请求",
-  "notes": "v1.0.25 HDR10/编码格式异常自动回退兜底：\n- 将 ERROR_CODE_DECODING_FORMAT_UNSUPPORTED 纳入 H.264/720p 自动回退链路，确保 10-bit/HDR10 异常流无缝降级续播\n- 备用 CDN 重试跳过当前已失败 URL，避免无效重复请求"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.26/Pulso-v1.0.26-armeabi-v7a-release.apk",
+  "releaseNotes": "v1.0.26 澎湃 OS 3 遥控器按键冗余兜底与长时切集解码器周期清理：\n- 菜单快捷栏新增 KEYCODE_SETTINGS / KEYCODE_INFO 映射，规避部分系统拦截 KEYCODE_MENU\n- 每连续切集 50 条自动清理一次 MediaCodec 管线状态，兼顾瞬时起播与长时图形内存健康",
+  "notes": "v1.0.26 澎湃 OS 3 遥控器按键冗余兜底与长时切集解码器周期清理：\n- 菜单快捷栏新增 KEYCODE_SETTINGS / KEYCODE_INFO 映射，规避部分系统拦截 KEYCODE_MENU\n- 每连续切集 50 条自动清理一次 MediaCodec 管线状态，兼顾瞬时起播与长时图形内存健康"
 }

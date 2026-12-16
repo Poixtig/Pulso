@@ -161,6 +161,7 @@ class SinglePlayerHost(
     private var ticker: Job? = null
     private var firstFrameWatchdog: Job? = null
     private var stallRecoveryCount = 0
+    private var videoSwitchCount = 0
 
     init {
         exoPlayer.addListener(object : Player.Listener {
@@ -377,7 +378,8 @@ class SinglePlayerHost(
     }
     private fun loadUrl(url: String, startPositionMs: Long = 0L, autoPlay: Boolean = true) = onMain {
         lastLoadedUrl = url
-        if (preferences.settings.value.resetDecoderOnSwitch) {
+        videoSwitchCount++
+        if (preferences.settings.value.resetDecoderOnSwitch || (videoSwitchCount % 50 == 0)) {
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
         }
