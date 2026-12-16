@@ -81,4 +81,18 @@ class PulsoCoreUnitTest {
         assertTrue(cleaned[0].text.endsWith("×2"))
         assertFalse(cleaned[1].text.endsWith("×2"))
     }
+
+    @Test
+    fun qoeSummaryTracks429AndCodecResets() {
+        val logs = listOf(
+            "04:01:00.100 [Explore] fail 120ms HTTP 429",
+            "04:01:05.200 [Player] First-frame 5.5s stall -> reset MediaCodec reload",
+            "04:01:10.300 [Player] firstFrame=300ms preloaded=true"
+        )
+        val summary = PulsoDiagnostics.computeQoeSummary(logs)
+        assertTrue(summary.contains("http429=1"))
+        assertTrue(summary.contains("codecResets=1"))
+        assertTrue(summary.contains("avgFirstFrame=300ms"))
+        assertTrue(summary.contains("preloadHit=100%"))
+    }
 }
