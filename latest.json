@@ -1,10 +1,10 @@
 {
-  "version": "1.0.23",
-  "versionName": "1.0.23",
-  "versionCode": 97,
-  "tag": "v1.0.23",
+  "version": "1.0.24",
+  "versionName": "1.0.24",
+  "versionCode": 98,
+  "tag": "v1.0.24",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.23/Pulso-v1.0.23-armeabi-v7a-release.apk",
-  "releaseNotes": "v1.0.23 144Hz 弹幕节流与长时运行稳定性加固：\n- 弹幕 Choreographer 帧率上限钳位至 60fps，避免 120Hz/144Hz Mini LED 屏幕下 Mali-G52 MC1 无效重绘\n- 作者作品探索页增加游标停滞防死循环校验与 180 条硬上限内存保护\n- 遥控器按键路由新增标准 KEYCODE_MEDIA_NEXT / KEYCODE_MEDIA_PREVIOUS 切集支持\n- 新增每 15 分钟一次的 Java/Native 堆内存水位采样并持久化至 diag_session.log",
-  "notes": "v1.0.23 144Hz 弹幕节流与长时运行稳定性加固：\n- 弹幕 Choreographer 帧率上限钳位至 60fps，避免 120Hz/144Hz Mini LED 屏幕下 Mali-G52 MC1 无效重绘\n- 作者作品探索页增加游标停滞防死循环校验与 180 条硬上限内存保护\n- 遥控器按键路由新增标准 KEYCODE_MEDIA_NEXT / KEYCODE_MEDIA_PREVIOUS 切集支持\n- 新增每 15 分钟一次的 Java/Native 堆内存水位采样并持久化至 diag_session.log"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.24/Pulso-v1.0.24-armeabi-v7a-release.apk",
+  "releaseNotes": "v1.0.24 局域网安全加固、LMK 诊断回溯与精选页 Mini LED 护眼优化：\n- LanCookieServer 增加仅允许局域网/本机 Peer 访问的 403 白名单拦截\n- 诊断报告自动附带上一会话滚动日志尾部 120 行，支持 LMK 强杀后扫码回溯\n- 精选页底色与卡片文案收敛至 Mini LED 暗光防光晕色阶（#14171F / #E4E7EE）",
+  "notes": "v1.0.24 局域网安全加固、LMK 诊断回溯与精选页 Mini LED 护眼优化：\n- LanCookieServer 增加仅允许局域网/本机 Peer 访问的 403 白名单拦截\n- 诊断报告自动附带上一会话滚动日志尾部 120 行，支持 LMK 强杀后扫码回溯\n- 精选页底色与卡片文案收敛至 Mini LED 暗光防光晕色阶（#14171F / #E4E7EE）"
 }

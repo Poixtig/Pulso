@@ -186,6 +186,18 @@ object PulsoDiagnostics {
             appendLine("```text")
             appendLine(logs.ifBlank { "(暂无日志)" })
             appendLine("```")
+            val prevLines = runCatching {
+                val pf = File(context.applicationContext.filesDir, SESSION_PREV_FILE)
+                if (pf.exists()) pf.readLines(Charsets.UTF_8).takeLast(120) else emptyList()
+            }.getOrDefault(emptyList())
+            if (prevLines.isNotEmpty()) {
+                appendLine()
+                appendLine("#### 上次会话滚动日志尾部（用于 LMK 强杀回溯，最新 ${prevLines.size} 条）")
+                appendLine("```text")
+                appendLine(prevLines.joinToString("
+"))
+                appendLine("```")
+            }
         }
     }
 

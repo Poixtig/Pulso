@@ -82,8 +82,17 @@ class LanCookieServer(
         onCookieUpdated(h); Result.success(h)
     }
 
+    private fun isAllowedLanPeer(addr: java.net.InetAddress?): Boolean {
+        if (addr == null) return false
+        return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
+    }
+
     private suspend fun handleClient(c: Socket) {
         c.use { s ->
+            if (!isAllowedLanPeer(s.inetAddress)) {
+                writeHttp(s, 403, "text/plain; charset=utf-8", "Forbidden: LAN peers only")
+                return
+            }
             s.soTimeout = 5000
             val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
             val line = reader.readLine() ?: return

@@ -266,7 +266,7 @@ fun PulsoJingxuanScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0D12))
+            .background(Color(0xFF14171F))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
                     jumpToTopBar(); true
@@ -368,8 +368,8 @@ fun PulsoJingxuanScreen(
                                     containerColor = Color(0xFF151821),
                                     focusedContainerColor = Color(0xFF232836),
                                     pressedContainerColor = Color(0xFF2A2F40),
-                                    contentColor = Color.White,
-                                    focusedContentColor = Color.White
+                                    contentColor = Color(0xFFE4E7EE),
+                                    focusedContentColor = Color(0xFFE4E7EE)
                                 ),
                                 border = ClickableSurfaceDefaults.border(
                                     border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x1EFFFFFF)), shape = RoundedCornerShape(12.dp)),
@@ -393,7 +393,7 @@ fun PulsoJingxuanScreen(
                                         Text(if (lk.isNotBlank()) "♡ $lk" else "", color = Color(0xEEFFFFFF), fontSize = 12.sp)
                                         val durSec = item.durationMs / 1000L
                                         if (durSec > 0L) {
-                                            Text("%02d:%02d".format(durSec / 60L, durSec % 60L), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            Text("%02d:%02d".format(durSec / 60L, durSec % 60L), color = Color(0xFFE4E7EE), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
