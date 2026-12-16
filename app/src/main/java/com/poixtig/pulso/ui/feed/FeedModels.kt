@@ -82,7 +82,7 @@ internal fun formatPublishTime(epochSec: Long): String {
         diffSec < 3600L -> "${diffSec / 60L}分钟前"
         diffSec < 86400L -> "${diffSec / 3600L}小时前"
         diffSec < 86400L * 7L -> "${diffSec / 86400L}天前"
-        else -> java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(epochSec * 1000L))
+        else -> java.time.Instant.ofEpochSecond(epochSec).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
     }
 }
 

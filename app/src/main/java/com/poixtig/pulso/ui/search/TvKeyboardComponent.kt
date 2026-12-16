@@ -333,7 +333,7 @@ internal fun TvKeyboardPanel(
 @Composable
 private fun WheelKeyBubble(letter: String) {
     Box(
-        Modifier.size(46.dp).shadow(6.dp, RoundedCornerShape(12.dp)).background(Color.White, RoundedCornerShape(12.dp)),
+        Modifier.size(46.dp).background(Color(0xFFD8DDE6), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center
     ) {
         Text(letter, color = Color(0xFF0E1015), fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -358,8 +358,7 @@ private fun TvOsKeyCap(
     Box(
         modifier = modifier.height(height)
             .graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(10.dp))
-            .background(if (focused) Color.White else Color(0x16FFFFFF), RoundedCornerShape(10.dp))
+            .background(if (focused) Color(0xFFD8DDE6) else Color(0x16FFFFFF), RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -399,8 +398,7 @@ private fun TvOsCandidateChip(word: String, onClick: () -> Unit) {
     Box(
         Modifier
             .graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 8.dp else 0.dp, RoundedCornerShape(999.dp))
-            .background(if (focused) Color.White else Color(0x24FFFFFF), RoundedCornerShape(999.dp))
+            .background(if (focused) Color(0xFFD8DDE6) else Color(0x24FFFFFF), RoundedCornerShape(999.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {

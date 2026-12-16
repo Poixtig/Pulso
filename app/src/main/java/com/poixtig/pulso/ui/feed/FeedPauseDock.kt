@@ -67,6 +67,7 @@ internal fun QuickPauseActionBar(
     showAutoplayDirection: Boolean,
     autoplayShortLabel: String,
     resumeFocus: FocusRequester,
+    settingsFocus: FocusRequester = remember { FocusRequester() },
     searchBtnFocus: FocusRequester,
     onResume: () -> Unit,
     onComment: () -> Unit,
@@ -79,6 +80,7 @@ internal fun QuickPauseActionBar(
     onToggleDanmaku: () -> Unit,
     onCycleAutoplay: () -> Unit,
     onFocusUpToChannels: () -> Unit = {},
+    onFocusUpToSearch: () -> Unit = onFocusUpToChannels,
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
@@ -182,28 +184,34 @@ internal fun QuickPauseActionBar(
             }
         }
 
-        // 3. Unified Single-Row Control Chips (DPAD_UP jumps deterministically to top-left channels!)
+        // 3. Streamlined Single-Row Control Chips with spatial left/right DPAD_UP continuity
+        val leftUpMod = Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                onFocusUpToChannels(); true
+            } else false
+        }
+        val rightUpMod = Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                onFocusUpToSearch(); true
+            } else false
+        }
         Row(
-            Modifier.fillMaxWidth().onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    onFocusUpToChannels(); true
-                } else false
-            },
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = leftUpMod, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 QuickBarChip(if (isPlayingNow) "暂停播放" else "继续播放", primary = true, modifier = Modifier.focusRequester(resumeFocus), onClick = onResume)
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0x2EFFFFFF)))
                 QuickBarChip(if (item.commentCount > 0L) "评论 ${formatCount(item.commentCount)}" else "评论", primary = false, modifier = Modifier, onClick = onComment)
-                if (item.desc.isNotBlank()) QuickBarChip("完整简介", primary = false, modifier = Modifier, onClick = onFullDesc)
+                if (item.desc.isNotBlank()) QuickBarChip("简介", primary = false, modifier = Modifier, onClick = onFullDesc)
                 if (item.authorId.isNotBlank()) QuickBarChip("作者主页", primary = false, modifier = Modifier, onClick = onAuthor)
                 if (item.mixId.isNotBlank()) QuickBarChip("合集", primary = false, modifier = Modifier, onClick = onMix)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (isTempDoubleSpeed) QuickBarChip("恢复 1.0x", primary = false, modifier = Modifier, onClick = onCancelTemp2x)
-                QuickBarChip("倍速 ${playbackSpeed}x", primary = false, modifier = Modifier, onClick = onCycleAutoplay)
-                QuickBarChip("更多设置", primary = false, modifier = Modifier, onClick = onSettings)
+            Row(modifier = rightUpMod, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val speedLabel = if (isTempDoubleSpeed) "倍速 2.0x · 恢复" else "倍速 ${playbackSpeed}x"
+                QuickBarChip(speedLabel, primary = false, modifier = Modifier, onClick = if (isTempDoubleSpeed) onCancelTemp2x else onCycleAutoplay)
+                QuickBarChip("更多设置", primary = false, modifier = Modifier.focusRequester(settingsFocus), onClick = onSettings)
             }
         }
     }

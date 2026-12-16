@@ -161,6 +161,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
     }
     val searchBtnFocus = remember { FocusRequester() }
     val resumeBtnFocus = remember { FocusRequester() }
+    val settingsBtnFocus = remember { FocusRequester() }
     val topChannelFocus = remember { FocusRequester() }
     DisposableEffect(playerState.isPlaying) {
         val win = (ctx as? android.app.Activity)?.window
@@ -489,12 +490,53 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         }
 
         val err = playerState.errorMessage ?: screenState.feedError
-        if (err != null) {
-            Box(Modifier.align(Alignment.Center).background(Color(0xE614171E), RoundedCornerShape(10.dp)).border(1.dp, PulsoColors.BorderHairline, RoundedCornerShape(10.dp)).padding(24.dp)) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (err != null && !hasModalOverlay) {
+            val errRetryFocus = remember { FocusRequester() }
+            var retryFocused by remember { mutableStateOf(false) }
+            var diagFocused by remember { mutableStateOf(false) }
+            LaunchedEffect(err) {
+                delay(60L)
+                runCatching { errRetryFocus.requestFocus() }
+            }
+            Box(
+                Modifier.align(Alignment.Center)
+                    .background(Color(0xF014171F), RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0x30D8DDE6), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 28.dp, vertical = 22.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(err, color = PulsoColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(6.dp))
-                    Text("按确认键重试 · 暂停后点击右下角「设置」查看诊断", color = PulsoColors.TextSecondary, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            Modifier.focusRequester(errRetryFocus)
+                                .onFocusChanged { retryFocused = it.isFocused }
+                                .focusable()
+                                .background(if (retryFocused) Color(0xFFD8DDE6) else Color(0x22FFFFFF), RoundedCornerShape(999.dp))
+                                .border(1.5.dp, if (retryFocused) Color(0xFFE6E8EE) else Color(0x30FFFFFF), RoundedCornerShape(999.dp))
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        viewModel.togglePlayPause(); true
+                                    } else false
+                                }
+                                .padding(horizontal = 22.dp, vertical = 9.dp)
+                        ) {
+                            Text("立即重试", color = if (retryFocused) Color(0xFF11141B) else PulsoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(
+                            Modifier.onFocusChanged { diagFocused = it.isFocused }
+                                .focusable()
+                                .background(if (diagFocused) Color(0xFFD8DDE6) else Color(0x1AFFFFFF), RoundedCornerShape(999.dp))
+                                .border(1.5.dp, if (diagFocused) Color(0xFFE6E8EE) else Color(0x26FFFFFF), RoundedCornerShape(999.dp))
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
+                                        viewModel.openDrawer(); true
+                                    } else false
+                                }
+                                .padding(horizontal = 20.dp, vertical = 9.dp)
+                        ) {
+                            Text("打开诊断", color = if (diagFocused) Color(0xFF11141B) else PulsoColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                 }
             }
         }
@@ -584,6 +626,13 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                     runCatching { resumeBtnFocus.requestFocus() }; true
                 } else false
             }
+            val downToRightBarMod = Modifier.onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    runCatching { settingsBtnFocus.requestFocus() }
+                        .onFailure { runCatching { resumeBtnFocus.requestFocus() } }
+                    true
+                } else false
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -596,8 +645,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 ChannelSquareTab("关注", selected = (settings.activeChannel == FeedChannel.FOLLOW), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FOLLOW) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; viewModel.switchChannel(FeedChannel.FOLLOW) }
                 ChannelSquareTab("精选", selected = (settings.activeChannel == FeedChannel.FEATURED || screenState.jingxuanOpen), modifier = downToBarMod.then(if (settings.activeChannel == FeedChannel.FEATURED) Modifier.focusRequester(topChannelFocus) else Modifier)) { menuQuickBarVisible = false; jingxuanState.activeChannel = FeedChannel.FEATURED; viewModel.openJingxuanScreen() }
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0x33FFFFFF)))
-                ChannelSquareTab("搜索", selected = false, modifier = downToBarMod.focusRequester(searchBtnFocus)) { menuQuickBarVisible = false; viewModel.openSearchScreen() }
-                ChannelSquareTab("最近", selected = screenState.exploreIsRecent, modifier = downToBarMod) { menuQuickBarVisible = false; viewModel.openRecentWatched(ctx.applicationContext as com.poixtig.pulso.PulsoApp) }
+                ChannelSquareTab("搜索", selected = false, modifier = downToRightBarMod.focusRequester(searchBtnFocus)) { menuQuickBarVisible = false; viewModel.openSearchScreen() }
+                ChannelSquareTab("最近", selected = screenState.exploreIsRecent, modifier = downToRightBarMod) { menuQuickBarVisible = false; viewModel.openRecentWatched(ctx.applicationContext as com.poixtig.pulso.PulsoApp) }
             }
         }
         // Apple tvOS Frameless Bottom Scrim Control Bar
@@ -633,6 +682,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 showAutoplayDirection = screenState.playContext != PlayContext.FEED,
                 autoplayShortLabel = settings.autoplayMode.shortLabel,
                 resumeFocus = resumeBtnFocus,
+                settingsFocus = settingsBtnFocus,
                 searchBtnFocus = searchBtnFocus,
                 onResume = { menuQuickBarVisible = false; viewModel.togglePlayPause() },
                 onComment = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.openCommentDrawer(app) },
@@ -645,6 +695,7 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 onToggleDanmaku = { viewModel.toggleDanmaku() },
                 onCycleAutoplay = { viewModel.cyclePlaybackSpeed() },
                 onFocusUpToChannels = { runCatching { topChannelFocus.requestFocus() } },
+                onFocusUpToSearch = { runCatching { searchBtnFocus.requestFocus() }.onFailure { runCatching { topChannelFocus.requestFocus() } } },
                 modifier = Modifier.fillMaxWidth()
             )
         }

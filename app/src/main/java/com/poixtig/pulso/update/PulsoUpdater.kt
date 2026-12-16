@@ -2,6 +2,8 @@ package com.poixtig.pulso.update
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.poixtig.pulso.BuildConfig
 import com.poixtig.pulso.data.prefs.UpdateChannel
@@ -13,12 +15,20 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -40,6 +50,12 @@ data class UpdateCheckOutcome(
     val sourceUsed: String,
     val remoteVersion: String
 )
+
+enum class InstallLaunchResult {
+    LAUNCHED,
+    NEED_PERMISSION,
+    FAILED
+}
 
 private data class ParsedManifest(
     val tag: String,
@@ -108,19 +124,37 @@ object PulsoUpdater {
         return out.entries.map { it.key to it.value }
     }
 
+    private suspend fun Call.awaitCancellable(): Response = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { runCatching { cancel() } }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(e)
+            }
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isActive) {
+                    cont.resume(response)
+                } else {
+                    runCatching { response.close() }
+                }
+            }
+        })
+    }
+
     private suspend fun probeFastestApkMirror(baseClient: OkHttpClient, rawApkUrl: String): Pair<String, String>? = coroutineScope {
         val probeClient = probeTimeoutClient(baseClient)
         val all = buildDownloadCandidates(rawApkUrl)
         val ch = Channel<Pair<String, String>?>(all.size)
-        for ((label, url) in all) {
+        all.forEachIndexed { idx, (label, url) ->
             launch(Dispatchers.IO) {
+                val batchDelayMs = (idx / 3) * 1200L
+                if (batchDelayMs > 0L) delay(batchDelayMs)
                 val ok = runCatching {
                     val req = Request.Builder().url(url).get()
                         .header("Range", "bytes=0-0")
                         .header("User-Agent", "Pulso/${BuildConfig.VERSION_NAME}")
                         .header("Cache-Control", "no-cache")
                         .build()
-                    probeClient.newCall(req).execute().use { resp ->
+                    probeClient.newCall(req).awaitCancellable().use { resp ->
                         if (resp.code != 200 && resp.code != 206) return@use false
                         val ct = resp.header("Content-Type").orEmpty()
                         if (ct.contains("text/html", true) || ct.contains("text/plain", true)) return@use false
@@ -148,14 +182,16 @@ object PulsoUpdater {
         val allCands = buildManifestCandidates(manifestFile)
         val wonOnce = java.util.concurrent.atomic.AtomicBoolean(false)
         val ch = Channel<Result<ParsedManifest>>(allCands.size)
-        for ((label, url) in allCands) {
+        allCands.forEachIndexed { idx, (label, url) ->
             launch(Dispatchers.IO) {
+                val batchDelayMs = (idx / 3) * 1200L
+                if (batchDelayMs > 0L) delay(batchDelayMs)
                 val res = runCatching {
                     val req = Request.Builder().url(url).get()
                         .header("User-Agent", "Pulso/${BuildConfig.VERSION_NAME}")
                         .header("Cache-Control", "no-cache")
                         .build()
-                    client.newCall(req).execute().use { resp ->
+                    client.newCall(req).awaitCancellable().use { resp ->
                         if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                         val bodyStr = resp.body?.string().orEmpty().trim()
                         if (!bodyStr.startsWith("{")) throw IllegalStateException("非 JSON 响应")
@@ -323,14 +359,31 @@ object PulsoUpdater {
         Result.failure(IllegalStateException(errors.joinToString("；")))
     }
 
-    fun launchInstaller(context: Context, apkFile: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun launchInstaller(context: Context, apkFile: File): InstallLaunchResult {
+        val canInstall = runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(true)
+        if (!canInstall) {
+            PulsoDiagnostics.log("Update", "canRequestPackageInstalls=false -> opening unknown app sources settings")
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(permIntent) }
+                .onFailure { PulsoDiagnostics.log("Update", "Open unknown sources failed: ${it.message}") }
+            return InstallLaunchResult.NEED_PERMISSION
         }
-        context.startActivity(intent)
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            InstallLaunchResult.LAUNCHED
+        }.getOrElse { err ->
+            PulsoDiagnostics.log("Update", "launchInstaller failed: ${err.message}")
+            InstallLaunchResult.FAILED
+        }
     }
 
     private fun compareVersions(a: String, b: String): Int {

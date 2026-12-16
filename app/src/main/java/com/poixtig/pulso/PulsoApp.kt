@@ -110,6 +110,7 @@ class PulsoApp : Application() {
         if (level >= TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_UI_HIDDEN) {
             runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
             com.poixtig.pulso.data.api.PulsoExploreCache.clearAll()
+            com.poixtig.pulso.ui.feed.PulsoJingxuanCacheRegistry.trimMemory()
             if (::singlePlayerHost.isInitialized) {
                 singlePlayerHost.prebufferManager.cancel()
             }

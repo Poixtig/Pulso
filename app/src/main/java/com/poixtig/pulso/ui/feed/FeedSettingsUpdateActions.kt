@@ -322,8 +322,19 @@ fun FeedViewModel.startUpdateDownload(ctx: Context, httpClient: OkHttpClient) {
             _screenState.update { it.copy(updateProgress = pct) }
         }
         res.onSuccess { file ->
-            _screenState.update { it.copy(isDownloadingUpdate = false, availableUpdate = null) }
-            PulsoUpdater.launchInstaller(ctx, file)
+            when (PulsoUpdater.launchInstaller(ctx, file)) {
+                com.poixtig.pulso.update.InstallLaunchResult.LAUNCHED -> {
+                    _screenState.update { it.copy(isDownloadingUpdate = false, availableUpdate = null) }
+                }
+                com.poixtig.pulso.update.InstallLaunchResult.NEED_PERMISSION -> {
+                    _screenState.update { it.copy(isDownloadingUpdate = false) }
+                    showToast("请先在系统设置允许「安装未知应用」，授权后再次点击更新安装")
+                }
+                com.poixtig.pulso.update.InstallLaunchResult.FAILED -> {
+                    _screenState.update { it.copy(isDownloadingUpdate = false) }
+                    showToast("唤起系统安装器失败，请检查权限或稍后重试")
+                }
+            }
         }.onFailure { err ->
             if (err is kotlinx.coroutines.CancellationException) return@launch
             _screenState.update { it.copy(isDownloadingUpdate = false) }

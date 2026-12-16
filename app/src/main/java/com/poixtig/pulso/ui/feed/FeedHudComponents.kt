@@ -56,9 +56,9 @@ import kotlinx.coroutines.flow.StateFlow
 internal fun PulsoClockCapsule(modifier: Modifier = Modifier) {
     var clockText by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
         while (true) {
-            clockText = fmt.format(java.util.Date())
+            clockText = java.time.LocalTime.now().format(fmt)
             delay(15_000L)
         }
     }
@@ -123,7 +123,6 @@ internal fun ChannelSquareTab(label: String, selected: Boolean, modifier: Modifi
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .shadow(if (f) 10.dp else 0.dp, RoundedCornerShape(999.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .background(bg, RoundedCornerShape(999.dp))
@@ -159,7 +158,6 @@ internal fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, o
     Box(
         modifier = modifier
             .graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (f) 12.dp else 0.dp, RoundedCornerShape(999.dp))
             .onFocusChanged { f = it.isFocused }
             .focusable()
             .background(bg, RoundedCornerShape(999.dp))

@@ -94,7 +94,7 @@ private fun fmtPubDate(epochSec: Long): String {
         diff < 3600L -> "${(diff / 60L).coerceAtLeast(1L)}分钟前"
         diff < 86400L -> "${diff / 3600L}小时前"
         diff < 86400L * 7L -> "${diff / 86400L}天前"
-        else -> java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(epochSec * 1000L))
+        else -> java.time.Instant.ofEpochSecond(epochSec).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
     }
 }
 
@@ -415,7 +415,6 @@ private fun HeaderActionPill(label: String, selected: Boolean, modifier: Modifie
     val fg = if (focused && !selected) PulsoColors.TextOnWhite else Color.White
     Box(
         modifier = modifier.graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
             .background(bg, RoundedCornerShape(12.dp))
             .border(if (focused) 1.8.dp else 1.dp, if (focused) Color.White else if (selected) Color(0x44FFFFFF) else Color(0x2EFFFFFF), RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
@@ -459,7 +458,6 @@ private fun ExploreGridCard(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 14.dp else 0.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(cardBg, RoundedCornerShape(14.dp))
             .border(

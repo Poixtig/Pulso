@@ -397,7 +397,7 @@ class DouyinFeedApi(
                 val h = pa["height"]?.jsonPrimitive?.intOrNull ?: v["height"]?.jsonPrimitive?.intOrNull ?: 1920
                 val gear = bo["gear_name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
                 val isHdrOr10Bit = (bo["HDR_type"]?.jsonPrimitive?.intOrNull ?: 0) > 0 || (bo["hdr_type"]?.jsonPrimitive?.intOrNull ?: 0) > 0 || gear.contains("hdr") || gear.contains("10bit")
-                if (isHdrOr10Bit) continue
+                if (isHdrOr10Bit && !HardwareCodecProbe.supportsHevc10BitHw()) continue
                 val isHevc = (bo["is_h265"]?.jsonPrimitive?.intOrNull ?: 0) == 1 || gear.contains("bytevc1") || gear.contains("hevc")
                 val isAv1 = gear.contains("av1") || (bo["is_bytevc2"]?.jsonPrimitive?.intOrNull ?: 0) == 1
                 val (cPref, cLabel) = when {

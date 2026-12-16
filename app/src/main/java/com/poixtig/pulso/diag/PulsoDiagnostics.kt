@@ -3,6 +3,7 @@ package com.poixtig.pulso.diag
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.os.Debug
 import com.poixtig.pulso.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,16 +16,25 @@ import org.json.JSONObject
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
-import java.text.SimpleDateFormat
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.ArrayDeque
 import java.util.Date
-import java.util.Locale
+import java.util.concurrent.Executors
 
 object PulsoDiagnostics {
     private const val MAX_LINES = 500
     private const val CRASH_FILE = "last_crash.log"
+    private const val SESSION_FILE = "diag_session.log"
+    private const val SESSION_PREV_FILE = "diag_session.prev.log"
+    private const val MAX_SESSION_BYTES = 128L * 1024L
     private val buffer = ArrayDeque<String>(MAX_LINES + 10)
-    private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
+    private val diskWriter = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "pulso-diag-io").apply { isDaemon = true }
+    }
+    @Volatile private var sessionFileRef: File? = null
+    @Volatile private var prevSessionFileRef: File? = null
     private var lastSignature: String = ""
     private var lastRepeatCount: Int = 0
 
@@ -39,6 +49,16 @@ object PulsoDiagnostics {
 
     fun init(context: Context) {
         val appCtx = context.applicationContext
+        val sessionFile = File(appCtx.filesDir, SESSION_FILE)
+        val prevFile = File(appCtx.filesDir, SESSION_PREV_FILE)
+        sessionFileRef = sessionFile
+        prevSessionFileRef = prevFile
+        runCatching {
+            if (sessionFile.exists() && sessionFile.length() > MAX_SESSION_BYTES) {
+                prevFile.delete()
+                sessionFile.renameTo(prevFile)
+            }
+        }
         val crashFile = File(appCtx.filesDir, CRASH_FILE)
         val diagPrefs = appCtx.getSharedPreferences("pulso_diag_prefs", Context.MODE_PRIVATE)
         val lastCode = diagPrefs.getInt("last_seen_version_code", -1)
@@ -65,17 +85,37 @@ object PulsoDiagnostics {
     fun log(tag: String, message: String) {
         val clean = sanitize(message)
         val sig = "[$tag] $clean"
+        val lineToPersist: String?
         synchronized(buffer) {
-            val ts = timeFmt.format(Date())
+            val ts = LocalTime.now().format(timeFmt)
             if (sig == lastSignature && buffer.isNotEmpty()) {
                 lastRepeatCount++
                 buffer.removeLast()
                 buffer.addLast("$ts $sig (×$lastRepeatCount)")
+                lineToPersist = null
             } else {
                 lastSignature = sig
                 lastRepeatCount = 1
                 if (buffer.size >= MAX_LINES) buffer.removeFirst()
-                buffer.addLast("$ts $sig")
+                val formatted = "$ts $sig"
+                buffer.addLast(formatted)
+                lineToPersist = formatted
+            }
+        }
+        if (lineToPersist != null) {
+            val sf = sessionFileRef
+            val pf = prevSessionFileRef
+            if (sf != null) {
+                diskWriter.execute {
+                    runCatching {
+                        if (sf.exists() && sf.length() > MAX_SESSION_BYTES && pf != null) {
+                            pf.delete()
+                            sf.renameTo(pf)
+                        }
+                        sf.appendText(lineToPersist + "
+", Charsets.UTF_8)
+                    }
+                }
             }
         }
     }
@@ -100,7 +140,7 @@ object PulsoDiagnostics {
     fun computeQoeSummary(lines: List<String>): String {
         if (lines.isEmpty()) return "samples=0"
         val ffRegex = Regex("firstFrame=(\\d+)ms preloaded=(true|false)")
-        var ffSum = 0L; var ffCount = 0; var preHits = 0; var http403 = 0
+        var ffSum = 0L; var ffCount = 0; var preHits = 0; var http403 = 0; var http429 = 0; var codecResets = 0
         for (l in lines) {
             ffRegex.find(l)?.let { m ->
                 ffSum += m.groupValues[1].toLongOrNull() ?: 0L
@@ -108,10 +148,12 @@ object PulsoDiagnostics {
                 if (m.groupValues[2] == "true") preHits++
             }
             if (l.contains("httpCode=403") || l.contains("httpExpired=true")) http403++
+            if (l.contains("HTTP 429") || l.contains("httpCode=429")) http429++
+            if (l.contains("reset MediaCodec")) codecResets++
         }
         val avgFf = if (ffCount > 0) ffSum / ffCount else 0L
         val hitPct = if (ffCount > 0) (preHits * 100) / ffCount else 0
-        return "samples=$ffCount avgFirstFrame=${avgFf}ms preloadHit=${hitPct}% http403=$http403"
+        return "samples=$ffCount avgFirstFrame=${avgFf}ms preloadHit=${hitPct}% http403=$http403 http429=$http429 codecResets=$codecResets"
     }
 
     fun buildReport(context: Context): String {
@@ -125,7 +167,10 @@ object PulsoDiagnostics {
             appendLine("- 应用版本: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
             appendLine("- 设备型号: ${Build.MANUFACTURER} ${Build.MODEL} (board=${Build.BOARD}, hw=${Build.HARDWARE})")
             appendLine("- ABI / 系统: ${Build.SUPPORTED_ABIS.joinToString()} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            appendLine("- Dalvik Heap 上限: ${heapMb} MB")
+            val rt = Runtime.getRuntime()
+            val javaUsedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+            val nativeUsedMb = Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)
+            appendLine("- Dalvik Heap 上限: ${heapMb} MB (当前 Java=${javaUsedMb} MB / Native=${nativeUsedMb} MB)")
             appendLine("- 本地 QoE 汇总: $qoeLine")
             appendLine()
             if (lastCrashSummary.isNotBlank()) {

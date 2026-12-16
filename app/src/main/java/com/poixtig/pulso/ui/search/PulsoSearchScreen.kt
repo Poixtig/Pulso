@@ -468,8 +468,7 @@ private fun SearchListRow(
     Row(
         modifier.fillMaxWidth()
             .graphicsLayer { scaleX = sc; scaleY = sc }
-            .shadow(if (f) 8.dp else 0.dp, RoundedCornerShape(10.dp))
-            .background(if (f) Color.White else Color(0x12FFFFFF), RoundedCornerShape(10.dp))
+            .background(if (f) Color(0xFFD8DDE6) else Color(0x12FFFFFF), RoundedCornerShape(10.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {

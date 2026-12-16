@@ -51,9 +51,9 @@ import com.poixtig.pulso.ui.theme.pulsoTvOsGlass
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private val JINGXUAN_CHANNELS = listOf(
     FeedChannel.FEATURED,
@@ -76,8 +76,31 @@ class PulsoJingxuanState {
     var errorMsg by mutableStateOf<String?>(null)
     var refreshIdx by mutableIntStateOf(1)
     var lastClickedIndex by mutableIntStateOf(-1)
-    val channelCache = mutableMapOf<FeedChannel, Pair<List<ShortVideoItem>, Int>>()
+    val channelCache: LinkedHashMap<FeedChannel, Pair<List<ShortVideoItem>, Int>> =
+        object : LinkedHashMap<FeedChannel, Pair<List<ShortVideoItem>, Int>>(4, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FeedChannel, Pair<List<ShortVideoItem>, Int>>?): Boolean = size > 3
+        }
     val gridState = LazyGridState()
+
+    fun putChannelCache(ch: FeedChannel, list: List<ShortVideoItem>, idx: Int) {
+        val bounded = if (list.size > 120) list.takeLast(120) else list
+        channelCache[ch] = bounded to idx
+    }
+
+    fun trimInactiveChannels() {
+        val keep = activeChannel
+        val it = channelCache.entries.iterator()
+        while (it.hasNext()) {
+            if (it.next().key != keep) it.remove()
+        }
+    }
+}
+
+object PulsoJingxuanCacheRegistry {
+    @Volatile
+    private var activeStateRef: java.lang.ref.WeakReference<PulsoJingxuanState>? = null
+    fun register(state: PulsoJingxuanState) { activeStateRef = java.lang.ref.WeakReference(state) }
+    fun trimMemory() { activeStateRef?.get()?.trimInactiveChannels() }
 }
 
 private suspend fun LazyGridState.pulsoSmoothScrollToTop() {
@@ -102,9 +125,13 @@ private fun formatPulsoCount(n: Long): String = when {
     else -> ""
 }
 
+private val PULSO_MMDD_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd")
+
 private fun formatPulsoDate(sec: Long): String {
     if (sec <= 0L) return ""
-    return runCatching { SimpleDateFormat("MM-dd", Locale.CHINA).format(Date(sec * 1000L)) }.getOrDefault("")
+    return runCatching {
+        Instant.ofEpochSecond(sec).atZone(ZoneId.systemDefault()).format(PULSO_MMDD_FMT)
+    }.getOrDefault("")
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -126,8 +153,10 @@ fun PulsoJingxuanScreen(
     val cardRequesters = remember { mutableMapOf<Int, FocusRequester>() }
     var jumpJob by remember { mutableStateOf<Job?>(null) }
     var fetchJob by remember { mutableStateOf<Job?>(null) }
+    var requestSeq by remember { mutableIntStateOf(0) }
     val retryFocus = remember { FocusRequester() }
     val navPulse = remember { Animatable(0f) }
+    LaunchedEffect(state) { PulsoJingxuanCacheRegistry.register(state) }
 
     fun jumpToTopBar() {
         jumpJob?.cancel()
@@ -148,7 +177,9 @@ fun PulsoJingxuanScreen(
     }
 
     fun fetchChannel(ch: FeedChannel, nextIdx: Int, isMore: Boolean) {
+        if (isMore && (state.loadingMore || state.loading)) return
         if (!isMore) fetchJob?.cancel()
+        val token = ++requestSeq
         val job = scope.launch {
             if (isMore) state.loadingMore = true else { state.loading = true; state.errorMsg = null }
             try {
@@ -156,14 +187,15 @@ fun PulsoJingxuanScreen(
                     app.feedApi.fetchFeedPage(ch, nextIdx, cursor = 0L, count = 20, qualityPref = qualityPref, codecPref = codecPref)
                 }.getOrNull()
                 val fetched = page?.items.orEmpty()
-                if (state.activeChannel != ch) return@launch
+                if (state.activeChannel != ch || (!isMore && token != requestSeq)) return@launch
                 if (isMore) {
                     val seen = state.items.map { it.awemeId }.toHashSet()
                     val fresh = fetched.filter { it.awemeId.isNotBlank() && it.awemeId !in seen }
                     if (fresh.isNotEmpty()) {
-                        state.items = state.items + fresh
+                        val merged = state.items + fresh
+                        state.items = if (merged.size > 120) merged.takeLast(120) else merged
                         state.refreshIdx = nextIdx
-                        state.channelCache[ch] = state.items to nextIdx
+                        state.putChannelCache(ch, state.items, nextIdx)
                     } else {
                         state.hasMore = false
                     }
@@ -172,13 +204,13 @@ fun PulsoJingxuanScreen(
                     state.refreshIdx = nextIdx
                     state.hasMore = fetched.size >= 6
                     if (fetched.isNotEmpty()) {
-                        state.channelCache[ch] = fetched to nextIdx
+                        state.putChannelCache(ch, fetched, nextIdx)
                     } else {
                         state.errorMsg = "暂无精选内容，可再按一次「${ch.label}」刷新"
                     }
                 }
             } finally {
-                if (state.activeChannel == ch) {
+                if (state.activeChannel == ch && (isMore || token == requestSeq)) {
                     state.loading = false
                     state.loadingMore = false
                 }

@@ -34,6 +34,8 @@ class PulsoCoreUnitTest {
         assertTrue(summary.contains("avgFirstFrame=666ms"))
         assertTrue(summary.contains("preloadHit=66%"))
         assertTrue(summary.contains("http403=1"))
+        assertTrue(summary.contains("http429=0"))
+        assertTrue(summary.contains("codecResets=0"))
     }
 
     @Test

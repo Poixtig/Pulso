@@ -29,6 +29,9 @@ class FeedViewModel(
     internal val lanCookieServer: LanCookieServer,
     internal val dlnaReceiver: com.poixtig.pulso.cast.PulsoDlnaCastReceiver,
     internal val scope: CoroutineScope,
+    private val restoredAwemeId: String = "",
+    private val restoredPositionMs: Long = 0L,
+    private val restoredJingxuanOpen: Boolean = false,
     internal val onRequestExitApp: () -> Unit
 ) {
     internal val _screenState = MutableStateFlow(FeedScreenState())
@@ -89,14 +92,31 @@ class FeedViewModel(
         scope.launch { dedupEngine.observeWatchedCount().collect { c -> _screenState.update { it.copy(watchedRecordCount = c) } } }
         scope.launch(Dispatchers.IO) { delay(4_000L); dedupEngine.purgeExpiredHistory(); dedupEngine.refreshCookieHealth() }
         scope.launch {
+            if (restoredAwemeId.isNotBlank() && restoredPositionMs > 1_500L) {
+                putVideoPos(restoredAwemeId, restoredPositionMs)
+            }
             val ch = preferences.settings.value.activeChannel
             val cached = dedupEngine.loadColdStartCache(ch)
             if (cached.isNotEmpty()) {
-                _screenState.update { it.copy(items = cached, currentIndex = 0) }
-                playAt(0, cached.first())
+                val restoreIdx = if (restoredAwemeId.isNotBlank()) {
+                    cached.indexOfFirst { it.awemeId == restoredAwemeId }.takeIf { it >= 0 } ?: 0
+                } else 0
+                _screenState.update {
+                    it.copy(
+                        items = cached,
+                        currentIndex = restoreIdx,
+                        jingxuanOpen = restoredJingxuanOpen
+                    )
+                }
+                if (!restoredJingxuanOpen) {
+                    playAt(restoreIdx, cached[restoreIdx])
+                }
                 delay(2_500L)
                 loadMore(resetQueue = false)
             } else {
+                if (restoredJingxuanOpen) {
+                    _screenState.update { it.copy(jingxuanOpen = true) }
+                }
                 loadMore(resetQueue = true)
             }
         }

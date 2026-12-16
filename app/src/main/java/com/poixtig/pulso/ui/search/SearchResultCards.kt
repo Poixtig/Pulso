@@ -61,7 +61,6 @@ internal fun SearchVideoCard(item: ShortVideoItem, modifier: Modifier = Modifier
     Column(
         modifier
             .graphicsLayer { scaleX = sc; scaleY = sc }
-            .shadow(if (f) 12.dp else 0.dp, RoundedCornerShape(14.dp))
             .background(if (f) Color(0xFF252936) else Color(0xFF161820), RoundedCornerShape(14.dp))
             .border(if (f) 2.dp else 0.75.dp, if (f) Color.White else Color(0x18FFFFFF), RoundedCornerShape(14.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
@@ -101,8 +100,7 @@ internal fun SearchUserCard(user: SearchUserItem, modifier: Modifier = Modifier,
     Row(
         modifier.fillMaxWidth()
             .graphicsLayer { scaleX = sc; scaleY = sc }
-            .shadow(if (f) 10.dp else 0.dp, RoundedCornerShape(14.dp))
-            .background(if (f) Color.White else Color(0xFF161820), RoundedCornerShape(14.dp))
+            .background(if (f) Color(0xFFD8DDE6) else Color(0xFF161820), RoundedCornerShape(14.dp))
             .border(0.75.dp, if (f) Color.White else Color(0x18FFFFFF), RoundedCornerShape(14.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
@@ -135,8 +133,7 @@ internal fun SearchPill(label: String, active: Boolean = false, modifier: Modifi
     Box(
         modifier
             .graphicsLayer { scaleX = sc; scaleY = sc }
-            .shadow(if (f) 8.dp else 0.dp, RoundedCornerShape(999.dp))
-            .background(when { f -> Color.White; active -> Color(0x2EFFFFFF); else -> Color(0x16FFFFFF) }, RoundedCornerShape(999.dp))
+            .background(when { f -> Color(0xFFD8DDE6); active -> Color(0x2EFFFFFF); else -> Color(0x16FFFFFF) }, RoundedCornerShape(999.dp))
             .onFocusChanged { f = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {

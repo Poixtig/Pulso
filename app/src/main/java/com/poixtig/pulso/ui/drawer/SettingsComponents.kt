@@ -62,7 +62,7 @@ fun QrCodeCanvas(content: String, size: Dp = 104.dp, modifier: Modifier = Modifi
     val matrix = remember(content) {
         runCatching { QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 1)) }.getOrNull()
     }
-    Canvas(modifier.size(size).background(Color.White, RoundedCornerShape(10.dp)).padding(6.dp)) {
+    Canvas(modifier.size(size).background(Color(0xFFD4D8E0), RoundedCornerShape(10.dp)).padding(6.dp)) {
         val m = matrix ?: return@Canvas
         val cw = this.size.width / m.width; val ch = this.size.height / m.height
         for (y in 0 until m.height) for (x in 0 until m.width) {
@@ -85,8 +85,7 @@ internal fun ChannelPill(label: String, selected: Boolean, modifier: Modifier = 
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium), label = "ch_scale")
     Box(
         modifier = modifier.graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 8.dp else 0.dp, RoundedCornerShape(10.dp))
-            .background(when { focused -> Color.White; selected -> Color(0x28FFFFFF); else -> Color(0x10FFFFFF) }, RoundedCornerShape(10.dp))
+            .background(when { focused -> Color(0xFFD8DDE6); selected -> Color(0x28FFFFFF); else -> Color(0x10FFFFFF) }, RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -113,8 +112,7 @@ internal fun CategoryNavItem(category: DrawerCategory, subtitle: String, selecte
     val subFg = if (focused) Color(0xFF4A5060) else Color(0x78FFFFFF)
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
-            .background(if (focused) Color.White else if (selected) Color(0x18FFFFFF) else Color.Transparent, RoundedCornerShape(12.dp))
+            .background(if (focused) Color(0xFFD8DDE6) else if (selected) Color(0x18FFFFFF) else Color.Transparent, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -150,12 +148,11 @@ internal fun DrawerRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.02f else 1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow), label = "row_scale")
-    val bg = when { focused -> Color.White; highlighted -> Color(0x1CFFFFFF); else -> Color(0x0DFFFFFF) }
+    val bg = when { focused -> Color(0xFFD8DDE6); highlighted -> Color(0x1CFFFFFF); else -> Color(0x0DFFFFFF) }
     val fg = if (focused) Color(0xFF0E1015) else Color(0xF2FFFFFF)
     val valFg = if (focused) Color(0xFF2B303C) else Color(0x9EFFFFFF)
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
-            .shadow(if (focused) 10.dp else 0.dp, RoundedCornerShape(12.dp))
             .background(bg, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }.focusable()
             .onPreviewKeyEvent { ev ->

@@ -335,7 +335,7 @@ fun DouyinQrLoginDialog(
             }
         )
 
-        Box(Modifier.fillMaxSize().background(Color(0xEB0A0C0F)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color(0xEB14171F)), contentAlignment = Alignment.Center) {
             Column(
                 modifier = Modifier.width(460.dp)
                     .background(Color(0xF5141821), RoundedCornerShape(18.dp))
@@ -349,7 +349,7 @@ fun DouyinQrLoginDialog(
                 Spacer(Modifier.height(18.dp))
                 Box(
                     modifier = Modifier.size(228.dp)
-                        .background(Color.White, RoundedCornerShape(14.dp))
+                        .background(Color(0xFFD4D8E0), RoundedCornerShape(14.dp))
                         .padding(12.dp),
                     contentAlignment = Alignment.Center
                 ) {

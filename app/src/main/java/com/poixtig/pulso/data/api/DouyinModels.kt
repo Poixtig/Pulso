@@ -79,7 +79,29 @@ object HardwareCodecProbe {
         }
         set
     }
+    private val hevc10BitHwSupported: Boolean by lazy {
+        runCatching {
+            val list = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+            for (info in list.codecInfos) {
+                if (info.isEncoder) continue
+                val isHw = if (android.os.Build.VERSION.SDK_INT >= 29) !info.isSoftwareOnly else !info.name.lowercase().startsWith("omx.google")
+                if (!isHw) continue
+                if (info.supportedTypes.any { it.equals("video/hevc", ignoreCase = true) }) {
+                    val caps = runCatching { info.getCapabilitiesForType("video/hevc") }.getOrNull() ?: continue
+                    val ok = caps.profileLevels.any { pl ->
+                        pl.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
+                            pl.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
+                            (android.os.Build.VERSION.SDK_INT >= 29 &&
+                                pl.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus)
+                    }
+                    if (ok) return@runCatching true
+                }
+            }
+            false
+        }.getOrDefault(false)
+    }
     fun supportsHevcHw(): Boolean = "video/hevc" in supportedMimes
+    fun supportsHevc10BitHw(): Boolean = hevc10BitHwSupported
     fun supportsAv1Hw(): Boolean = "video/av01" in supportedMimes
     fun supportsAvcHw(): Boolean = "video/avc" in supportedMimes || supportedMimes.isEmpty()
 }
