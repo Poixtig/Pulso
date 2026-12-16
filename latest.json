@@ -1,10 +1,10 @@
 {
-  "version": "1.0.24",
-  "versionName": "1.0.24",
-  "versionCode": 98,
-  "tag": "v1.0.24",
+  "version": "1.0.25",
+  "versionName": "1.0.25",
+  "versionCode": 99,
+  "tag": "v1.0.25",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.24/Pulso-v1.0.24-armeabi-v7a-release.apk",
-  "releaseNotes": "v1.0.24 局域网安全加固、LMK 诊断回溯与精选页 Mini LED 护眼优化：\n- LanCookieServer 增加仅允许局域网/本机 Peer 访问的 403 白名单拦截\n- 诊断报告自动附带上一会话滚动日志尾部 120 行，支持 LMK 强杀后扫码回溯\n- 精选页底色与卡片文案收敛至 Mini LED 暗光防光晕色阶（#14171F / #E4E7EE）",
-  "notes": "v1.0.24 局域网安全加固、LMK 诊断回溯与精选页 Mini LED 护眼优化：\n- LanCookieServer 增加仅允许局域网/本机 Peer 访问的 403 白名单拦截\n- 诊断报告自动附带上一会话滚动日志尾部 120 行，支持 LMK 强杀后扫码回溯\n- 精选页底色与卡片文案收敛至 Mini LED 暗光防光晕色阶（#14171F / #E4E7EE）"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.25/Pulso-v1.0.25-armeabi-v7a-release.apk",
+  "releaseNotes": "v1.0.25 HDR10/编码格式异常自动回退兜底：\n- 将 ERROR_CODE_DECODING_FORMAT_UNSUPPORTED 纳入 H.264/720p 自动回退链路，确保 10-bit/HDR10 异常流无缝降级续播\n- 备用 CDN 重试跳过当前已失败 URL，避免无效重复请求",
+  "notes": "v1.0.25 HDR10/编码格式异常自动回退兜底：\n- 将 ERROR_CODE_DECODING_FORMAT_UNSUPPORTED 纳入 H.264/720p 自动回退链路，确保 10-bit/HDR10 异常流无缝降级续播\n- 备用 CDN 重试跳过当前已失败 URL，避免无效重复请求"
 }

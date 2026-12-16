@@ -200,7 +200,7 @@ class SinglePlayerHost(
                     _uiState.update { it.copy(isBuffering = false, isPlaying = false, firstFrameRendered = true, errorMessage = null) }
                     return
                 }
-                val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                val isDecodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
                 val resumePos = exoPlayer.currentPosition.coerceAtLeast(_positionMs.value).coerceAtLeast(0L)
                 if (item != null && isDecodeErr && !usedH264Fallback) {
                     usedH264Fallback = true
@@ -238,7 +238,7 @@ class SinglePlayerHost(
                     while (backupUrlIndex < activeRankedUrls.size && backupUrlIndex < 4) {
                         val cand = activeRankedUrls[backupUrlIndex++]
                         val host = PulsoCdnHealthTracker.extractHost(cand)
-                        if (host.contains("music-east") || host == "www.douyin.com") continue
+                        if (cand == lastLoadedUrl || host.contains("music-east") || host == "www.douyin.com") continue
                         if (isHttpBad && host.contains("web-prime")) continue
                         nextValidUrl = cand
                         break
