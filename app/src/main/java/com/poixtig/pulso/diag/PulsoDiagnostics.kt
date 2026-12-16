@@ -194,8 +194,7 @@ object PulsoDiagnostics {
                 appendLine()
                 appendLine("#### 上次会话滚动日志尾部（用于 LMK 强杀回溯，最新 ${prevLines.size} 条）")
                 appendLine("```text")
-                appendLine(prevLines.joinToString("
-"))
+                appendLine(prevLines.joinToString("\n"))
                 appendLine("```")
             }
         }
