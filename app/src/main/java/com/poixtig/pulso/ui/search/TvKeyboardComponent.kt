@@ -136,7 +136,7 @@ internal fun TvKeyboardPanel(
                 var bf by remember { mutableStateOf(false) }
                 Box(
                     Modifier.fillMaxWidth().focusRequester(inputBoxFocus)
-                        .background(if (bf) Color.White else Color(0x16FFFFFF), RoundedCornerShape(12.dp))
+                        .background(if (bf) Color(0xFFD8DDE6) else Color(0x16FFFFFF), RoundedCornerShape(12.dp))
                         .onFocusChanged { bf = it.isFocused }.focusable()
                         .onPreviewKeyEvent { ev ->
                             if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)) {

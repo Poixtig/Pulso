@@ -272,7 +272,7 @@ object DouyinInteractApi {
         // Second fast native attempt with unprotected a_bogus on v2 (in case uifid was stale)
         val signed2 = DouyinWebSign.signUnprotectedUrl(path, pairs)
         val req2 = DouyinExploreCore.buildOkHttpRequest(signed2.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", DouyinExploreCore.TAG_EXPLORE)
-        runCatching {
+        try {
             httpClient.newCall(req2).execute().use { resp ->
                 val dt2 = System.currentTimeMillis() - t0
                 if (resp.isSuccessful && (resp.body?.contentLength() ?: -1L) != 0L) {
@@ -286,6 +286,10 @@ object DouyinInteractApi {
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Fall through to WebView/exhausted log
         }
         PulsoDiagnostics.log("Comments", "reply exhausted cid=${commentId.takeLast(6)} dt=${System.currentTimeMillis() - t0}ms")
         StreamRichCommentsPage(-1, emptyList())

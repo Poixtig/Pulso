@@ -1,10 +1,10 @@
 {
-  "version": "1.0.26",
-  "versionName": "1.0.26",
-  "versionCode": 100,
-  "tag": "v1.0.26",
+  "version": "1.0.27",
+  "versionName": "1.0.27",
+  "versionCode": 101,
+  "tag": "v1.0.27",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.26/Pulso-v1.0.26-armeabi-v7a-release.apk",
-  "releaseNotes": "v1.0.26 澎湃 OS 3 遥控器按键冗余兜底与长时切集解码器周期清理：\n- 菜单快捷栏新增 KEYCODE_SETTINGS / KEYCODE_INFO 映射，规避部分系统拦截 KEYCODE_MENU\n- 每连续切集 50 条自动清理一次 MediaCodec 管线状态，兼顾瞬时起播与长时图形内存健康",
-  "notes": "v1.0.26 澎湃 OS 3 遥控器按键冗余兜底与长时切集解码器周期清理：\n- 菜单快捷栏新增 KEYCODE_SETTINGS / KEYCODE_INFO 映射，规避部分系统拦截 KEYCODE_MENU\n- 每连续切集 50 条自动清理一次 MediaCodec 管线状态，兼顾瞬时起播与长时图形内存健康"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.27/Pulso-v1.0.27-armeabi-v7a-release.apk",
+  "releaseNotes": "v1.0.27 局域网搜索安全加固、取消透传与 Mini LED 抗光晕细节优化：\n- PulsoLanSearchServer 与 LanCookieServer 共用局域网来源校验，补齐 GET 方法校验、403/405 准确状态码与 12 并发连接上限\n- 修复评论回复 v2_ab 回退路径吞掉协程 CancellationException 的隐患\n- 评论抽屉自动清理失效 FocusRequester，避免长会话内存累积\n- 抽屉与搜索页/软键盘聚焦按钮背景从纯白柔化为 #D8DDE6，减少 Mini LED 暗场光晕",
+  "notes": "v1.0.27 局域网搜索安全加固、取消透传与 Mini LED 抗光晕细节优化：\n- PulsoLanSearchServer 与 LanCookieServer 共用局域网来源校验，补齐 GET 方法校验、403/405 准确状态码与 12 并发连接上限\n- 修复评论回复 v2_ab 回退路径吞掉协程 CancellationException 的隐患\n- 评论抽屉自动清理失效 FocusRequester，避免长会话内存累积\n- 抽屉与搜索页/软键盘聚焦按钮背景从纯白柔化为 #D8DDE6，减少 Mini LED 暗场光晕"
 }

@@ -417,7 +417,7 @@ private fun SearchDiscoverColumn(
                             var hf by remember { mutableStateOf(false) }
                             Row(
                                 Modifier
-                                    .background(if (hf) Color.White else Color(0x16FFFFFF), RoundedCornerShape(999.dp))
+                                    .background(if (hf) Color(0xFFD8DDE6) else Color(0x16FFFFFF), RoundedCornerShape(999.dp))
                                     .onFocusChanged { hf = it.isFocused }.focusable()
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {

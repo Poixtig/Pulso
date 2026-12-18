@@ -115,7 +115,7 @@ fun PulsoSettingsDrawer(
                     var sf by remember { mutableStateOf(false) }
                     Box(
                         Modifier.size(38.dp)
-                            .background(if (sf) Color.White else Color(0x18FFFFFF), CircleShape)
+                            .background(if (sf) Color(0xFFD8DDE6) else Color(0x18FFFFFF), CircleShape)
                             .focusProperties { up = FocusRequester.Cancel; left = FocusRequester.Cancel }
                             .onFocusChanged { sf = it.isFocused }.focusable()
                             .onPreviewKeyEvent { ev ->

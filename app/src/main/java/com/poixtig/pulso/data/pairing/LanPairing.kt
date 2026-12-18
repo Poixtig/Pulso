@@ -14,6 +14,8 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
 import java.net.Inet4Address
+import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicInteger
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -39,6 +41,11 @@ object LanIpResolver {
         }
         return cands.minByOrNull { it.first }?.second
     }
+
+    fun isAllowedLanPeer(addr: InetAddress?): Boolean {
+        if (addr == null) return false
+        return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
+    }
 }
 
 class LanCookieServer(
@@ -49,6 +56,7 @@ class LanCookieServer(
 ) {
     private var socket: ServerSocket? = null
     private var job: Job? = null
+    private val activeClients = AtomicInteger(0)
     var activePort: Int = 8789
         private set
 
@@ -59,7 +67,14 @@ class LanCookieServer(
         job = scope.launch(Dispatchers.IO) {
             while (isActive && !s.isClosed) {
                 val c = runCatching { s.accept() }.getOrNull() ?: continue
-                launch(Dispatchers.IO) { handleClient(c) }
+                if (activeClients.incrementAndGet() > 12) {
+                    activeClients.decrementAndGet()
+                    runCatching { c.close() }
+                    continue
+                }
+                launch(Dispatchers.IO) {
+                    try { handleClient(c) } finally { activeClients.decrementAndGet() }
+                }
             }
         }
         return buildPairingUrl()
@@ -82,14 +97,9 @@ class LanCookieServer(
         onCookieUpdated(h); Result.success(h)
     }
 
-    private fun isAllowedLanPeer(addr: java.net.InetAddress?): Boolean {
-        if (addr == null) return false
-        return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
-    }
-
     private suspend fun handleClient(c: Socket) {
         c.use { s ->
-            if (!isAllowedLanPeer(s.inetAddress)) {
+            if (!LanIpResolver.isAllowedLanPeer(s.inetAddress)) {
                 writeHttp(s, 403, "text/plain; charset=utf-8", "Forbidden: LAN peers only")
                 return
             }
@@ -134,7 +144,14 @@ class LanCookieServer(
 
     private fun writeHttp(s: Socket, code: Int, ct: String, body: String) {
         val b = body.toByteArray(Charsets.UTF_8)
-        val hdr = "HTTP/1.1 $code ${if (code == 200) "OK" else "Not Found"}\r\nContent-Type: $ct\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n"
+        val reason = when (code) {
+            200 -> "OK"
+            403 -> "Forbidden"
+            404 -> "Not Found"
+            405 -> "Method Not Allowed"
+            else -> "Error"
+        }
+        val hdr = "HTTP/1.1 $code $reason\r\nContent-Type: $ct\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n"
         s.getOutputStream().apply { write(hdr.toByteArray(Charsets.UTF_8)); write(b); flush() }
     }
 
@@ -148,6 +165,7 @@ class LanCookieServer(
 class PulsoLanSearchServer {
     private var ss: java.net.ServerSocket? = null
     private var job: kotlinx.coroutines.Job? = null
+    private val activeClients = AtomicInteger(0)
     @Volatile var onSearch: ((String) -> Unit)? = null
 
     fun start(scope: kotlinx.coroutines.CoroutineScope, cb: (String) -> Unit): String? {
@@ -160,31 +178,54 @@ class PulsoLanSearchServer {
         job = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             while (!sock.isClosed) {
                 val client = runCatching { sock.accept() }.getOrNull() ?: break
+                if (activeClients.incrementAndGet() > 12) {
+                    activeClients.decrementAndGet()
+                    runCatching { client.close() }
+                    continue
+                }
                 launch(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        client.use { c ->
-                            c.soTimeout = 4000
-                            val r = java.io.BufferedReader(java.io.InputStreamReader(c.getInputStream(), Charsets.UTF_8))
-                            val reqLine = r.readLine().orEmpty()
-                            var hCount = 0
-                            while (hCount < 40) {
-                                val hl = r.readLine() ?: break
-                                if (hl.isEmpty()) break
-                                hCount++
+                    try {
+                        runCatching {
+                            client.use { c ->
+                                if (!LanIpResolver.isAllowedLanPeer(c.inetAddress)) {
+                                    val msg = "Forbidden: LAN peers only".toByteArray(Charsets.UTF_8)
+                                    val hdr = "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${msg.size}\r\nConnection: close\r\n\r\n"
+                                    c.getOutputStream().apply { write(hdr.toByteArray(Charsets.UTF_8)); write(msg); flush() }
+                                    return@use
+                                }
+                                c.soTimeout = 4000
+                                val r = java.io.BufferedReader(java.io.InputStreamReader(c.getInputStream(), Charsets.UTF_8))
+                                val reqLine = r.readLine().orEmpty()
+                                var hCount = 0
+                                while (hCount < 40) {
+                                    val hl = r.readLine() ?: break
+                                    if (hl.isEmpty()) break
+                                    hCount++
+                                }
+                                val parts = reqLine.split(" ")
+                                val method = parts.getOrNull(0).orEmpty()
+                                val path = parts.getOrNull(1).orEmpty()
+                                if (method != "GET") {
+                                    val msg = "Method Not Allowed".toByteArray(Charsets.UTF_8)
+                                    val hdr = "HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${msg.size}\r\nConnection: close\r\n\r\n"
+                                    c.getOutputStream().apply { write(hdr.toByteArray(Charsets.UTF_8)); write(msg); flush() }
+                                    return@use
+                                }
+                                val (ct, body) = if (path.startsWith("/api/search")) {
+                                    val raw = path.substringAfter("q=", "").substringBefore("&")
+                                    val kw = runCatching { java.net.URLDecoder.decode(raw, "UTF-8").trim() }.getOrDefault("").take(120)
+                                    if (kw.isNotBlank()) onSearch?.invoke(kw)
+                                    "application/json; charset=utf-8" to "{\"ok\":true}"
+                                } else {
+                                    "text/html; charset=utf-8" to "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'><title>Pulso 手机扫码输入</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0c12;color:#f5f6fa;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:20px;box-sizing:border-box}.card{width:100%;max-width:420px;background:#161a24;border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:24px}h2{margin:0 0 6px;font-size:20px}p{margin:0 0 18px;font-size:13px;color:#9aa3b5}input{width:100%;box-sizing:border-box;padding:14px 16px;border-radius:14px;border:1.5px solid rgba(255,255,255,.18);background:#0d1018;color:#fff;font-size:16px;outline:none}input:focus{border-color:#F2F4F8}button{width:100%;margin-top:14px;padding:14px;border:0;border-radius:14px;background:#F2F4F8;color:#0E1013;font-size:16px;font-weight:700}#st{margin-top:12px;font-size:13px;color:#D4D8E0;min-height:18px;text-align:center}</style></head><body><div class='card'><h2>Pulso 抖音搜索</h2><p>用手机输入法或语音打字，点发送电视立即搜索</p><form onsubmit='send(event)'><input id='q' placeholder='输入想搜的抖音视频或作者...' autofocus autocomplete='off'><button type='submit'>发送到电视搜索</button></form><div id='st'></div></div><script>function send(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;fetch('/api/search?q='+encodeURIComponent(v)).then(function(){document.getElementById('st').textContent='已发送到电视：'+v;}).catch(function(){document.getElementById('st').textContent='发送失败，请确认与电视在同一 Wi-Fi';});}</script></body></html>"
+                                }
+                                val bytes = body.toByteArray(Charsets.UTF_8)
+                                val hdr = "HTTP/1.1 200 OK\r\nContent-Type: $ct\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                                c.getOutputStream().apply { write(hdr.toByteArray(Charsets.UTF_8)); write(bytes); flush() }
                             }
-                            val path = reqLine.split(" ").getOrNull(1).orEmpty()
-                            val (ct, body) = if (path.startsWith("/api/search")) {
-                                val raw = path.substringAfter("q=", "").substringBefore("&")
-                                val kw = runCatching { java.net.URLDecoder.decode(raw, "UTF-8").trim() }.getOrDefault("")
-                                if (kw.isNotBlank()) onSearch?.invoke(kw)
-                                "application/json; charset=utf-8" to "{\"ok\":true}"
-                            } else {
-                                "text/html; charset=utf-8" to "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'><title>Pulso 手机扫码输入</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0c12;color:#f5f6fa;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:20px;box-sizing:border-box}.card{width:100%;max-width:420px;background:#161a24;border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:24px}h2{margin:0 0 6px;font-size:20px}p{margin:0 0 18px;font-size:13px;color:#9aa3b5}input{width:100%;box-sizing:border-box;padding:14px 16px;border-radius:14px;border:1.5px solid rgba(255,255,255,.18);background:#0d1018;color:#fff;font-size:16px;outline:none}input:focus{border-color:#F2F4F8}button{width:100%;margin-top:14px;padding:14px;border:0;border-radius:14px;background:#F2F4F8;color:#0E1013;font-size:16px;font-weight:700}#st{margin-top:12px;font-size:13px;color:#D4D8E0;min-height:18px;text-align:center}</style></head><body><div class='card'><h2>Pulso 抖音搜索</h2><p>用手机输入法或语音打字，点发送电视立即搜索</p><form onsubmit='send(event)'><input id='q' placeholder='输入想搜的抖音视频或作者...' autofocus autocomplete='off'><button type='submit'>发送到电视搜索</button></form><div id='st'></div></div><script>function send(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;fetch('/api/search?q='+encodeURIComponent(v)).then(function(){document.getElementById('st').textContent='已发送到电视：'+v;}).catch(function(){document.getElementById('st').textContent='发送失败，请确认与电视在同一 Wi-Fi';});}</script></body></html>"
-                            }
-                            val bytes = body.toByteArray(Charsets.UTF_8)
-                            val hdr = "HTTP/1.1 200 OK\r\nContent-Type: $ct\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
-                            c.getOutputStream().apply { write(hdr.toByteArray(Charsets.UTF_8)); write(bytes); flush() }
                         }
+                    } finally {
+                        activeClients.decrementAndGet()
                     }
                 }
             }

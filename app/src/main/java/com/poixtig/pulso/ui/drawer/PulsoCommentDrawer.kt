@@ -105,6 +105,14 @@ fun PulsoCommentDrawer(
     val rootFocusMap = remember { mutableMapOf<String, FocusRequester>() }
     val subReplyFocusMap = remember { mutableMapOf<String, FocusRequester>() }
     val pageTriggerFocusMap = remember { mutableMapOf<String, FocusRequester>() }
+    LaunchedEffect(comments, replyThreads) {
+        val activeRoots = comments.mapTo(HashSet()) { it.cid }
+        rootFocusMap.keys.retainAll(activeRoots)
+        pageTriggerFocusMap.keys.retainAll(activeRoots)
+        val activeReplies = HashSet<String>()
+        replyThreads.values.forEach { st -> st.replies.forEach { activeReplies.add(it.cid) } }
+        subReplyFocusMap.keys.retainAll(activeReplies)
+    }
     val pagePickerActiveFocus = remember { FocusRequester() }
     var pendingExpandParentCid by remember { mutableStateOf<String?>(null) }
     var pendingTargetPage by remember { mutableStateOf(1) }
