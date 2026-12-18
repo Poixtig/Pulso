@@ -85,7 +85,7 @@ internal fun PulsoClockCapsule(modifier: Modifier = Modifier) {
 internal fun ObsidianCapsule(text: String, accentDot: Boolean = false) {
     Row(Modifier.background(PulsoColors.SurfaceCapsule, RoundedCornerShape(6.dp)).border(1.dp, PulsoColors.BorderHairline, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (accentDot) { Box(Modifier.size(5.dp).background(Color(0xCCFFFFFF), CircleShape)); Spacer(Modifier.width(6.dp)) }
-        Text(text, color = PulsoColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = PulsoColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -102,7 +102,7 @@ internal fun FramelessStatItem(label: String, icon: @Composable () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         icon()
-        Text(label.ifBlank { " " }, color = Color(0xE8FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(label.ifBlank { " " }, color = Color(0xE8FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -111,13 +111,13 @@ internal fun ChannelSquareTab(label: String, selected: Boolean, modifier: Modifi
     var f by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (f) 1.06f else 1f, spring(0.82f, 400f), label = "ch_sq_sc")
     val bg = when {
-        f -> Color.White
+        f -> Color(0xFFD8DDE6)
         selected -> Color(0x28FFFFFF)
         else -> Color.Transparent
     }
     val fg = when {
         f -> Color(0xFF0E1015)
-        selected -> Color.White
+        selected -> Color(0xFFD8DDE6)
         else -> Color(0xB8FFFFFF)
     }
     Row(
@@ -150,7 +150,7 @@ internal fun QuickBarChip(label: String, primary: Boolean, modifier: Modifier, o
         label = "qbar_chip_scale"
     )
     val bg = when {
-        f -> Color.White
+        f -> Color(0xFFD8DDE6)
         primary -> Color(0x2BFFFFFF)
         else -> Color(0x18FFFFFF)
     }
@@ -188,7 +188,7 @@ internal fun ScopedBottomProgressBar(
         Column(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 18.dp)) {
             if (rawDur > 0L) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.End) {
-                    Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = PulsoColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("${formatMs(livePosMs)} / ${formatMs(rawDur)}", color = PulsoColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
             val barH = if (seekBarActive) 6.dp else 2.5.dp
@@ -199,7 +199,7 @@ internal fun ScopedBottomProgressBar(
                 if (seekBarActive) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         if (frac > 0.005f) Spacer(Modifier.weight(frac.coerceIn(0.005f, 0.995f)))
-                        Box(Modifier.size(12.dp).background(Color.White, CircleShape))
+                        Box(Modifier.size(12.dp).background(Color(0xFFE4E7EE), CircleShape))
                         if (frac < 0.995f) Spacer(Modifier.weight((1f - frac).coerceIn(0.005f, 0.995f)))
                     }
                 }
@@ -222,7 +222,7 @@ internal fun ScopedAutoplayPreviewPill(
     }.collectAsState(initial = false)
     AnimatedVisibility(visible = showPill, enter = fadeIn(tween(180)), exit = fadeOut(tween(180)), modifier = modifier) {
         Row(Modifier.background(Color(0xD812151C), RoundedCornerShape(12.dp)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(5.dp).background(Color.White, CircleShape))
+            Box(Modifier.size(5.dp).background(Color(0xFFE4E7EE), CircleShape))
             Text("$dirText：《$nextTitle》", color = PulsoColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }

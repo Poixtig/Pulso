@@ -83,7 +83,7 @@ fun PulsoSettingsDrawer(
     Box(
         modifier = modifier.fillMaxSize().background(Color(0xA805060A))
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU)) {
+                if (ev.type == KeyEventType.KeyDown && (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_SETTINGS || ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_INFO)) {
                     viewModel.closeDrawer(); true
                 } else false
             },
@@ -201,7 +201,7 @@ fun PulsoSettingsDrawer(
             ) {
                 Text(activeCategory.title, color = pal.textPrimary, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
-                Text("确认键/右键切换选项 · 左键返回分类 · 返回键一键关闭", color = pal.textMuted, fontSize = 12.5.sp)
+                Text("确认键/右键切换选项 · 左键返回分类 · 返回键一键关闭", color = pal.textMuted, fontSize = 13.sp)
                 Spacer(Modifier.height(14.dp))
 
                 AnimatedContent(

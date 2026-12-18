@@ -81,6 +81,7 @@ internal fun QuickPauseActionBar(
     onCycleAutoplay: () -> Unit,
     onFocusUpToChannels: () -> Unit = {},
     onFocusUpToSearch: () -> Unit = onFocusUpToChannels,
+    onFocusDownNextVideo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
@@ -137,7 +138,7 @@ internal fun QuickPauseActionBar(
                 )
                 val pub = formatPublishTime(item.createTimeSec)
                 if (pub.isNotBlank()) {
-                    Text("· $pub", color = PulsoColors.TextMuted, fontSize = 12.sp)
+                    Text("· $pub", color = PulsoColors.TextMuted, fontSize = 13.sp)
                 }
                 Spacer(Modifier.width(4.dp))
                 if (activeSubFeedTitle != null) {
@@ -148,17 +149,17 @@ internal fun QuickPauseActionBar(
                 }
                 Text(
                     "${item.resolutionLabel} · ${item.codecLabel}${if (playbackSpeed != 1.0f) " · ${playbackSpeed}x" else ""}",
-                    color = Color(0x88FFFFFF),
-                    fontSize = 12.sp,
+                    color = PulsoColors.TextMuted,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
             if (item.desc.isNotBlank()) {
                 Text(
                     item.desc,
-                    color = Color(0xF0FFFFFF),
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp,
+                    color = PulsoColors.TextPrimary,
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -178,7 +179,7 @@ internal fun QuickPauseActionBar(
                 Text(
                     "${formatMs(livePosMs)} / ${formatMs(rawDur)}",
                     color = PulsoColors.TextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -186,14 +187,20 @@ internal fun QuickPauseActionBar(
 
         // 3. Streamlined Single-Row Control Chips with spatial left/right DPAD_UP continuity
         val leftUpMod = Modifier.onPreviewKeyEvent { ev ->
-            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                onFocusUpToChannels(); true
-            } else false
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (ev.nativeKeyEvent.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> { onFocusUpToChannels(); true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { onFocusDownNextVideo(); true }
+                else -> false
+            }
         }
         val rightUpMod = Modifier.onPreviewKeyEvent { ev ->
-            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                onFocusUpToSearch(); true
-            } else false
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (ev.nativeKeyEvent.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> { onFocusUpToSearch(); true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { onFocusDownNextVideo(); true }
+                else -> false
+            }
         }
         Row(
             Modifier.fillMaxWidth(),

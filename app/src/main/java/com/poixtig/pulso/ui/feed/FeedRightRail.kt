@@ -72,7 +72,7 @@ internal fun FeedRightRail(
                 } else {
                     Text(
                         item.authorName.take(1).ifBlank { "抖" },
-                        color = Color.White,
+                        color = Color(0xFFE4E7EE),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )

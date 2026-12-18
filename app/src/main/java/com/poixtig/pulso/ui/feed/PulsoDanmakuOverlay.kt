@@ -140,7 +140,7 @@ class DanmakuOverlayView(
         private const val SEGMENT_MS = 60_000L
         private const val PREFETCH_AHEAD_MS = 15_000L
         private const val ENTRY_LEAD_MS = 900L
-        private const val MAX_ACTIVE_HARD_CAP = 14
+        private const val MAX_ACTIVE_HARD_CAP = 10
     }
 
     private val density = context.resources.displayMetrics.density

@@ -277,7 +277,7 @@ fun PulsoCommentDrawer(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .fillMaxWidth(0.42f)
+                .fillMaxWidth(0.46f)
                 .padding(top = 10.dp, bottom = 10.dp, end = 10.dp)
                 .pulsoTvOsGlass(RoundedCornerShape(24.dp))
                 .padding(horizontal = 18.dp, vertical = 16.dp)
@@ -292,14 +292,14 @@ fun PulsoCommentDrawer(
                     Text(
                         text = if (totalCount > 0L) "全部评论 (${formatCommentNum(totalCount)})" else "全部评论",
                         color = p.textPrimary,
-                        fontSize = 17.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     if (isLoading || isLoadingMore) {
-                        Text("加载中...", color = p.textMuted, fontSize = 12.sp)
+                        Text("加载中...", color = p.textMuted, fontSize = 13.sp)
                     }
                 }
-                Text("上下逐条浏览 · 左键关闭", color = p.textMuted, fontSize = 12.sp)
+                Text("上下逐条浏览 · 左键返回视频", color = p.textMuted, fontSize = 13.sp)
             }
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
@@ -476,7 +476,7 @@ fun PulsoCommentDrawer(
                         } else if (!hasMore && comments.isNotEmpty()) {
                             item(key = "end_footer", contentType = "footer") {
                                 Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text("暂时没有更多了 · 共 ${comments.size} 条", color = p.textMuted, fontSize = 12.sp)
+                                    Text("暂时没有更多了 · 共 ${comments.size} 条", color = p.textMuted, fontSize = 13.sp)
                                 }
                             }
                         }
@@ -517,7 +517,7 @@ fun PulsoCommentDrawer(
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("选择二级评论页码 (共 $totalPages 页)", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text("返回取消", color = p.textMuted, fontSize = 12.sp)
+                            Text("返回取消", color = p.textMuted, fontSize = 13.sp)
                         }
                         var windowAnchor by remember(targetCid, curPage) { mutableIntStateOf(curPage) }
                         val winStart = (windowAnchor - 4).coerceIn(1, (totalPages - 9).coerceAtLeast(1))
@@ -615,10 +615,10 @@ fun PulsoCommentDrawer(
                                 }
                             }
                             if (rcMeta.isNotBlank()) {
-                                Text(rcMeta, color = Color(0x99FFFFFF), fontSize = 12.sp)
+                                Text(rcMeta, color = Color(0x99FFFFFF), fontSize = 13.sp)
                             }
                         }
-                        Text("上下键滚动 · 确认/返回关闭", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                        Text("上下键滚动 · 确认/返回关闭", color = Color(0x99FFFFFF), fontSize = 13.sp)
                     }
                     Column(Modifier.weight(1f, fill = false).verticalScroll(readerScroll)) {
                         Text(fullText, color = Color(0xF2FFFFFF), fontSize = 16.sp, lineHeight = 25.sp)
@@ -735,7 +735,7 @@ private fun RootCommentRow(
                     Text(
                         text = comment.userNickname.ifBlank { "抖音用户" },
                         color = p.textSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -777,7 +777,7 @@ private fun RootCommentRow(
                         Text(
                             if (comment.replyTotal > 0) "按菜单键查看大图" else "按确认键或菜单键查看大图",
                             color = p.textMuted,
-                            fontSize = 12.sp
+                            fontSize = 13.sp
                         )
                     }
                 }
@@ -793,10 +793,10 @@ private fun RootCommentRow(
                             if (comment.ipLabel.isNotBlank()) append(" · ${comment.ipLabel}")
                         }
                     }
-                    Text(timeIp, color = p.textMuted, fontSize = 12.sp)
+                    Text(timeIp, color = p.textMuted, fontSize = 13.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         HeartVectorIcon(color = p.textMuted, filled = false, size = 11.dp)
-                        Text(formatCommentNum(comment.diggCount), color = p.textMuted, fontSize = 12.sp)
+                        Text(formatCommentNum(comment.diggCount), color = p.textMuted, fontSize = 13.sp)
                     }
 
                 }
@@ -809,7 +809,7 @@ private fun RootCommentRow(
                 thread?.expanded == true -> "按确认键收起回复 ▲"
                 else -> "按确认键展开 ${comment.replyTotal} 条回复 ▾"
             }
-            Text(hint, color = if (focused) p.focusText else p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
+            Text(hint, color = if (focused) p.focusText else p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 38.dp))
         }
     }
 }
@@ -898,7 +898,7 @@ private fun SubReplyRow(
                     Text(
                         reply.userNickname.ifBlank { "用户" },
                         color = p.textSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -906,11 +906,11 @@ private fun SubReplyRow(
                     )
                     if (reply.isAuthor) CommentBadge("作者", p.chipBg, textColor = p.textPrimary)
                     if (reply.replyToUserName.isNotBlank()) {
-                        Text("▸", color = p.textMuted, fontSize = 12.sp)
+                        Text("▸", color = p.textMuted, fontSize = 13.sp)
                         Text(
                             reply.replyToUserName,
                             color = p.textSecondary,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -919,7 +919,7 @@ private fun SubReplyRow(
                     }
                 }
                 if (repText.isNotBlank()) {
-                    Text(repText, color = p.textPrimary, fontSize = 12.5.sp, lineHeight = 17.5.sp)
+                    Text(repText, color = p.textPrimary, fontSize = 14.sp, lineHeight = 20.sp)
                 }
                 if (reply.stickerUrl.isNotBlank()) {
                     val stReq = remember(reply.stickerUrl) {
@@ -947,10 +947,10 @@ private fun SubReplyRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(subTimeIp, color = p.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subTimeIp, color = p.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         HeartVectorIcon(color = p.textMuted, filled = false, size = 10.dp)
-                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 12.sp)
+                        Text(formatCommentNum(reply.diggCount), color = p.textMuted, fontSize = 13.sp)
                     }
                 }
             }
@@ -995,7 +995,7 @@ private fun ReplyFooterRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (thread.isLoading) {
-            Text("正在翻页加载...", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text("正在翻页加载...", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         } else {
             if (hasPrev) {
                 ReplyActionChip(
@@ -1023,7 +1023,7 @@ private fun ReplyFooterRow(
                 Text(
                     "第 $currentPage/2 页",
                     color = p.textMuted,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
@@ -1060,7 +1060,7 @@ private fun ReplyFooterRow(
 @Composable
 private fun CommentBadge(text: String, bg: Color, textColor: Color = Color.White) {
     Box(Modifier.background(bg, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)) {
-        Text(text, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1118,7 +1118,7 @@ private fun ReplyActionChip(
             .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = if (centerText) Alignment.Center else Alignment.CenterStart
     ) {
-        Text(label, color = fg, fontSize = 12.sp, fontWeight = if (f || active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+        Text(label, color = fg, fontSize = 13.sp, fontWeight = if (f || active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
     }
 }
 

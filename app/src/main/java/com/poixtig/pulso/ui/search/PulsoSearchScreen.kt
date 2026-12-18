@@ -159,6 +159,9 @@ fun PulsoSearchScreen(
     LaunchedEffect(nearBottom, state.videos.size, state.users.size) {
         if (state.showResults && nearBottom) state.loadMore()
     }
+    LaunchedEffect(state.showResults, state.activeKw) {
+        if (!state.showResults) resultFocusMap.clear()
+    }
 
     LaunchedEffect(visible) {
         if (visible) {
@@ -181,7 +184,10 @@ fun PulsoSearchScreen(
                 val ok = runCatching { (resultFocusMap[state.lastClickedVideoIdx] ?: firstResultFocus).requestFocus(); true }.getOrDefault(false)
                 if (!ok) runCatching { firstResultFocus.requestFocus() }
             } else if (!state.showResults) {
-                if (nineKeyMode) {
+                if (state.hotWords.isNotEmpty()) {
+                    val ok = runCatching { firstHotFocus.requestFocus(); true }.getOrDefault(false)
+                    if (!ok) runCatching { if (nineKeyMode) nineKeyFocusMap[lastWheelDigit]?.requestFocus() else inputBoxFocus.requestFocus() }
+                } else if (nineKeyMode) {
                     val ok = runCatching { nineKeyFocusMap[lastWheelDigit]?.requestFocus(); true }.getOrDefault(false)
                     if (!ok) runCatching { inputBoxFocus.requestFocus() }
                 } else {
@@ -303,7 +309,7 @@ fun PulsoSearchScreen(
                                 state.showResults = false
                                 scope.launch { delay(50); runCatching { searchBtnFocus.requestFocus() } }
                             }
-                            Text("「${state.activeKw}」", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("「${state.activeKw}」", color = Color(0xFFE4E7EE), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             SearchTab.entries.forEach { t ->
                                 SearchPill(t.label, active = (state.activeTab == t)) {
                                     if (state.activeTab != t) triggerSearch(state.activeKw, t, state.activeSort)
@@ -406,8 +412,8 @@ private fun SearchDiscoverColumn(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("搜索历史", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                            Text("菜单键删单条", color = PulsoColors.TextMuted, fontSize = 12.sp)
+                            Text("搜索历史", color = Color(0xFFE4E7EE), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                            Text("菜单键删单条", color = PulsoColors.TextMuted, fontSize = 13.sp)
                         }
                         SearchPill("清空全部") { onClearHistory() }
                     }
@@ -432,14 +438,14 @@ private fun SearchDiscoverColumn(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(hItem, color = if (hf) Color(0xFF0E1015) else Color.White, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (hf) Text("×", color = Color(0xFF4A5060), fontSize = 12.sp)
+                                Text(hItem, color = if (hf) Color(0xFF0E1015) else Color(0xFFE4E7EE), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (hf) Text("×", color = Color(0xFF4A5060), fontSize = 13.sp)
                             }
                         }
                     }
                 }
             }
-            Text("抖音热搜榜", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+            Text("抖音热搜榜", color = Color(0xFFE4E7EE), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                 items(hotWords.size) { i ->
                     val hw = hotWords[i]
@@ -489,7 +495,7 @@ private fun SearchListRow(
         }
         Text(
             label,
-            color = if (f) Color(0xFF0E1015) else Color.White,
+            color = if (f) Color(0xFF0E1015) else Color(0xFFE4E7EE),
             fontSize = 13.5.sp,
             fontWeight = if (f) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -497,7 +503,7 @@ private fun SearchListRow(
             modifier = Modifier.weight(1f)
         )
         if (trailing.isNotBlank()) {
-            Text(trailing, color = if (f) Color(0xFF4A5060) else PulsoColors.TextMuted, fontSize = 12.sp)
+            Text(trailing, color = if (f) Color(0xFF4A5060) else PulsoColors.TextMuted, fontSize = 13.sp)
         }
     }
 }
@@ -513,20 +519,20 @@ private fun SearchLanQrColumn(lanSearchUrl: String?) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("手机扫码输入", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text("手机扫码输入", color = Color(0xFFE4E7EE), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("微信 / 相机扫码\n语音或打字直达电视", color = PulsoColors.TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+        Text("微信 / 相机扫码\n语音或打字直达电视", color = PulsoColors.TextSecondary, fontSize = 13.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(14.dp))
         if (lanSearchUrl != null) {
             QrCodeCanvas(content = lanSearchUrl, size = 152.dp)
             Spacer(Modifier.height(10.dp))
-            Text(lanSearchUrl.removePrefix("http://"), color = PulsoColors.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(lanSearchUrl.removePrefix("http://"), color = PulsoColors.TextMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else {
             Box(
                 Modifier.size(152.dp).background(Color(0x18FFFFFF), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("未检测到局域网", color = PulsoColors.TextMuted, fontSize = 12.sp)
+                Text("未检测到局域网", color = PulsoColors.TextMuted, fontSize = 13.sp)
             }
         }
     }

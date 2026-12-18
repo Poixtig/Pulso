@@ -1,10 +1,10 @@
 {
-  "version": "1.0.27",
-  "versionName": "1.0.27",
-  "versionCode": 101,
-  "tag": "v1.0.27",
+  "version": "1.0.28",
+  "versionName": "1.0.28",
+  "versionCode": 102,
+  "tag": "v1.0.28",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.27/Pulso-v1.0.27-armeabi-v7a-release.apk",
-  "releaseNotes": "v1.0.27 局域网搜索安全加固、取消透传与 Mini LED 抗光晕细节优化：\n- PulsoLanSearchServer 与 LanCookieServer 共用局域网来源校验，补齐 GET 方法校验、403/405 准确状态码与 12 并发连接上限\n- 修复评论回复 v2_ab 回退路径吞掉协程 CancellationException 的隐患\n- 评论抽屉自动清理失效 FocusRequester，避免长会话内存累积\n- 抽屉与搜索页/软键盘聚焦按钮背景从纯白柔化为 #D8DDE6，减少 Mini LED 暗场光晕",
-  "notes": "v1.0.27 局域网搜索安全加固、取消透传与 Mini LED 抗光晕细节优化：\n- PulsoLanSearchServer 与 LanCookieServer 共用局域网来源校验，补齐 GET 方法校验、403/405 准确状态码与 12 并发连接上限\n- 修复评论回复 v2_ab 回退路径吞掉协程 CancellationException 的隐患\n- 评论抽屉自动清理失效 FocusRequester，避免长会话内存累积\n- 抽屉与搜索页/软键盘聚焦按钮背景从纯白柔化为 #D8DDE6，减少 Mini LED 暗场光晕"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.28/Pulso-v1.0.28-armeabi-v7a-release.apk",
+  "releaseNotes": "v1.0.28 TV 端 UI/UX 与遥控器操作体系全面重构（P0+P1+P2）：\n- 统一单一心智按键契约：播放态右键直开伴生评论舞台（不断播）、左键直开导航菜单，媒体快进/快退键专职控进度，暂停底栏按下降至下一条视频\n- 收敛 Mini LED 暗光防光晕色板（#0E1015 / #14171F / #1C202B / #E4E7EE / #D8DDE6），柔化全站聚焦按钮与纯白高亮\n- 伴生评论舞台拓宽至 46%，竖屏左移过渡优化为 240ms；搜索页首焦优先落热搜榜实现 0 打字快搜，并补齐 Settings/Info 键对称关闭抽屉\n- 全站校准 3 米远距 13sp 最小字号基准；弹幕默认收束至顶部 38% 安全区、字号 20sp、同屏上限 10 条",
+  "notes": "v1.0.28 TV 端 UI/UX 与遥控器操作体系全面重构（P0+P1+P2）：\n- 统一单一心智按键契约：播放态右键直开伴生评论舞台（不断播）、左键直开导航菜单，媒体快进/快退键专职控进度，暂停底栏按下降至下一条视频\n- 收敛 Mini LED 暗光防光晕色板（#0E1015 / #14171F / #1C202B / #E4E7EE / #D8DDE6），柔化全站聚焦按钮与纯白高亮\n- 伴生评论舞台拓宽至 46%，竖屏左移过渡优化为 240ms；搜索页首焦优先落热搜榜实现 0 打字快搜，并补齐 Settings/Info 键对称关闭抽屉\n- 全站校准 3 米远距 13sp 最小字号基准；弹幕默认收束至顶部 38% 安全区、字号 20sp、同屏上限 10 条"
 }

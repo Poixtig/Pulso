@@ -200,6 +200,11 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                             imageSlideIndex = (imageSlideIndex + delta + sz) % sz
                             imageSlideNonce++
                         }
+                    },
+                    onOpenComments = {
+                        menuQuickBarVisible = false
+                        val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp
+                        viewModel.openCommentDrawer(app)
                     }
                 )
             }
@@ -208,8 +213,8 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
         val isPortraitVideo = ratio < 1.15f
         val commentEase = remember { CubicBezierEasing(0.16f, 1f, 0.3f, 1f) }
         val rawCommentShift by animateDpAsState(
-            targetValue = if (screenState.commentDrawerOpen && isPortraitVideo) 195.dp else 0.dp,
-            animationSpec = tween(durationMillis = if (screenState.commentDrawerOpen) 300 else 220, easing = commentEase),
+            targetValue = if (screenState.commentDrawerOpen && isPortraitVideo) 215.dp else 0.dp,
+            animationSpec = tween(durationMillis = if (screenState.commentDrawerOpen) 240 else 200, easing = commentEase),
             label = "tvos_comment_shift"
         )
         val commentRightShift = rawCommentShift.coerceAtLeast(0.dp)
@@ -686,6 +691,12 @@ fun FeedPlayerScreen(viewModel: FeedViewModel, playerHost: SinglePlayerHost) {
                 searchBtnFocus = searchBtnFocus,
                 onResume = { menuQuickBarVisible = false; viewModel.togglePlayPause() },
                 onComment = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.openCommentDrawer(app) },
+                onFocusDownNextVideo = {
+                    menuQuickBarVisible = false
+                    if (screenState.isUserPaused) viewModel.togglePlayPause()
+                    viewModel.nextVideo()
+                    runCatching { focusReq.requestFocus() }
+                },
                 onFullDesc = { fullDescDialogItem = activeCur },
                 onAuthor = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.openCurrentAuthorVideos(app) },
                 onMix = { menuQuickBarVisible = false; val app = ctx.applicationContext as com.poixtig.pulso.PulsoApp; viewModel.openCurrentMixVideos(app) },

@@ -106,7 +106,7 @@ internal fun TvKeyboardPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("搜索抖音", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("搜索抖音", color = Color(0xFFE4E7EE), fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 SearchPill(if (nineKeyMode) "全键盘" else "九宫格") { onToggleNineKey() }
             }
 
@@ -114,15 +114,15 @@ internal fun TvKeyboardPanel(
                 Box(
                     Modifier.fillMaxWidth()
                         .background(Color(0xCC181B26), RoundedCornerShape(12.dp))
-                        .border(1.5.dp, Color.White, RoundedCornerShape(12.dp))
+                        .border(1.5.dp, Color(0xFFE4E7EE), RoundedCornerShape(12.dp))
                         .padding(horizontal = 13.dp, vertical = 10.dp)
                 ) {
                     BasicTextField(
                         value = query,
                         onValueChange = { if (it.length <= 32) onQueryChange(it) },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 14.5.sp),
-                        cursorBrush = SolidColor(Color.White),
+                        textStyle = TextStyle(color = Color(0xFFE4E7EE), fontSize = 14.5.sp),
+                        cursorBrush = SolidColor(Color(0xFFE4E7EE)),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onRunSearch() }),
                         modifier = Modifier.fillMaxWidth().focusRequester(imeFocus).onPreviewKeyEvent { ev ->
@@ -147,7 +147,7 @@ internal fun TvKeyboardPanel(
                 ) {
                     Text(
                         if (query.isBlank()) "输拼音首字母、呼出输入法或扫码" else query,
-                        color = if (bf) Color(0xFF0E1015) else if (query.isBlank()) Color(0x80FFFFFF) else Color.White,
+                        color = if (bf) Color(0xFF0E1015) else if (query.isBlank()) Color(0x80FFFFFF) else Color(0xFFE4E7EE),
                         fontSize = 14.sp,
                         fontWeight = if (query.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
@@ -186,7 +186,7 @@ internal fun TvKeyboardPanel(
                 SearchPill("清空", modifier = Modifier.weight(0.9f)) { onQueryChange("") }
             }
             if (!errorMsg.isNullOrBlank()) {
-                Text(errorMsg, color = Color(0xFFEBEFF5), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(errorMsg, color = Color(0xFFEBEFF5), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             // Smooth Apple tvOS animated switch between 9-Key and Full Keyboard
@@ -308,7 +308,7 @@ internal fun TvKeyboardPanel(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("方向键选字母 · 确认输 $digit", color = Color(0xBBFFFFFF), fontSize = 12.sp)
+                    Text("方向键选字母 · 确认输 $digit", color = Color(0xBBFFFFFF), fontSize = 13.sp)
                     WheelKeyBubble(lUp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         WheelKeyBubble(lLeft)
@@ -318,7 +318,7 @@ internal fun TvKeyboardPanel(
                                 .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(digit, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(digit, color = Color(0xFFE4E7EE), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                         WheelKeyBubble(lRight)
                     }
@@ -370,7 +370,7 @@ private fun TvOsKeyCap(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(
                 primary,
-                color = if (focused) Color(0xFF0E1015) else Color.White,
+                color = if (focused) Color(0xFF0E1015) else Color(0xFFE4E7EE),
                 fontSize = if (secondary.isNotBlank()) 15.sp else 13.5.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -378,7 +378,7 @@ private fun TvOsKeyCap(
                 Text(
                     secondary,
                     color = if (focused) Color(0xFF4A5060) else Color(0x88FFFFFF),
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -410,7 +410,7 @@ private fun TvOsCandidateChip(word: String, onClick: () -> Unit) {
     ) {
         Text(
             word,
-            color = if (focused) Color(0xFF0E1015) else Color.White,
+            color = if (focused) Color(0xFF0E1015) else Color(0xFFE4E7EE),
             fontSize = 13.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1

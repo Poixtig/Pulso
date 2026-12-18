@@ -47,24 +47,24 @@ data class PulsoPalette(
 
 val PulsoDouyinDarkPalette = PulsoPalette(
     isDark = true,
-    background = Color(0xFF161823),
-    panelBg = Color(0xF51B1C24),
-    panelSidebar = Color(0xFF161823),
-    cardBg = Color(0x0FFFFFFF),
-    cardFocusedBg = Color(0x29FFFFFF),
-    chipBg = Color(0x14FFFFFF),
-    selectedBg = Color(0x1FFFFFFF),
-    focusFill = Color(0x29FFFFFF),
-    focusBorder = Color(0xB8FFFFFF),
-    focusText = Color(0xFFF0F1F5),
-    textPrimary = Color(0xFFF0F1F5),
-    textSecondary = Color(0xADFFFFFF),
-    textMuted = Color(0xB3FFFFFF),
-    border = Color(0x14FFFFFF),
-    divider = Color(0x14FFFFFF),
+    background = Color(0xFF0E1015),
+    panelBg = Color(0xEB14171F),
+    panelSidebar = Color(0xFF14171F),
+    cardBg = Color(0xFF1C202B),
+    cardFocusedBg = Color(0xFF282E3D),
+    chipBg = Color(0x1AD8DDE6),
+    selectedBg = Color(0x29D8DDE6),
+    focusFill = Color(0xFF282E3D),
+    focusBorder = Color(0xCCD8DDE6),
+    focusText = Color(0xFFE4E7EE),
+    textPrimary = Color(0xFFE4E7EE),
+    textSecondary = Color(0xFFA6AEBF),
+    textMuted = Color(0xFF8891A5),
+    border = Color(0x1ED8DDE6),
+    divider = Color(0x1AD8DDE6),
     douyinRed = Color(0xFFFE2C55),
-    douyinCyan = Color(0xFFEAECEF),
-    replyBg = Color(0xFF222430)
+    douyinCyan = Color(0xFFE4E7EE),
+    replyBg = Color(0xFF1C202B)
 )
 
 val PulsoDouyinLightPalette = PulsoPalette(
@@ -92,11 +92,11 @@ val PulsoDouyinLightPalette = PulsoPalette(
 val LocalPulsoPalette = staticCompositionLocalOf { PulsoDouyinDarkPalette }
 
 object PulsoColors {
-    val Obsidian = Color(0xFF161823)
-    val SurfaceElevated = Color(0xFF1B1C24)
-    val SurfaceCapsule = Color(0xCC1B1C24)
-    val GlassSurface = Color(0xCC1B1C24)
-    val GlassPanel = Color(0xF51B1C24)
+    val Obsidian = Color(0xFF0E1015)
+    val SurfaceElevated = Color(0xFF14171F)
+    val SurfaceCapsule = Color(0xCC14171F)
+    val GlassSurface = Color(0xCC14171F)
+    val GlassPanel = Color(0xEB14171F)
     val GlassHighlight = Color(0x14FFFFFF)
     val ItemIdle = Color(0x14FFFFFF)
     val ItemSelected = Color(0x1FFFFFFF)
@@ -105,9 +105,9 @@ object PulsoColors {
     val TextOnWhite = Color(0xFFE4E7EE)
     val BorderHairline = Color(0x18FFFFFF)
     val BorderFocused = Color(0xCCD8DDE6)
-    val TextPrimary = Color(0xFFE6E8EE)
-    val TextSecondary = Color(0xADE4E7EE)
-    val TextMuted = Color(0xB3D8DDE6)
+    val TextPrimary = Color(0xFFE4E7EE)
+    val TextSecondary = Color(0xFFA6AEBF)
+    val TextMuted = Color(0xFF8891A5)
     val ProgressTrack = Color(0x40D8DDE6)
     val ProgressFill = Color(0xFFE2E6EE)
     val CinemaRed = Color(0xFFFE2C55)

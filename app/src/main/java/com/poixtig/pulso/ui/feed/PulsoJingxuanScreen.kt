@@ -390,17 +390,17 @@ fun PulsoJingxuanScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         val lk = formatPulsoCount(item.likeCount)
-                                        Text(if (lk.isNotBlank()) "♡ $lk" else "", color = Color(0xEEFFFFFF), fontSize = 12.sp)
+                                        Text(if (lk.isNotBlank()) "♡ $lk" else "", color = Color(0xEEFFFFFF), fontSize = 13.sp)
                                         val durSec = item.durationMs / 1000L
                                         if (durSec > 0L) {
-                                            Text("%02d:%02d".format(durSec / 60L, durSec % 60L), color = Color(0xFFE4E7EE), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            Text("%02d:%02d".format(durSec / 60L, durSec % 60L), color = Color(0xFFE4E7EE), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
                                 Text(
                                     item.desc.ifBlank { "${item.authorName} 的作品" },
                                     color = Color(0xFFF5F6FA),
-                                    fontSize = 12.5.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -408,9 +408,9 @@ fun PulsoJingxuanScreen(
                                     modifier = Modifier.height(34.dp)
                                 )
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item.authorName, color = Color(0xFF9AA3B5), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Text(item.authorName, color = Color(0xFF9AA3B5), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     val dt = formatPulsoDate(item.createTimeSec)
-                                    if (dt.isNotBlank()) Text(dt, color = Color(0xFF828B9E), fontSize = 12.sp)
+                                    if (dt.isNotBlank()) Text(dt, color = Color(0xFF828B9E), fontSize = 13.sp)
                                 }
                             }
                             }
@@ -418,7 +418,7 @@ fun PulsoJingxuanScreen(
                         if (state.loadingMore) {
                             item(span = { GridItemSpan(4) }) {
                                 Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                                    Text("正在加载更多精选...", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                                    Text("正在加载更多精选...", color = Color(0x99FFFFFF), fontSize = 13.sp)
                                 }
                             }
                         }
@@ -438,8 +438,8 @@ private fun JingxuanPill(label: String, active: Boolean, modifier: Modifier = Mo
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(999.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (active) Color(0x3DFFFFFF) else Color(0x18FFFFFF),
-            focusedContainerColor = Color.White,
-            contentColor = Color.White,
+            focusedContainerColor = Color(0xFFD8DDE6),
+            contentColor = Color(0xFFE4E7EE),
             focusedContentColor = Color(0xFF12141A)
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
