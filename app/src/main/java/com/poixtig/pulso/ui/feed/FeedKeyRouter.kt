@@ -55,7 +55,7 @@ internal fun handleFeedPreviewKeyEvent(
 
     if (ev.type == KeyEventType.KeyUp) {
         if (!hasModalOverlay && !isPausedQuickBar && curItem?.isImagePost != true) {
-            if (code == KeyEvent.KEYCODE_MEDIA_REWIND) {
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_MEDIA_REWIND) {
                 keyState.leftHoldJob?.cancel(); keyState.leftHoldJob = null
                 if (keyState.leftHeldActive) {
                     keyState.leftHeldActive = false
@@ -63,7 +63,7 @@ internal fun handleFeedPreviewKeyEvent(
                 }
                 return true
             }
-            if (code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
                 keyState.rightHoldJob?.cancel(); keyState.rightHoldJob = null
                 if (keyState.rightHeldActive) {
                     keyState.rightHeldActive = false
@@ -156,31 +156,11 @@ internal fun handleFeedPreviewKeyEvent(
             }
             true
         }
-        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
             if (curItem?.isImagePost == true) {
-                if (ev.nativeKeyEvent.repeatCount == 0) onImageSlideStep(1)
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT && ev.nativeKeyEvent.repeatCount == 0) onImageSlideStep(1)
                 return true
             }
-            if (ev.nativeKeyEvent.repeatCount == 0 && !screenState.dlnaCastActive) {
-                keyState.cancelSeekJobs()
-                onOpenComments()
-            }
-            true
-        }
-        KeyEvent.KEYCODE_DPAD_LEFT -> {
-            if (curItem?.isImagePost == true) {
-                if (ev.nativeKeyEvent.repeatCount == 0) onImageSlideStep(-1)
-                return true
-            }
-            if (ev.nativeKeyEvent.repeatCount == 0 && !screenState.dlnaCastActive) {
-                keyState.cancelSeekJobs()
-                onSetMenuQuickBarVisible(true)
-                onBumpMenuTouchNonce()
-            }
-            true
-        }
-        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-            if (curItem?.isImagePost == true) return true
             if (ev.nativeKeyEvent.repeatCount == 0) {
                 keyState.leftHoldJob?.cancel(); keyState.leftHoldJob = null; keyState.leftHeldActive = false
                 keyState.rightHoldJob?.cancel()
@@ -199,8 +179,11 @@ internal fun handleFeedPreviewKeyEvent(
             }
             true
         }
-        KeyEvent.KEYCODE_MEDIA_REWIND -> {
-            if (curItem?.isImagePost == true) return true
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+            if (curItem?.isImagePost == true) {
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT && ev.nativeKeyEvent.repeatCount == 0) onImageSlideStep(-1)
+                return true
+            }
             if (ev.nativeKeyEvent.repeatCount == 0) {
                 keyState.rightHoldJob?.cancel(); keyState.rightHoldJob = null; keyState.rightHeldActive = false
                 keyState.leftHoldJob?.cancel()

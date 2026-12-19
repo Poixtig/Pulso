@@ -1,10 +1,10 @@
 {
-  "version": "1.0.28",
-  "versionName": "1.0.28",
-  "versionCode": 102,
-  "tag": "v1.0.28",
+  "version": "1.0.29",
+  "versionName": "1.0.29",
+  "versionCode": 103,
+  "tag": "v1.0.29",
   "channel": "stable",
-  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.28/Pulso-v1.0.28-armeabi-v7a-release.apk",
-  "releaseNotes": "v1.0.28 TV 端 UI/UX 与遥控器操作体系全面重构（P0+P1+P2）：\n- 统一单一心智按键契约：播放态右键直开伴生评论舞台（不断播）、左键直开导航菜单，媒体快进/快退键专职控进度，暂停底栏按下降至下一条视频\n- 收敛 Mini LED 暗光防光晕色板（#0E1015 / #14171F / #1C202B / #E4E7EE / #D8DDE6），柔化全站聚焦按钮与纯白高亮\n- 伴生评论舞台拓宽至 46%，竖屏左移过渡优化为 240ms；搜索页首焦优先落热搜榜实现 0 打字快搜，并补齐 Settings/Info 键对称关闭抽屉\n- 全站校准 3 米远距 13sp 最小字号基准；弹幕默认收束至顶部 38% 安全区、字号 20sp、同屏上限 10 条",
-  "notes": "v1.0.28 TV 端 UI/UX 与遥控器操作体系全面重构（P0+P1+P2）：\n- 统一单一心智按键契约：播放态右键直开伴生评论舞台（不断播）、左键直开导航菜单，媒体快进/快退键专职控进度，暂停底栏按下降至下一条视频\n- 收敛 Mini LED 暗光防光晕色板（#0E1015 / #14171F / #1C202B / #E4E7EE / #D8DDE6），柔化全站聚焦按钮与纯白高亮\n- 伴生评论舞台拓宽至 46%，竖屏左移过渡优化为 240ms；搜索页首焦优先落热搜榜实现 0 打字快搜，并补齐 Settings/Info 键对称关闭抽屉\n- 全站校准 3 米远距 13sp 最小字号基准；弹幕默认收束至顶部 38% 安全区、字号 20sp、同屏上限 10 条"
+  "apkUrl": "https://github.com/Poixtig/Pulso/releases/download/v1.0.29/Pulso-v1.0.29-armeabi-v7a-release.apk",
+  "releaseNotes": "v1.0.29 修复播放态左右键无法快进快退的问题：\n- 恢复播放态 DPAD_RIGHT / DPAD_LEFT 为快进/快退（短按步进、长按连续预览松手提交），不再误开评论区或菜单栏\n- 保留 KEYCODE_MEDIA_FAST_FORWARD / KEYCODE_MEDIA_REWIND 作为快进快退兼容别名，图文帖仍支持左右键翻页\n- 评论区与快捷导航继续通过菜单键（MENU / SETTINGS / INFO）或暂停底栏进入",
+  "notes": "v1.0.29 修复播放态左右键无法快进快退的问题：\n- 恢复播放态 DPAD_RIGHT / DPAD_LEFT 为快进/快退（短按步进、长按连续预览松手提交），不再误开评论区或菜单栏\n- 保留 KEYCODE_MEDIA_FAST_FORWARD / KEYCODE_MEDIA_REWIND 作为快进快退兼容别名，图文帖仍支持左右键翻页\n- 评论区与快捷导航继续通过菜单键（MENU / SETTINGS / INFO）或暂停底栏进入"
 }
