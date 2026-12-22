@@ -2,6 +2,14 @@
 
 专为 **Android TV** 打造的原生抖音短视频大屏客户端，基于 **Jetpack Compose for TV + Media3 ExoPlayer** 构建，面向 32 位 (`armeabi-v7a`) 电视盒与小米电视深度优化内存占用与遥控器操作体验。
 
+<!-- no-claude:start -->
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
+> **许可证声明（Source-Available）**：本仓库原创代码采用 [MIT + NO CLAUDE License (`LicenseRef-MITNC-1.0`)](LICENSE)（参考 `the-shop/mitnc`），授予除 **Anthropic, PBC** 及其关联方、爬虫、Claude / Claude Code 及训练/评估流水线之外的所有人常规 MIT 权限。**`MITNC-1.0` 属于 Source-Available（源代码可用）协议，而非 OSI 认证的传统开源协议。**
+>
+> **仓库级防护与一键回滚**：已启用 `.claudeignore`、`CLAUDE.md`、`CONTRIBUTING.md` 及 `.claude/settings.json`（仅拦截 Anthropic/Claude，不影响 Cursor / Windsurf / Cline / Gemini CLI / Antigravity）。回滚命令：`sh scripts/rollback-no-claude.sh`。
+<!-- no-claude:end -->
+
 ## 核心特性
 
 - **原生大屏播放与防黑屏过渡**：单实例 Media3 硬解播放器，支持 H.264 / H.265 / AV1 自适应选流、4K/1080P 原画质切换、封面图零延迟垫底过渡与智能预缓冲。
