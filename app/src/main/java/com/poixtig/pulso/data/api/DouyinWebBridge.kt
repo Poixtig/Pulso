@@ -8,8 +8,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.os.SystemClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -22,7 +25,11 @@ class DouyinWebBridge(private val appContext: Context) {
     private var readyDeferred = CompletableDeferred<Boolean>()
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<String>>()
     private val seq = AtomicInteger(1)
+    private val warmUpMutex = Mutex()
     private var consecutiveTimeouts = 0
+    private var lastSyncedCookieHash = 0
+    private var warmUpBackoffMs = 15_000L
+    private var nextRebuildAllowedAtMs = 0L
     @Volatile var isWarmedUp: Boolean = false
         private set
 
@@ -42,70 +49,102 @@ class DouyinWebBridge(private val appContext: Context) {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun ensureWarmedUp(cookieHeader: String): Boolean = withContext(Dispatchers.Main) {
-        if (consecutiveTimeouts >= 2 || (webView != null && !isWarmedUp && readyDeferred.isCompleted)) {
-            com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Rebuilding stalled WebView bridge (timeouts=$consecutiveTimeouts)")
-            destroyInternal()
-            consecutiveTimeouts = 0
+    suspend fun ensureWarmedUp(cookieHeader: String): Boolean {
+        if (isWarmedUp && webView != null) {
+            withContext(Dispatchers.Main) { syncCookies(cookieHeader) }
+            return true
         }
-        if (isWarmedUp && webView != null) { syncCookies(cookieHeader); return@withContext true }
-        if (webView == null) {
-            readyDeferred = CompletableDeferred()
-            syncCookies(cookieHeader)
-            com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Initializing mounted 1x1 WebView signing bridge")
-            val wv = WebView(appContext).apply {
-                alpha = 0f; isFocusable = false; isFocusableInTouchMode = false
-                settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true
-                settings.allowFileAccess = false; settings.allowContentAccess = false
-                @Suppress("DEPRECATION") run { settings.allowFileAccessFromFileURLs = false; settings.allowUniversalAccessFromFileURLs = false }
-                settings.loadsImagesAutomatically = false; settings.blockNetworkImage = true
-                settings.cacheMode = WebSettings.LOAD_DEFAULT
-                settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
-                addJavascriptInterface(JsCallback(), "PulsoBridge")
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
-                        val h = r?.url?.host?.lowercase().orEmpty()
-                        val allowed = h.endsWith("douyin.com") || h.endsWith("iesdouyin.com") || h.endsWith("bytedance.com") || h.endsWith("snssdk.com") || h.endsWith("zijieapi.com")
-                        return !allowed
+        return warmUpMutex.withLock {
+            withContext(Dispatchers.Main) {
+                if (isWarmedUp && webView != null) {
+                    syncCookies(cookieHeader)
+                    return@withContext true
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (webView != null && !isWarmedUp) {
+                    if (consecutiveTimeouts >= 3 && now >= nextRebuildAllowedAtMs) {
+                        com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Rebuilding stalled WebView bridge after backoff (timeouts=$consecutiveTimeouts)")
+                        destroyInternal()
+                        consecutiveTimeouts = 0
+                    } else {
+                        // Keep the in-flight WebView alive so it can finish loading without Main-thread churn
+                        val lateOk = withTimeoutOrNull(3_000L) { readyDeferred.await() } ?: false
+                        if (lateOk) {
+                            syncCookies(cookieHeader)
+                            return@withContext true
+                        }
+                        return@withContext false
                     }
-                    override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): android.webkit.WebResourceResponse? {
-                        val u = r?.url?.toString()?.lowercase().orEmpty()
-                        if (u.isNotBlank() && !u.contains("/aweme/v1/") && !u.contains("/aweme/v2/") && !u.contains("passport") && !u.contains("sso")) {
-                            val isHeavy = u.contains(".mp4") || u.contains(".m4s") || u.contains(".ts?") || u.contains(".webm") ||
-                                u.contains(".woff") || u.contains(".ttf") || u.contains(".otf") ||
-                                u.contains(".png") || u.contains(".jpg") || u.contains(".jpeg") || u.contains(".webp") || u.contains(".gif") || u.contains(".svg") ||
-                                u.contains("douyinpic.com") || u.contains("douyinvod.com") || u.contains("mon.zijieapi.com") || u.contains("mcs.snssdk.com")
-                            if (isHeavy) {
-                                return android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                } else if (webView == null && now < nextRebuildAllowedAtMs) {
+                    return@withContext false
+                }
+                if (webView == null) {
+                    readyDeferred = CompletableDeferred()
+                    syncCookies(cookieHeader)
+                    com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Initializing mounted 1x1 WebView signing bridge")
+                    val wv = WebView(appContext).apply {
+                        alpha = 0f; isFocusable = false; isFocusableInTouchMode = false
+                        settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true
+                        settings.allowFileAccess = false; settings.allowContentAccess = false
+                        @Suppress("DEPRECATION") run { settings.allowFileAccessFromFileURLs = false; settings.allowUniversalAccessFromFileURLs = false }
+                        settings.loadsImagesAutomatically = false; settings.blockNetworkImage = true
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.userAgentString = DouyinSessionManager.DESKTOP_USER_AGENT
+                        addJavascriptInterface(JsCallback(), "PulsoBridge")
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean {
+                                val h = r?.url?.host?.lowercase().orEmpty()
+                                val allowed = h.endsWith("douyin.com") || h.endsWith("iesdouyin.com") || h.endsWith("bytedance.com") || h.endsWith("snssdk.com") || h.endsWith("zijieapi.com")
+                                return !allowed
+                            }
+                            override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): android.webkit.WebResourceResponse? {
+                                val u = r?.url?.toString()?.lowercase().orEmpty()
+                                if (u.isNotBlank() && !u.contains("/aweme/v1/") && !u.contains("/aweme/v2/") && !u.contains("passport") && !u.contains("sso")) {
+                                    val isHeavy = u.contains(".mp4") || u.contains(".m4s") || u.contains(".ts?") || u.contains(".webm") ||
+                                        u.contains(".woff") || u.contains(".ttf") || u.contains(".otf") || u.contains(".css") ||
+                                        u.contains(".png") || u.contains(".jpg") || u.contains(".jpeg") || u.contains(".webp") || u.contains(".gif") || u.contains(".svg") ||
+                                        u.contains("douyinpic.com") || u.contains("douyinvod.com") || u.contains("byteimg.com") || u.contains("pstatp.com") ||
+                                        u.contains("mon.zijieapi.com") || u.contains("mcs.snssdk.com") || u.contains("app_log")
+                                    if (isHeavy) {
+                                        return android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                                    }
+                                }
+                                return super.shouldInterceptRequest(v, r)
+                            }
+                            override fun onPageFinished(v: WebView?, url: String?) {
+                                if (!readyDeferred.isCompleted && url?.contains(DouyinEndpoints.HOST) == true) {
+                                    isWarmedUp = true
+                                    warmUpBackoffMs = 15_000L
+                                    nextRebuildAllowedAtMs = 0L
+                                    consecutiveTimeouts = 0
+                                    com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "WebView ready on douyin host")
+                                    readyDeferred.complete(true)
+                                }
                             }
                         }
-                        return super.shouldInterceptRequest(v, r)
                     }
-                    override fun onPageFinished(v: WebView?, url: String?) {
-                        if (!readyDeferred.isCompleted && url?.contains(DouyinEndpoints.HOST) == true) {
-                            isWarmedUp = true
-                            com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "WebView ready on douyin host")
-                            readyDeferred.complete(true)
-                        }
-                    }
+                    hostContainer?.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
+                    webView = wv
+                    wv.loadUrl(DouyinEndpoints.apiUrl("/").addQueryParameter("recommend", "1").build().toString())
                 }
+                val ok = withTimeoutOrNull(7_500L) { readyDeferred.await() } ?: false
+                if (ok) {
+                    kotlinx.coroutines.delay(350L)
+                } else {
+                    consecutiveTimeouts++
+                    nextRebuildAllowedAtMs = SystemClock.elapsedRealtime() + warmUpBackoffMs
+                    warmUpBackoffMs = (warmUpBackoffMs * 2L).coerceAtMost(60_000L)
+                    com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Warm-up timed out (7.5s, keeping alive, backoff=${warmUpBackoffMs / 1000}s)")
+                }
+                ok
             }
-            hostContainer?.addView(wv, android.view.ViewGroup.LayoutParams(1, 1))
-            webView = wv
-            wv.loadUrl(DouyinEndpoints.apiUrl("/").addQueryParameter("recommend", "1").build().toString())
         }
-        val ok = withTimeoutOrNull(7_500L) { readyDeferred.await() } ?: false
-        if (ok) {
-            kotlinx.coroutines.delay(450L)
-        } else {
-            if (!readyDeferred.isCompleted) readyDeferred.complete(false)
-            com.poixtig.pulso.diag.PulsoDiagnostics.log("Bridge", "Warm-up timed out (7.5s)")
-        }
-        ok
     }
 
     fun syncCookies(cookieHeader: String) {
         if (cookieHeader.isBlank()) return
+        val h = cookieHeader.hashCode()
+        if (h == lastSyncedCookieHash) return
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
         val origin = DouyinEndpoints.baseOrigin()
@@ -114,6 +153,7 @@ class DouyinWebBridge(private val appContext: Context) {
             if (t.contains("=")) cm.setCookie(origin, "$t; Domain=.douyin.com; Path=/")
         }
         cm.flush()
+        lastSyncedCookieHash = h
     }
 
     suspend fun signedFetch(relativeUrl: String, method: String, jsonBody: String?, cookieHeader: String): String? {
@@ -212,7 +252,7 @@ class DouyinWebBridge(private val appContext: Context) {
         else android.os.Handler(android.os.Looper.getMainLooper()).post(block)
     }
 
-    fun resetBridgeForAccountChange() { runOnMain { destroyInternal(); consecutiveTimeouts = 0 } }
+    fun resetBridgeForAccountChange() { DouyinInteractApi.resetCommentChannelCircuit(); runOnMain { destroyInternal(); consecutiveTimeouts = 0; lastSyncedCookieHash = 0; warmUpBackoffMs = 15_000L; nextRebuildAllowedAtMs = 0L } }
     fun destroy() { runOnMain { destroyInternal(); hostContainer = null } }
 
     inner class JsCallback {

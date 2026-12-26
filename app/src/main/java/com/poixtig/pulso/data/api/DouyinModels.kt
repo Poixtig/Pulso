@@ -1,5 +1,6 @@
 package com.poixtig.pulso.data.api
 
+import androidx.compose.runtime.Immutable
 import okhttp3.HttpUrl
 
 enum class FeedChannel(val label: String, val key: String, val tagId: String = "") {
@@ -19,6 +20,7 @@ enum class CookieHealth(val label: String) {
 }
 
 
+@Immutable
 data class AccountCheckResult(
     val health: CookieHealth,
     val nickname: String = "",
@@ -27,6 +29,7 @@ data class AccountCheckResult(
     val detailMessage: String = ""
 )
 
+@Immutable
 data class ShortVideoItem(
     val awemeId: String, val desc: String, val authorName: String, val authorId: String, val authorUid: String = "", val authorAvatarUrl: String = "",
     val videoUrl: String, val backupUrls: List<String> = emptyList(), val coverUrl: String = "",
@@ -39,6 +42,7 @@ data class ShortVideoItem(
     val isImagePost: Boolean = false, val imageUrls: List<String> = emptyList(), val musicUrl: String = ""
 )
 
+@Immutable
 data class FeedFetchDiagnostic(
     val channel: FeedChannel = FeedChannel.RECOMMEND, val refreshIndex: Int = 1,
     val lastRawCount: Int = 0, val lastUniqueCount: Int = 0,

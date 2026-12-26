@@ -20,6 +20,7 @@ data class AuthorProfileInfo(
     val liveRoomId: String = ""
 )
 
+@androidx.compose.runtime.Immutable
 data class ExplorePageResult(
     val items: List<ShortVideoItem>,
     val nextCursor: Long = 0L,

@@ -76,8 +76,9 @@ import com.poixtig.pulso.ui.drawer.DouyinQrLoginDialog
 import com.poixtig.pulso.ui.drawer.UpdateDialog
 import com.poixtig.pulso.ui.drawer.PulsoSettingsDrawer
 import androidx.compose.animation.core.animateDpAsState
-import coil.imageLoader
-import coil.request.ImageRequest
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
 import com.poixtig.pulso.ui.icons.PauseVectorIcon
 import com.poixtig.pulso.ui.icons.PlayVectorIcon
 import com.poixtig.pulso.ui.theme.PulsoColors

@@ -42,8 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
+import coil3.request.crossfade
 import com.poixtig.pulso.brand.PulsoCommentSkeletonList
 import com.poixtig.pulso.brand.PulsoPaginationLoader
 import com.poixtig.pulso.data.api.CommentItem
@@ -53,6 +55,7 @@ import com.poixtig.pulso.ui.theme.LocalPulsoPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@androidx.compose.runtime.Immutable
 data class ReplyThreadState(
     val replies: List<CommentItem> = emptyList(),
     val pageOffsets: List<Int> = emptyList(),
@@ -382,15 +385,10 @@ fun PulsoCommentDrawer(
                                     val cidFocus = remember(row.comment.cid) {
                                         rootFocusMap.getOrPut(row.comment.cid) { FocusRequester() }
                                     }
-                                    val itemAnimMod = Modifier.animateItem(
-                                        fadeInSpec = tween(180),
-                                        fadeOutSpec = tween(140),
-                                        placementSpec = spring(stiffness = 460f, dampingRatio = 0.86f)
-                                    )
                                     val rootMod = if (idx == 0) {
-                                        itemAnimMod.focusRequester(firstFocus).focusRequester(cidFocus)
+                                        Modifier.focusRequester(firstFocus).focusRequester(cidFocus)
                                     } else {
-                                        itemAnimMod.focusRequester(cidFocus)
+                                        Modifier.focusRequester(cidFocus)
                                     }
                                     RootCommentRow(
                                         comment = row.comment,
@@ -417,11 +415,7 @@ fun PulsoCommentDrawer(
                                     }
                                     SubReplyRow(
                                         reply = row.reply,
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(180),
-                                            fadeOutSpec = tween(140),
-                                            placementSpec = spring(stiffness = 460f, dampingRatio = 0.86f)
-                                        ).focusRequester(subFocus),
+                                        modifier = Modifier.focusRequester(subFocus),
                                         onReadFull = { readingReturnCid = row.reply.cid; readingComment = row.reply },
                                         onPreviewImage = { u -> previewSourceCid = row.reply.cid; previewImageUrl = u }
                                     )

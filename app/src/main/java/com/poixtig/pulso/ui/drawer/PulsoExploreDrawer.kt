@@ -58,9 +58,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.size.Size
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
+import coil3.request.crossfade
+import coil3.size.Size
 import com.poixtig.pulso.brand.PulsoPaginationLoader
 import com.poixtig.pulso.data.api.AuthorProfileInfo
 import com.poixtig.pulso.data.api.ShortVideoItem

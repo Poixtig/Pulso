@@ -23,6 +23,7 @@ data class StreamAwemePage(
     val hasMore: Boolean
 )
 
+@androidx.compose.runtime.Immutable
 data class CommentItem(
     val cid: String,
     val text: String,

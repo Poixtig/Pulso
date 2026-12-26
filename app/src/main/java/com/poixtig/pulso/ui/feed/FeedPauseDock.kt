@@ -42,8 +42,10 @@ import androidx.tv.material3.Text
 import com.poixtig.pulso.data.api.FeedChannel
 import com.poixtig.pulso.data.api.ShortVideoItem
 import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
+import coil3.request.crossfade
 import com.poixtig.pulso.ui.theme.PulsoColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow

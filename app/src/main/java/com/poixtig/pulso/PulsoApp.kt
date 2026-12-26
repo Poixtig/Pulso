@@ -12,6 +12,14 @@ import com.poixtig.pulso.player.SinglePlayerHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
+import coil3.memoryCacheMaxSizePercentWhileInBackground
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.bitmapConfig
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -63,15 +71,15 @@ class PulsoApp : Application() {
             .build()
         val initCapBytes = preferences.settings.value.cacheLimitTier.effectiveCapBytes(cacheDir)
         val imgDiskCapBytes = ((initCapBytes * 25L) / 100L).coerceIn(32L * 1024L * 1024L, 128L * 1024L * 1024L)
-        coil.Coil.setImageLoader(
-            coil.ImageLoader.Builder(this)
-                .okHttpClient(coilClient)
+        SingletonImageLoader.setSafe {
+            ImageLoader.Builder(this)
+                .components { add(OkHttpNetworkFetcherFactory(callFactory = { coilClient })) }
                 .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizeBytes(16 * 1024 * 1024).build() }
-                .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve(IMG_CACHE_DIR)).maxSizeBytes(imgDiskCapBytes).build() }
-                .respectCacheHeaders(false)
+                .memoryCache { MemoryCache.Builder().maxSizeBytes(16L * 1024L * 1024L).build() }
+                .memoryCacheMaxSizePercentWhileInBackground(0.0)
+                .diskCache { DiskCache.Builder().directory(cacheDir.resolve(IMG_CACHE_DIR)).maxSizeBytes(imgDiskCapBytes).build() }
                 .build()
-        )
+        }
         sessionManager = DouyinSessionManager(preferences, httpClient)
         webBridge = DouyinWebBridge(this)
         feedApi = DouyinFeedApi(httpClient, sessionManager, webBridge)
@@ -108,7 +116,7 @@ class PulsoApp : Application() {
                 .filter { it.isFile && !it.name.startsWith("journal") }
                 .sumOf { it.length() }
             if (total > maxBytes) {
-                coil.Coil.imageLoader(this).diskCache?.clear()
+                SingletonImageLoader.get(this).diskCache?.clear()
                 com.poixtig.pulso.diag.PulsoDiagnostics.log("Cache", "Cleared Coil disk cache (${total / (1024 * 1024)}MB > ${maxBytes / (1024 * 1024)}MB)")
             }
         }
@@ -117,7 +125,7 @@ class PulsoApp : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_UI_HIDDEN) {
-            runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+            runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
             com.poixtig.pulso.data.api.PulsoExploreCache.clearAll()
             com.poixtig.pulso.ui.feed.PulsoJingxuanCacheRegistry.trimMemory()
             if (::singlePlayerHost.isInitialized) {

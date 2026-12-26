@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
-val appVersionName = (findProperty("PULSO_VERSION_NAME") as String?) ?: "1.0.29"
-val appVersionCode = (findProperty("PULSO_VERSION_CODE") as String?)?.toIntOrNull() ?: 103
+val appVersionName = (findProperty("PULSO_VERSION_NAME") as String?) ?: "1.0.30"
+val appVersionCode = (findProperty("PULSO_VERSION_CODE") as String?)?.toIntOrNull() ?: 104
 android {
     namespace = "com.poixtig.pulso"
     compileSdk = 36
@@ -69,5 +69,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
     implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     testImplementation("junit:junit:4.13.2")
 }

@@ -1,13 +1,38 @@
 package com.poixtig.pulso.data.api
 
+import android.os.SystemClock
 import com.poixtig.pulso.diag.PulsoDiagnostics
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 
 object DouyinInteractApi {
+    private val nativeCommentEmptyStreak = AtomicInteger(0)
+    @Volatile private var nativeCommentBypassUntilMs: Long = 0L
+    private val inFlightCommentLists = ConcurrentHashMap<String, CompletableDeferred<StreamRichCommentsPage>>()
+
+    fun resetCommentChannelCircuit() {
+        nativeCommentEmptyStreak.set(0)
+        nativeCommentBypassUntilMs = 0L
+    }
+
+    fun isNativeCommentBypassed(): Boolean = SystemClock.elapsedRealtime() < nativeCommentBypassUntilMs
+
+    private fun recordNativeCommentEmpty() {
+        if (nativeCommentEmptyStreak.incrementAndGet() >= 2) {
+            nativeCommentBypassUntilMs = SystemClock.elapsedRealtime() + 10L * 60_000L
+        }
+    }
+
+    private fun recordNativeCommentSuccess() {
+        nativeCommentEmptyStreak.set(0)
+        nativeCommentBypassUntilMs = 0L
+    }
     suspend fun fetchDanmakuSegment(
         danmakuClient: OkHttpClient,
         sessionManager: DouyinSessionManager,
@@ -107,7 +132,8 @@ object DouyinInteractApi {
         sessionManager: DouyinSessionManager,
         awemeId: String,
         cursor: Int = 0,
-        count: Int = 20
+        count: Int = 20,
+        allowColdWebView: Boolean = true
     ): StreamRichCommentsPage = withContext(Dispatchers.IO) {
         if (awemeId.isBlank()) return@withContext StreamRichCommentsPage(-1, emptyList())
         if (cursor == 0) {
@@ -116,6 +142,38 @@ object DouyinInteractApi {
                 return@withContext cached
             }
         }
+        // Single-Flight: coalesce concurrent prefetch + user-open requests on the same awemeId+cursor
+        val flightKey = "$awemeId:$cursor"
+        val newDeferred = CompletableDeferred<StreamRichCommentsPage>()
+        val existing = inFlightCommentLists.putIfAbsent(flightKey, newDeferred)
+        if (existing != null) {
+            return@withContext existing.await()
+        }
+        try {
+            val result = fetchRichCommentsInternal(httpClient, webBridge, sessionManager, awemeId, cursor, count, allowColdWebView)
+            newDeferred.complete(result)
+            result
+        } catch (e: CancellationException) {
+            newDeferred.cancel(e)
+            throw e
+        } catch (e: Exception) {
+            val fallback = StreamRichCommentsPage(-1, emptyList())
+            newDeferred.complete(fallback)
+            fallback
+        } finally {
+            inFlightCommentLists.remove(flightKey, newDeferred)
+        }
+    }
+
+    private suspend fun fetchRichCommentsInternal(
+        httpClient: OkHttpClient,
+        webBridge: DouyinWebBridge,
+        sessionManager: DouyinSessionManager,
+        awemeId: String,
+        cursor: Int,
+        count: Int,
+        allowColdWebView: Boolean
+    ): StreamRichCommentsPage {
         val t0 = System.currentTimeMillis()
         val path = "/aweme/v1/web/comment/list/"
         val referer = "${DouyinEndpoints.baseOrigin()}/video/$awemeId"
@@ -137,11 +195,13 @@ object DouyinInteractApi {
                     val clen = resp.body?.contentLength() ?: -1L
                     if (!resp.isSuccessful || clen == 0L) {
                         PulsoDiagnostics.log("Comments", "list empty/fail stage=$stageLabel aweme=${awemeId.takeLast(6)} cur=$cursor http=${resp.code} clen=$clen dt=${dt}ms")
+                        if (stageLabel.startsWith("native_") && resp.code == 200 && clen == 0L) recordNativeCommentEmpty()
                         return null
                     }
                     val stream = resp.body?.charStream() ?: return null
                     val page = DouyinStreamParser.parseRichComments(stream)
                     if (page.statusCode == 0 || page.comments.isNotEmpty()) {
+                        recordNativeCommentSuccess()
                         if (cursor == 0 && page.statusCode == 0) PulsoExploreCache.putCommentsPage0(awemeId, page)
                         PulsoDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} stage=$stageLabel dt=${dt}ms")
                         return page
@@ -155,63 +215,53 @@ object DouyinInteractApi {
             return null
         }
 
-        // Stage 0: fast native signing if local cookies/uifid already exist
         var ck = sessionManager.buildEffectiveCookieHeader()
-        var msToken = sessionManager.resolveMsToken(ck)
-        var verifyFp = DouyinWebSign.pickVerifyFp(ck)
-        var uifid = DouyinWebSign.pickUifid(ck)
-        val pairs0 = buildPairs(msToken, verifyFp)
-        if (!uifid.isNullOrBlank()) {
-            val s0 = DouyinWebSign.signProtectedUrl(path, pairs0, uifid)
-            tryOkHttp("native_protected", s0.fullUrl, ck, s0.extraHeaders)?.let { return@withContext it }
-        } else {
-            val s0 = DouyinWebSign.signUnprotectedUrl(path, pairs0)
-            tryOkHttp("native_unprotected", s0.fullUrl, ck, s0.extraHeaders)?.let { return@withContext it }
+        val bypassNative = isNativeCommentBypassed()
+
+        // Stage 0: fast native signing (skipped when session circuit breaker knows native returns clen=0)
+        if (!bypassNative) {
+            val msToken = sessionManager.resolveMsToken(ck)
+            val verifyFp = DouyinWebSign.pickVerifyFp(ck)
+            val uifid = DouyinWebSign.pickUifid(ck)
+            val pairs0 = buildPairs(msToken, verifyFp)
+            if (!uifid.isNullOrBlank()) {
+                val s0 = DouyinWebSign.signProtectedUrl(path, pairs0, uifid)
+                tryOkHttp("native_protected", s0.fullUrl, ck, s0.extraHeaders)?.let { return it }
+            } else {
+                val s0 = DouyinWebSign.signUnprotectedUrl(path, pairs0)
+                tryOkHttp("native_unprotected", s0.fullUrl, ck, s0.extraHeaders)?.let { return it }
+            }
         }
 
-        // Stage 1: warm up WebView bridge, re-read fresh cookies/uifid/msToken, sign via window.use('webSignUrl') or minted uifid
-        val warmed = webBridge.ensureWarmedUp(ck)
+        // Background prefetch must never trigger a cold WebView initialization on Main thread
+        if (!allowColdWebView && !webBridge.isReady()) {
+            return StreamRichCommentsPage(-1, emptyList())
+        }
+
+        val warmed = if (webBridge.isReady()) true else webBridge.ensureWarmedUp(ck)
+        if (!warmed) return StreamRichCommentsPage(-1, emptyList())
         ck = sessionManager.buildEffectiveCookieHeader()
-        msToken = sessionManager.resolveMsToken(ck)
-        verifyFp = DouyinWebSign.pickVerifyFp(ck)
-        uifid = DouyinWebSign.pickUifid(ck)
-        val freshPairs = buildPairs(msToken, verifyFp)
-        val encodedFresh = DouyinWebSign.encodePairs(freshPairs)
-        if (warmed) {
-            val wvSigned = webBridge.signUrlViaWebSign(path, encodedFresh, ck)
-            if (!wvSigned.isNullOrBlank() && wvSigned.contains("x-secsdk-web-signature=")) {
-                val reqUrl = if (wvSigned.startsWith("http")) wvSigned else "${DouyinEndpoints.baseOrigin()}$wvSigned"
-                val hdrs = if (!uifid.isNullOrBlank()) mapOf("uifid" to uifid) else emptyMap()
-                tryOkHttp("webview_websign", reqUrl, ck, hdrs)?.let { return@withContext it }
-            }
-        }
-        if (!uifid.isNullOrBlank()) {
-            val s1 = DouyinWebSign.signProtectedUrl(path, freshPairs, uifid)
-            tryOkHttp("minted_uifid", s1.fullUrl, ck, s1.extraHeaders)?.let { return@withContext it }
-        }
 
-        // Stage 2: direct XHR inside warmed WebView with minimal clean query (let bdms attach its own msToken/a_bogus)
-        if (warmed) {
-            try {
-                val minUrl = "$path?device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id=$awemeId&cursor=$cursor&count=$count&item_type=0"
-                val wvBody = webBridge.signedFetch(minUrl, "GET", null, ck)
-                val dt = System.currentTimeMillis() - t0
-                if (!wvBody.isNullOrBlank()) {
-                    val page = DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody))
-                    if (page.statusCode == 0 || page.comments.isNotEmpty()) {
-                        if (cursor == 0 && page.statusCode == 0) PulsoExploreCache.putCommentsPage0(awemeId, page)
-                        PulsoDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} stage=webview_xhr dt=${dt}ms")
-                        return@withContext page
-                    }
+        // Stage 1: direct XHR inside warmed WebView (skipping redundant webview_websign/minted_uifid dead hops)
+        try {
+            val minUrl = "$path?device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id=$awemeId&cursor=$cursor&count=$count&item_type=0"
+            val wvBody = webBridge.signedFetch(minUrl, "GET", null, ck)
+            val dt = System.currentTimeMillis() - t0
+            if (!wvBody.isNullOrBlank()) {
+                val page = DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody))
+                if (page.statusCode == 0 || page.comments.isNotEmpty()) {
+                    if (cursor == 0 && page.statusCode == 0) PulsoExploreCache.putCommentsPage0(awemeId, page)
+                    PulsoDiagnostics.log("Comments", "list aweme=${awemeId.takeLast(6)} cur=$cursor count=${page.comments.size} total=${page.total} stage=webview_xhr dt=${dt}ms")
+                    return page
                 }
-                PulsoDiagnostics.log("Comments", "list empty/fail stage=webview_xhr aweme=${awemeId.takeLast(6)} cur=$cursor len=${wvBody?.length ?: -1} dt=${dt}ms")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                PulsoDiagnostics.log("Comments", "list err stage=webview_xhr aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
             }
+            PulsoDiagnostics.log("Comments", "list empty/fail stage=webview_xhr aweme=${awemeId.takeLast(6)} cur=$cursor len=${wvBody?.length ?: -1} dt=${dt}ms")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            PulsoDiagnostics.log("Comments", "list err stage=webview_xhr aweme=${awemeId.takeLast(6)} ${e.javaClass.simpleName}")
         }
-        StreamRichCommentsPage(-1, emptyList())
+        return StreamRichCommentsPage(-1, emptyList())
     }
 
     suspend fun fetchCommentReplies(
@@ -238,58 +288,64 @@ object DouyinInteractApi {
                 ?: DouyinWebSign.extractCookieValue(ck, "UIFID_TEMP")
         }
         val path = "/aweme/v2/web/comment/list/reply/"
-        val pairs = DouyinExploreCore.commonPairs(webid, msToken, verifyFp).apply {
-            add("item_id" to awemeId)
-            add("comment_id" to commentId)
-            add("cursor" to cursor.toString())
-            add("count" to count.toString())
-            add("item_type" to "0")
+        if (!isNativeCommentBypassed()) {
+            val pairs = DouyinExploreCore.commonPairs(webid, msToken, verifyFp).apply {
+                add("item_id" to awemeId)
+                add("comment_id" to commentId)
+                add("cursor" to cursor.toString())
+                add("count" to count.toString())
+                add("item_type" to "0")
+            }
+            val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
+            else DouyinWebSign.signUnprotectedUrl(path, pairs)
+            val req = DouyinExploreCore.buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", DouyinExploreCore.TAG_EXPLORE, signed.extraHeaders)
+            try {
+                httpClient.newCall(req).execute().use { resp ->
+                    val dt = System.currentTimeMillis() - t0
+                    val clen = resp.body?.contentLength() ?: -1L
+                    if (resp.isSuccessful && clen != 0L) {
+                        val stream = resp.body?.charStream()
+                        if (stream != null) {
+                            val page = runCatching { DouyinStreamParser.parseRichComments(stream) }.getOrNull()
+                            if (page != null && (page.statusCode == 0 || page.comments.isNotEmpty())) {
+                                recordNativeCommentSuccess()
+                                PulsoDiagnostics.log("Comments", "reply ok channel=native aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt}ms")
+                                return@withContext page
+                            }
+                        }
+                    }
+                    if (resp.code == 200 && clen == 0L) recordNativeCommentEmpty()
+                    PulsoDiagnostics.log("Comments", "reply native empty/fail cid=${commentId.takeLast(6)} http=${resp.code} clen=$clen dt=${dt}ms, trying webview")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PulsoDiagnostics.log("Comments", "reply native err cid=${commentId.takeLast(6)} ${e.javaClass.simpleName}, trying webview")
+            }
         }
-        val signed = if (!uifid.isNullOrBlank()) DouyinWebSign.signProtectedUrl(path, pairs, uifid)
-        else DouyinWebSign.signUnprotectedUrl(path, pairs)
-        val req = DouyinExploreCore.buildOkHttpRequest(signed.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", DouyinExploreCore.TAG_EXPLORE, signed.extraHeaders)
-        try {
-            httpClient.newCall(req).execute().use { resp ->
-                val dt = System.currentTimeMillis() - t0
-                val clen = resp.body?.contentLength() ?: -1L
-                if (resp.isSuccessful && clen != 0L) {
-                    val stream = resp.body?.charStream()
-                    if (stream != null) {
-                        val page = runCatching { DouyinStreamParser.parseRichComments(stream) }.getOrNull()
+        // WebView XHR fallback (bdms automatically signs reply endpoint with valid msToken/a_bogus)
+        val warmed = if (webBridge.isReady()) true else webBridge.ensureWarmedUp(ck)
+        if (warmed) {
+            ck = sessionManager.buildEffectiveCookieHeader()
+            val v2Url = "$path?device_platform=webapp&aid=6383&channel=channel_pc_web&item_id=$awemeId&comment_id=$commentId&cursor=$cursor&count=$count&item_type=0"
+            val v1Url = "/aweme/v1/web/comment/list/reply/?device_platform=webapp&aid=6383&channel=channel_pc_web&item_id=$awemeId&comment_id=$commentId&cursor=$cursor&count=$count&item_type=0"
+            for ((stage, relUrl) in listOf("webview_xhr_v2" to v2Url, "webview_xhr_v1" to v1Url)) {
+                try {
+                    val wvBody = webBridge.signedFetch(relUrl, "GET", null, ck)
+                    val dtWv = System.currentTimeMillis() - t0
+                    if (!wvBody.isNullOrBlank()) {
+                        val page = runCatching { DouyinStreamParser.parseRichComments(java.io.StringReader(wvBody)) }.getOrNull()
                         if (page != null && (page.statusCode == 0 || page.comments.isNotEmpty())) {
-                            PulsoDiagnostics.log("Comments", "reply ok channel=native aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt}ms")
+                            PulsoDiagnostics.log("Comments", "reply ok channel=$stage aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dtWv}ms")
                             return@withContext page
                         }
                     }
-                }
-                PulsoDiagnostics.log("Comments", "reply native empty/fail cid=${commentId.takeLast(6)} http=${resp.code} clen=$clen dt=${dt}ms, trying webview")
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            PulsoDiagnostics.log("Comments", "reply native err cid=${commentId.takeLast(6)} ${e.javaClass.simpleName}, trying webview")
-        }
-        // Second fast native attempt with unprotected a_bogus on v2 (in case uifid was stale)
-        val signed2 = DouyinWebSign.signUnprotectedUrl(path, pairs)
-        val req2 = DouyinExploreCore.buildOkHttpRequest(signed2.fullUrl, ck, "${DouyinEndpoints.baseOrigin()}/video/$awemeId", DouyinExploreCore.TAG_EXPLORE)
-        try {
-            httpClient.newCall(req2).execute().use { resp ->
-                val dt2 = System.currentTimeMillis() - t0
-                if (resp.isSuccessful && (resp.body?.contentLength() ?: -1L) != 0L) {
-                    val stream = resp.body?.charStream()
-                    if (stream != null) {
-                        val page = runCatching { DouyinStreamParser.parseRichComments(stream) }.getOrNull()
-                        if (page != null && (page.statusCode == 0 || page.comments.isNotEmpty())) {
-                            PulsoDiagnostics.log("Comments", "reply ok channel=v2_ab aweme=${awemeId.takeLast(6)} cid=${commentId.takeLast(6)} cur=$cursor count=${page.comments.size} dt=${dt2}ms")
-                            return@withContext page
-                        }
-                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    PulsoDiagnostics.log("Comments", "reply err channel=$stage cid=${commentId.takeLast(6)} ${e.javaClass.simpleName}")
                 }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Fall through to WebView/exhausted log
         }
         PulsoDiagnostics.log("Comments", "reply exhausted cid=${commentId.takeLast(6)} dt=${System.currentTimeMillis() - t0}ms")
         StreamRichCommentsPage(-1, emptyList())

@@ -1,7 +1,7 @@
 package com.poixtig.pulso.ui.feed
 
 import android.content.Context
-import coil.imageLoader
+import coil3.imageLoader
 import com.poixtig.pulso.PulsoApp
 import com.poixtig.pulso.data.api.CookieHealth
 import com.poixtig.pulso.data.api.FeedChannel
